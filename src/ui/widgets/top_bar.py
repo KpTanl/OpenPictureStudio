@@ -1,7 +1,8 @@
-"""顶栏：标志、工作区切换、当前工作区的操作、居中的标题、照片信息开关、导出与更多；兼作标题栏时最右侧是窗口按钮。
+"""顶栏：标志、工作区切换、当前工作区的操作、居中的标题、新版本提醒、照片信息开关、导出与更多；
+兼作标题栏时最右侧是窗口按钮。
 
 只接收动作与状态，通过信号表达用户意图，不持有主窗口。``set_workspace()``、``set_title()``、
-``set_photo_info_state()`` 是程序回填，不发出信号。兼作标题栏时，``region_at()`` 回答一点是可以拖动窗口的空白、
+``set_photo_info_state()``、``set_update()`` 是程序回填，不发出信号。兼作标题栏时，``region_at()`` 回答一点是可以拖动窗口的空白、
 最大化按钮还是普通控件。
 """
 
@@ -141,6 +142,8 @@ def _separator(parent: QWidget) -> QFrame:
 class TopBar(QWidget):
     workspace_requested = Signal(int)
     photo_info_toggled = Signal(bool)
+    update_requested = Signal()  # 点「新版本」：打开下载页面
+    update_dismissed = Signal()  # 点它旁边的 ×：本次运行不再显示
     minimize_requested = Signal()
     maximize_requested = Signal()
     close_requested = Signal()
@@ -192,6 +195,21 @@ class TopBar(QWidget):
         right = QHBoxLayout(self._right)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(px(SPACING_SM))
+        update = QHBoxLayout()
+        update.setSpacing(2)
+        self._update_button = AppleGhostButton("", self._right)
+        self._update_button.setObjectName("topBarUpdate")
+        self._update_button.clicked.connect(self.update_requested.emit)
+        update.addWidget(self._update_button)
+        self._update_close = AppleIconButton(themed_icon("x"), CONTROL_HEIGHT_COMPACT, self._right)
+        self._update_close.setIconSize(QSize(_CHEVRON_SIZE, _CHEVRON_SIZE))
+        self._update_close.clicked.connect(self.update_dismissed.emit)
+        update.addWidget(self._update_close)
+        right.addLayout(update)
+        self._update_button.hide()
+        self._update_close.hide()
+        self._update_texts = ("", "")  # (完整文字, 窗口窄时只写版本号)
+        self._update_hint = ""
         self._info_toggle = ToggleButton("", "layout-sidebar-right", self._right)
         self._info_toggle.clicked[bool].connect(self.photo_info_toggled.emit)
         right.addWidget(self._info_toggle)
@@ -253,6 +271,15 @@ class TopBar(QWidget):
         self._info_toggle.setChecked(checked)
         self._info_toggle.setEnabled(enabled)
 
+    def update_text(self) -> str:
+        return self._update_texts[0]
+
+    def set_update(self, text: str, short: str = "") -> None:
+        """新版本提醒的文字与放不下时的短文字；空字符串收起提醒。"""
+        self._update_texts = (text, short or text)
+        self._update_button.setAccessibleName(text)
+        self._place_title()
+
     def set_actions_enabled(self, enabled: bool) -> None:
         """提交进行中暂停顶栏上的操作；窗口按钮与拖动窗口不受影响。"""
         self._left.setEnabled(enabled)
@@ -296,6 +323,9 @@ class TopBar(QWidget):
         self._export_button.setText(tr("toolbar.export", "Export"))
         set_tooltip(self._open_button, tr("toolbar.open", "Open"))
         set_tooltip(self._export_options, tr("topbar.export_options", "More export options"))
+        self._update_hint = tr("update.download_hint", "Open the download page")
+        set_tooltip(self._update_close, tr("update.dismiss", "Hide until next launch"))
+        self._update_close.setAccessibleName(tr("update.dismiss", "Hide until next launch"))
         self._more_button.setText(tr("topbar.more", "More"))
         self._more_button.updateGeometry()
         self._window_controls.retranslate_ui()
@@ -307,8 +337,30 @@ class TopBar(QWidget):
     def _sync_export(self) -> None:
         self._export_button.setEnabled(self._actions.export_default[self._workspace].isEnabled())
 
+    def _fit_update(self) -> None:
+        """「新版本」放得下写完整文字，放不下只写版本号（完整文字移到悬停提示里），再放不下先收起，窗口变宽后再出现。"""
+        full, short = self._update_texts
+        button = self._update_button
+        metrics = button.fontMetrics()
+        group = (button.sizeHint().width() + 2 + self._update_close.minimumWidth()
+                 + self._right.layout().spacing())
+        margins = self.layout().contentsMargins()
+        controls = self._window_controls.sizeHint().width() if self.has_window_controls() else 0
+        # 两侧不算提醒时占的宽度，标题两边至少留出间距
+        others = (margins.left() + margins.right() + self._left.sizeHint().width() + self._right.sizeHint().width()
+                  - (0 if button.isHidden() else group) + px(SPACING_SM) + controls + 2 * px(SPACING_MD))
+        current = metrics.horizontalAdvance(button.text())
+        text = next((candidate for candidate in ((full, short) if full else ())
+                     if others + group + metrics.horizontalAdvance(candidate) - current <= self.width()), "")
+        if text:
+            button.setText(text)
+            set_tooltip(button, self._update_hint if text == full else f"{full}\n{self._update_hint}")
+        for widget in (button, self._update_close):
+            widget.setVisible(bool(text))
+
     def _place_title(self) -> None:
         """标题在整条顶栏上居中；两侧的操作占位时让开，放不下时省略文件名。"""
+        self._fit_update()
         self.layout().activate()
         gap = px(SPACING_MD)
         left_edge = self._left.geometry().right() + gap

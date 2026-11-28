@@ -48,9 +48,9 @@ class BlockingService:
         self.queried.set()
         return UpdateState(enabled=not self.saved or self.saved[-1], status="current")
 
-    def set_enabled(self, enabled, is_cancelled):
-        self.saved.append(enabled)
-        return UpdateState(enabled=enabled)
+    def save(self, values, is_cancelled):
+        self.saved.append(values["enabled"])
+        return UpdateState(enabled=values["enabled"])
 
 
 @pytest.fixture

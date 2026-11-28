@@ -11,9 +11,17 @@ from PySide6.QtGui import QDesktopServices
 
 from ...utils.app_info import APP_NAME
 from ...application.storage_paths import bootstrap_root
-from ...application.version_check import CHECK_INTERVAL, DOWNLOAD_URL, UpdateState, VersionCheckService, newer
+from ...application.version_check import (CHECK_INTERVAL, DOWNLOAD_URL, QUIET_SECONDS, UpdateState,
+                                           VersionCheckService, newer)
 
 logger = logging.getLogger(__name__)
+FIRST_CHECK_DELAY_MS = 30000
+# 存储键 -> UpdateState 字段
+_PREFERENCES = {"enabled": "enabled", "skipped_version": "skipped_version", "quiet_until_utc": "quiet_until"}
+
+
+def _preferences(state):
+    return {field: getattr(state, field) for field in _PREFERENCES.values()}
 
 
 class _SettingsStore:
@@ -49,9 +57,9 @@ class VersionCheckRunner(QObject):
         self._operation = ""
         self._manual = False
         self._pending_manual = False
-        self._pending_enabled = None
+        self._pending = {}  # 待保存的提醒偏好，键为存储键
         self._dismissed = False
-        self._confirmed_enabled = True
+        self._confirmed = _preferences(self.state)
         self._automatic_due = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -59,11 +67,11 @@ class VersionCheckRunner(QObject):
         self._completed.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
         self._submit("load", lambda: self._service.load(self._cancelled.is_set))
         if getattr(sys, "frozen", False):
-            self._timer.start(60000)
+            self._timer.start(FIRST_CHECK_DELAY_MS)
 
     def _submit(self, name, operation):
         self._operation = name
-        self.state = replace(self.state, busy=name == "check", saving=name == "enabled")
+        self.state = replace(self.state, busy=name == "check", saving=name == "settings")
         self.changed.emit(self.state)
         try:
             self._pool.submit(self._run, name, operation)
@@ -117,21 +125,47 @@ class VersionCheckRunner(QObject):
         self._submit("check", lambda: self._service.check(manual, is_cancelled))
 
     def set_enabled(self, enabled):
+        """「实时检查更新」。"""
         if self._closed:
             return
-        self._pending_enabled = bool(enabled)
         if not enabled and self._automatic_cancel is not None:
             self._automatic_cancel.set()
-        self.state = replace(self.state, enabled=bool(enabled), notification=False, saving=True)
+        self._edit(enabled=bool(enabled))
+
+    def set_skipped(self, skip):
+        """「不再提醒这个版本的更新」：记下当前查到的版本；没查到版本时不可选。"""
+        if self._closed or (skip and not self.state.version):
+            return
+        self._edit(skipped_version=self.state.version if skip else "")
+
+    def set_quiet(self, quiet):
+        """「7 天内不再提醒更新」。"""
+        if self._closed:
+            return
+        self._edit(quiet_until=time.time() + QUIET_SECONDS if quiet else 0)
+
+    def _edit(self, **fields):
+        for key, field in _PREFERENCES.items():
+            if field in fields:
+                self._pending[key] = fields[field]
+        state = replace(self.state, **fields, saving=True)
+        # 改偏好只会立刻收起提醒；要重新出现，等保存完成后按新偏好再判断
+        self.state = replace(state, notification=state.notification and self._eligible(state))
         self.changed.emit(self.state)
         self._drain()
+
+    def _eligible(self, state):
+        now = time.time()
+        return (getattr(sys, "frozen", False) and not self._dismissed and state.enabled and bool(state.version)
+                and 0 <= now - state.checked_at < CHECK_INTERVAL and newer(state.version)
+                and not state.skipping() and not state.quiet(now))
 
     def _drain(self):
         if self._closed or self._operation:
             return
-        if self._pending_enabled is not None:
-            enabled, self._pending_enabled = self._pending_enabled, None
-            self._submit("enabled", lambda: self._service.set_enabled(enabled, lambda: False))
+        if self._pending:
+            values, self._pending = self._pending, {}
+            self._submit("settings", lambda: self._service.save(values, lambda: False))
         elif self._pending_manual:
             self._pending_manual = False
             self.check(manual=True)
@@ -147,20 +181,19 @@ class VersionCheckRunner(QObject):
             self._automatic_cancel = None
         interrupted = error == "interrupted"
         if interrupted:
-            state = replace(self.state, enabled=self._confirmed_enabled, status="idle")
+            state = replace(self.state, **self._confirmed, status="idle")
         elif state is None:
-            state = replace(self.state, enabled=self._confirmed_enabled, error=error, status="failed")
+            state = replace(self.state, **self._confirmed, error=error, status="failed")
         else:
-            self._confirmed_enabled = state.enabled
+            self._confirmed = _preferences(state)
         if name == "check" and self._manual and (interrupted or (state.cached and state.status != "failed")):
             self._pending_manual = True
-        if self._pending_enabled is not None:
-            state = replace(state, enabled=self._pending_enabled)
-        eligible = (getattr(sys, "frozen", False) and not self._dismissed and state.enabled and bool(state.version)
-                    and 0 <= time.time() - state.checked_at < CHECK_INTERVAL and newer(state.version))
+        if self._pending:
+            state = replace(state, **{_PREFERENCES[key]: value for key, value in self._pending.items()})
+        eligible = self._eligible(state)
         if name == "check" and state.status == "failed":
             eligible = False
-        self.state = replace(state, busy=False, saving=self._pending_enabled is not None,
+        self.state = replace(state, busy=False, saving=bool(self._pending),
                              notification=eligible and (name != "check" or not self._manual))
         self.changed.emit(self.state)
         self._drain()
@@ -180,7 +213,7 @@ class VersionCheckRunner(QObject):
         self._closed = True
         self._timer.stop()
         self._cancelled.set()
-        if self._pending_enabled is not None:
-            enabled, self._pending_enabled = self._pending_enabled, None
-            self._pool.submit(self._run, "enabled", lambda: self._service.set_enabled(enabled, lambda: False))
+        if self._pending:
+            values, self._pending = self._pending, {}
+            self._pool.submit(self._run, "settings", lambda: self._service.save(values, lambda: False))
         self._pool.shutdown(wait=False, cancel_futures=False)

@@ -25,10 +25,9 @@ _ICON_SIZE = 18
 
 class NoticeBar(QFrame):
     action_triggered = Signal()
-    dismissed = Signal()
 
     def __init__(self, kind: str = "info", text: str = "", action_text: str = "",
-                 parent: Optional[QWidget] = None, *, closable: bool = False):
+                 parent: Optional[QWidget] = None):
         super().__init__(parent)
         if kind not in _KINDS:
             raise ValueError(f"未知的提示种类: {kind!r}")
@@ -52,11 +51,6 @@ class NoticeBar(QFrame):
         self._action.setVisible(bool(action_text))
         layout.addWidget(self._action)
         layout.addSpacing(px(SPACING_XS))
-        self.close_button = AppleGhostButton("×", self) if closable else None
-        if self.close_button is not None:
-            self.close_button.setAutoDefault(False)
-            self.close_button.clicked.connect(self.dismissed.emit)
-            layout.addWidget(self.close_button)
 
     @property
     def action_button(self) -> AppleGhostButton:

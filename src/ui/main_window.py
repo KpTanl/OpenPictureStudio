@@ -406,10 +406,11 @@ class MainWindow(BaseWindow):
         self._version_runner = VersionCheckRunner(self)
         self._version_runner.changed.connect(self._on_update_state)
         self._version_runner.failed.connect(lambda key: self.show_toast(self._tr(key), 6000))
-        self._notice_update.action_triggered.connect(self._version_runner.open_download)
-        self._notice_update.dismissed.connect(self._version_runner.dismiss)
+        self.top_bar.update_requested.connect(self._version_runner.open_download)
+        self.top_bar.update_dismissed.connect(self._version_runner.dismiss)
         self.destroyed.connect(self._version_runner.shutdown)
         self._sync_window_notices()
+        self._sync_update_notice()
 
     def retranslate_ui(self):
         """刷新主窗口所有动态文案 —— 语言切换时自动调用。"""
@@ -429,6 +430,7 @@ class MainWindow(BaseWindow):
         self.canvas_toolbar.retranslate_ui()
         self._retranslate_viewer_empty()
         self._sync_window_notices()
+        self._sync_update_notice()
         self._update_top_bar_title()
 
     def _retranslate_viewer_empty(self) -> None:
@@ -539,8 +541,7 @@ class MainWindow(BaseWindow):
         self._notice_viewer_load.action_triggered.connect(self.viewer.retry_load)
         self._notice_draft = NoticeBar("warning", parent=self._notices)
         self._notice_draft.action_triggered.connect(self._draft_runner.retry)
-        self._notice_update = NoticeBar("info", parent=self._notices, closable=True)
-        for bar in (self._notice_viewer_load, self._notice_draft, self._notice_update):
+        for bar in (self._notice_viewer_load, self._notice_draft):
             bar.hide()
             notices_layout.addWidget(bar)
         self._notices.hide()
@@ -635,17 +636,19 @@ class MainWindow(BaseWindow):
             bar.set_text(text)
             bar.set_action_text(action if text else "")
             bar.setVisible(bool(text))
+        self._notices.setVisible(any(not bar.isHidden() for bar in (self._notice_viewer_load, self._notice_draft)))
+
+    def _sync_update_notice(self) -> None:
+        """查到可提醒的新版本时，顶栏「照片信息」左边出现「新版本 {版本}」。"""
         state = self._version_runner.state if self._version_runner is not None else None
-        self._notice_update.setVisible(bool(state and state.notification))
-        self._notice_update.set_text(self._tr("update.available", version=state.version) if state else "")
-        self._notice_update.set_action_text(self._tr("update.download"))
-        self._notice_update.close_button.setAccessibleName(self._tr("common.close", "Close"))
-        self._notices.setVisible(any(not bar.isHidden() for bar in (
-            self._notice_viewer_load, self._notice_draft, self._notice_update)))
+        if state is None or not state.notification:
+            self.top_bar.set_update("")
+        else:
+            self.top_bar.set_update(self._tr("update.available", version=state.version), state.version)
 
     def _on_update_state(self, state):
         if not self._closing:
-            self._sync_window_notices()
+            self._sync_update_notice()
 
     def _setup_actions(self):
         """创建动作表。动作登记在窗口上，快捷键不依赖菜单或按钮是否存在。"""
@@ -2606,6 +2609,8 @@ class MainWindow(BaseWindow):
         dialog.tools_changed.connect(self._on_tools_changed)
         dialog.storage_manage_requested.connect(lambda key: self._manage_storage(dialog, key))
         dialog.update_enabled_edited.connect(self._version_runner.set_enabled)
+        dialog.update_skip_edited.connect(self._version_runner.set_skipped)
+        dialog.update_quiet_edited.connect(self._version_runner.set_quiet)
         dialog.about_page.check_requested.connect(lambda: self._version_runner.check(manual=True))
         dialog.about_page.download_requested.connect(self._version_runner.open_download)
         dialog.set_update_state(self._version_runner.state)

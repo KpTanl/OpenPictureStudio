@@ -18,6 +18,7 @@ from .storage_paths import file_lock
 logger = logging.getLogger(__name__)
 DOWNLOAD_URL = "https://github.com/KpTanl/OpenPictureStudio/releases/latest"
 CHECK_INTERVAL = 24 * 60 * 60
+QUIET_SECONDS = 7 * 24 * 60 * 60  # 「7 天内不再提醒更新」
 _VERSION = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
 
 
@@ -43,6 +44,15 @@ class UpdateState:
     busy: bool = False
     saving: bool = False
     notification: bool = False
+    skipped_version: str = ""  # 「不再提醒这个版本的更新」记下的版本
+    quiet_until: float = 0  # 「7 天内不再提醒更新」的到期时间，UTC 秒
+
+    def skipping(self):
+        """当前查到的版本是否被「不再提醒这个版本的更新」跳过；查到更新的版本时自动不再跳过。"""
+        return bool(self.version) and self.version == self.skipped_version
+
+    def quiet(self, now=None):
+        return (time.time() if now is None else now) < self.quiet_until
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -126,7 +136,19 @@ class VersionCheckService:
                 raise ValueError
         except (ValueError, TypeError):
             version, checked_at = "", 0
-        return UpdateState(enabled=enabled, version=version, checked_at=checked_at, cached=bool(version))
+        skipped = str(store.value("skipped_version", ""))
+        try:
+            version_parts(skipped)
+        except ValueError:
+            skipped = ""
+        try:
+            quiet_until = float(store.value("quiet_until_utc", 0))
+            if not math.isfinite(quiet_until) or quiet_until < 0 or quiet_until > time.time() + QUIET_SECONDS:
+                raise ValueError
+        except (ValueError, TypeError):
+            quiet_until = 0
+        return UpdateState(enabled=enabled, version=version, checked_at=checked_at, cached=bool(version),
+                           skipped_version=skipped, quiet_until=quiet_until)
 
     @staticmethod
     def _save(store, values):
@@ -140,9 +162,15 @@ class VersionCheckService:
         with self._store(is_cancelled) as store:
             return self._read(store)
 
-    def set_enabled(self, enabled, is_cancelled):
+    def save(self, values, is_cancelled):
+        """保存提醒偏好：enabled、skipped_version（空串表示不跳过）、quiet_until_utc（0 表示不静默）。"""
+        checks = {"enabled": lambda value: type(value) is bool,
+                  "skipped_version": lambda value: value == "" or _VERSION.fullmatch(str(value)) is not None,
+                  "quiet_until_utc": lambda value: type(value) in (int, float) and math.isfinite(value) and value >= 0}
+        if not values or any(key not in checks or not checks[key](value) for key, value in values.items()):
+            raise ValueError("update.error.settings")
         with self._store(is_cancelled) as store:
-            self._save(store, {"enabled": enabled})
+            self._save(store, values)
             return self._read(store)
 
     def check(self, manual, is_cancelled):
@@ -192,5 +220,5 @@ class VersionCheckService:
         except (OSError, ValueError):
             logger.warning("更新查询结果保存失败", exc_info=True)
             warning = "update.error.settings"
-        return UpdateState(enabled=state.enabled, status="available" if newer(version) else "current",
-                           version=version, checked_at=checked_at, warning=warning)
+        return replace(state, status="available" if newer(version) else "current", version=version,
+                       checked_at=checked_at, error="", warning=warning, cached=False)

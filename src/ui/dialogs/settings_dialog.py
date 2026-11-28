@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 from typing import Optional, Sequence
 
 from PySide6.QtCore import QKeyCombination, Qt, QTimer, QUrl, Signal
@@ -21,6 +22,7 @@ from ...application.image_display_settings import ImageDisplaySettings
 from ...application.image_compute_settings import ImageComputeSettings
 from ...application.memory_settings import GIB, MemorySettings, MemoryState
 from ...application.studio_preload import StudioPreloadSettings
+from ...application.version_check import newer
 from ...core.contracts.image_display import CanvasBackground, NonRawDisplayMode, RawDisplayMode
 from ..base_window import STARTUP_LAST, STARTUP_MAXIMIZED, STARTUP_SIZES, BaseDialog
 from .about_page import AboutPage
@@ -308,7 +310,10 @@ class SettingsDialog(BaseDialog):
     # 工具页里启停了工具：停用的工具
     tools_changed = Signal(object)
     storage_manage_requested = Signal(str)
+    # 「常规」里的更新三项：实时检查更新、不再提醒这个版本的更新、7 天内不再提醒更新
     update_enabled_edited = Signal(bool)
+    update_skip_edited = Signal(bool)
+    update_quiet_edited = Signal(bool)
 
     PAGES = (
         ("general", "settings.tab.general", "General"),
@@ -551,6 +556,15 @@ class SettingsDialog(BaseDialog):
         self.update_switch = ToggleSwitch(self.update_row)
         self.update_switch.clicked[bool].connect(self.update_enabled_edited.emit)
         self.update_row.add_control(self.update_switch)
+        self.update_skip_row = section.add_row(SettingRow(section))
+        self.update_skip_switch = ToggleSwitch(self.update_skip_row)
+        self.update_skip_switch.clicked[bool].connect(self.update_skip_edited.emit)
+        self.update_skip_row.add_control(self.update_skip_switch)
+        self.update_quiet_row = section.add_row(SettingRow(section))
+        self.update_quiet_switch = ToggleSwitch(self.update_quiet_row)
+        self.update_quiet_switch.clicked[bool].connect(self.update_quiet_edited.emit)
+        self.update_quiet_row.add_control(self.update_quiet_switch)
+        self._update_state = None
 
     def _build_images(self, page: _Page) -> None:
         section = page.add(SettingSection(page))
@@ -696,6 +710,9 @@ class SettingsDialog(BaseDialog):
         self.language_row.set_text(self._tr("settings.language.group", "Language"))
         self.update_row.set_text(self._tr("update.setting"), self._tr("update.setting_hint"))
         self.update_switch.setAccessibleName(self._tr("update.setting"))
+        self.update_skip_switch.setAccessibleName(self._tr("update.skip"))
+        self.update_quiet_switch.setAccessibleName(self._tr("update.quiet"))
+        self._sync_update_rows()
         self.theme_row.set_text(self._tr("settings.theme.group", "Theme"))
         self.startup_window_row.set_text(
             self._tr("settings.startup_window.title", "Window at startup"),
@@ -941,12 +958,30 @@ class SettingsDialog(BaseDialog):
         self._select(self.startup_window_combo, mode)
 
     def set_update_state(self, state):
+        self._update_state = state
         self.update_switch.set_checked_silent(state.enabled)
         self.update_switch.setEnabled(not state.saving)
         error = "update.error.settings" if "update.error.settings" in (state.warning, state.error) else ""
         message = self._tr(error) if error else self._tr("update.saving") if state.saving else ""
         self.update_row.set_message(message, "error" if error else "info")
+        self._sync_update_rows()
         self.about_page.set_update_state(state)
+
+    def _sync_update_rows(self) -> None:
+        """后两项只在实时检查更新开着时可改；「这个版本」指查到的新版本，还没查到时不可选。"""
+        state = self._update_state
+        editable = state is not None and state.enabled and not state.saving
+        found = state is not None and bool(state.version) and newer(state.version)
+        self.update_skip_switch.set_checked_silent(found and state.skipping())
+        self.update_skip_switch.setEnabled(editable and found)
+        self.update_skip_row.set_text(self._tr("update.skip"), self._tr("update.skip_hint", version=state.version)
+                                      if found else self._tr("update.skip_unavailable"))
+        quiet = state is not None and state.quiet()
+        self.update_quiet_switch.set_checked_silent(quiet)
+        self.update_quiet_switch.setEnabled(editable)
+        self.update_quiet_row.set_text(self._tr("update.quiet"), self._tr(
+            "update.quiet_until", date=time.strftime("%Y-%m-%d %H:%M", time.localtime(state.quiet_until)))
+            if quiet else self._tr("update.quiet_hint"))
 
     def _emit_startup_window(self, _index: int = 0) -> None:
         self.show_page_error("general", "")

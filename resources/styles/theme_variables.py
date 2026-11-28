@@ -1103,6 +1103,20 @@ QFrame#topBarSeparator {{
     border: none;
 }}
 
+/* 顶栏的新版本提醒：强调色浅底，右边紧跟一个 × */
+QPushButton#topBarUpdate {{
+    background-color: {t["accent_soft"]};
+    color: {t["accent"]};
+    border-color: transparent;
+    font-weight: 600;
+}}
+
+QPushButton#topBarUpdate:hover,
+QPushButton#topBarUpdate:pressed,
+QPushButton#topBarUpdate:focus {{
+    border-color: {t["accent"]};
+}}
+
 QWidget#windowNotices {{
     background-color: {t["surface"]};
     border-bottom: 1px solid {t["hairline_solid"]};

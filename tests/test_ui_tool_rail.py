@@ -298,7 +298,8 @@ def test_main_window_lays_out_the_editor_with_a_rail_and_one_right_column(theme,
         # 改了参数的入口带圆点
         studio._on_panel_params_changed("color_adjust", {"exposure_amt": 20})
         assert rail.modified() == frozenset({"color"}) and "color_adjust" in studio.modified_tools()
-        assert window.window_actions.action("undo").isEnabled()
+        # 画布尺寸还没稳定时，这次渲染与撤销状态推迟到下一轮事件
+        assert _wait_until(lambda: window.window_actions.action("undo").isEnabled())
 
         # 照片信息展开时占用右侧栏的位置，收起后参数栏回来
         info = studio.info_sidebar

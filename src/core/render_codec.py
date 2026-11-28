@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import struct
+import zlib
 from io import BytesIO
 
 import numpy as np
@@ -69,7 +71,51 @@ def write_tiff(source, path):
                      iccprofile=profile)
 
 
-def validate_output(path, ext, *, size, has_alpha):
+def _check_png_structure(path, *, size, has_alpha):
+    """只核对 PNG 文件结构：签名、IHDR、每块 CRC、IDAT 连续且非空、以 IEND 结尾，不解压图像数据。
+    能查出写盘时截断或写坏的文件，查不出压缩数据本身的错误。"""
+    kinds, header = [], b""
+    with open(path, "rb") as stream:
+        if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("编码格式或尺寸校验失败")
+        while not kinds or kinds[-1][0] != b"IEND":
+            head = stream.read(8)
+            if len(head) != 8:
+                raise ValueError("PNG 文件不完整")
+            length, kind = struct.unpack(">I4s", head)
+            if length > 0x7FFFFFFF:
+                raise ValueError("PNG 数据块长度无效")
+            crc, remaining = zlib.crc32(kind), length
+            while remaining:
+                piece = stream.read(min(remaining, 1 << 20))
+                if not piece:
+                    raise ValueError("PNG 文件不完整")
+                crc = zlib.crc32(piece, crc)
+                remaining -= len(piece)
+                if kind == b"IHDR" and not kinds:
+                    header += piece
+            stored = stream.read(4)
+            if len(stored) != 4 or struct.unpack(">I", stored)[0] != crc:
+                raise ValueError("PNG 数据块 CRC 校验失败")
+            kinds.append((kind, length))
+        if stream.read(1):
+            raise ValueError("PNG 结尾之后还有数据")
+    idat = [index for index, (kind, _) in enumerate(kinds) if kind == b"IDAT"]
+    if (kinds[0] != (b"IHDR", 13) or kinds[-1] != (b"IEND", 0) or not idat
+            or idat != list(range(idat[0], idat[-1] + 1)) or not any(kinds[index][1] for index in idat)):
+        raise ValueError("PNG 数据块顺序无效")
+    width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    if (width, height) != size or depth != 8 or color not in (2, 6) or (compression, filtering, interlace) != (0, 0, 0):
+        raise ValueError("编码格式或尺寸校验失败")
+    if has_alpha and color != 6:
+        raise ValueError("编码丢失 Alpha")
+
+
+def validate_output(path, ext, *, size, has_alpha, decode_png=True):
+    """decode_png=False 时 PNG 只核对文件结构，用于程序自己刚编码的 PNG；其他格式不受影响。"""
+    if ext == ".png" and not decode_png:
+        _check_png_structure(path, size=size, has_alpha=has_alpha)
+        return
     if ext in (".tif", ".tiff"):
         with tifffile.TiffFile(path) as file:
             page = file.pages[0]

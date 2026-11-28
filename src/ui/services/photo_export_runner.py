@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 
 class PhotoExportRunner(QObject):
+    """导出队列：平时一次导出一张；前台空闲时同时放两张在途，由计算预算决定两张能否同时计算。"""
+
+    IDLE_IN_FLIGHT = 2
+
     changed = Signal(str)
     idle = Signal()
     loaded = Signal()
@@ -25,8 +29,8 @@ class PhotoExportRunner(QObject):
     def __init__(self, service, parent=None):
         super().__init__(parent)
         self.service = service
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ops-photo-export")
-        self._active = None
+        self._pool = ThreadPoolExecutor(max_workers=self.IDLE_IN_FLIGHT, thread_name_prefix="ops-photo-export")
+        self._active = set()
         self._auxiliary_count = 0
         self._closed = False
         self._preparing = None
@@ -39,7 +43,7 @@ class PhotoExportRunner(QObject):
 
     @property
     def busy(self):
-        return self._preparing is not None or self._active is not None or bool(self._auxiliary_count) or any(
+        return self._preparing is not None or bool(self._active) or bool(self._auxiliary_count) or any(
             item.status == "pending" for batch in self.service.batches.values() for item in batch.items)
 
     def _load(self, result):
@@ -118,19 +122,22 @@ class PhotoExportRunner(QObject):
         return self.service.summary(identity)
 
     def _next(self):
-        if self._closed or self._active is not None or self._auxiliary_count:
+        if self._closed or self._auxiliary_count:
             return
-        work = self.service.next_item()
-        if work is None:
-            if not self.busy:
-                self.idle.emit()
-            return
-        batch, index = work
-        item = batch.items[index]
-        self._active = (batch.id, index)
-        self.changed.emit(batch.id)
-        self._pool.submit(self._execute, self._active, item.snapshot, item.target, batch.preset,
-                          ExportItemCancellation(batch.cancellation))
+        limit = self.IDLE_IN_FLIGHT if self.service.core.image_sources.compute.idle() else 1
+        while len(self._active) < limit:
+            work = self.service.next_item()
+            if work is None:
+                if not self.busy:
+                    self.idle.emit()
+                return
+            batch, index = work
+            item = batch.items[index]
+            identity = (batch.id, index)
+            self._active.add(identity)
+            self.changed.emit(batch.id)
+            self._pool.submit(self._execute, identity, item.snapshot, item.target, batch.preset,
+                              ExportItemCancellation(batch.cancellation))
 
     def _execute(self, identity, snapshot, target, preset, cancellation):
         record, error, record_state = None, None, "pending"
@@ -161,10 +168,10 @@ class PhotoExportRunner(QObject):
 
     @Slot(object, object)
     def _deliver(self, identity, result):
-        if self._closed or self._active != identity:
+        if self._closed or identity not in self._active:
             return
         batch = self.service.complete(identity, result)
-        self._active = None
+        self._active.discard(identity)
         self.changed.emit(batch.id)
         QTimer.singleShot(0, self, self._next)
 

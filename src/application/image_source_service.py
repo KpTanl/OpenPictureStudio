@@ -294,7 +294,7 @@ class ImageSourceService:
         with Image.open(path) as image:
             return image.size
 
-    def describe(self, identity, *, max_side=None, half_size=False, is_cancelled=lambda: False):
+    def describe(self, identity, *, max_side=None, half_size=False, is_cancelled=lambda: False, priority=0):
         from ..core.contracts.source import PixelSpecification
         if max_side is not None and (type(max_side) is not int or max_side < 1):
             raise ValueError("max_side must be a positive integer")
@@ -303,7 +303,7 @@ class ImageSourceService:
             raise SourceChangedError()
 
         def load(cancelled):
-            with self.compute.borrow(cancelled, threads=1):
+            with self.compute.borrow(cancelled, priority, threads=1):
                 if self._engine is None:
                     from ..core.photo_engine import describe_render_source
                     source = describe_render_source(identity.path)
@@ -358,7 +358,8 @@ class ImageSourceService:
                         is_cancelled=lambda: False, priority=0, preloading=False, source_cancelled=None):
         from .deferred_source import DeferredSourceLease
         identity = identity or self.identity(path, is_cancelled=is_cancelled)
-        metadata = self.describe(identity, max_side=max_side, half_size=half_size, is_cancelled=is_cancelled)
+        metadata = self.describe(identity, max_side=max_side, half_size=half_size, is_cancelled=is_cancelled,
+                                 priority=priority)
         def load(cancelled):
             root_cancelled = lambda: cancelled() and (source_cancelled is None or source_cancelled())
             lease = self.borrow_linear(path, identity=identity, max_side=max_side, half_size=half_size,

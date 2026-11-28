@@ -17,6 +17,7 @@ pyo3 = { version = "0.22", features = ["extension-module", "abi3-py310"] }
 numpy = "0.22"
 rayon = "1.10"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
+zlib-rs = { version = "0.6.9", default-features = false, features = ["std"] }
 bytemuck = "1.24"
 pollster = "0.4"
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }

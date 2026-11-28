@@ -62,9 +62,10 @@ class ExecutionCoordinator:
         return self.executors.request(key, tool_id, priority=priority, digests=digests,
                                       ready=ready, cancelled=cancelled)
 
-    def operation(self, stage, cancelled, *, threads=1, memory_bytes=0):
+    def operation(self, stage, cancelled, *, threads=1, memory_bytes=0, expand=False):
+        """expand 为真时，前台空闲就按当时可用的线程领取，见 ComputeBudget。"""
         return self.borrow(("host", stage), stage, lambda hold: ExitStack(), cancelled,
-                           reusable=False, threads=threads, memory_bytes=memory_bytes, stage=stage)
+                           reusable=False, threads=threads, memory_bytes=memory_bytes, stage=stage, expand=expand)
 
     @contextmanager
     def output_operation(self, source, stage, cancelled, *, threads=1, memory_bytes=0):
@@ -331,7 +332,7 @@ class ExecutionCoordinator:
 
     @contextmanager
     def borrow(self, key, tool_id, factory, cancelled, *, reusable=True, digests=frozenset(), threads=None,
-               memory_bytes=0, executor_memory=0, resources=None, stage="execute", demand=None):
+               memory_bytes=0, executor_memory=0, resources=None, stage="execute", demand=None, expand=False):
         context = current_execution.get()
         priority, role = self.compute.scheduling()
         if context is not None:
@@ -417,7 +418,7 @@ class ExecutionCoordinator:
                            if reusable else nullcontext())
                 with request as ticket:
                     with self.compute.borrow(cancelled, priority=priority, role=role, threads=threads,
-                                             minimum_threads=threads or 1, admit=admit) as compute, ExitStack() as active:
+                                             minimum_threads=threads or 1, admit=admit, expand=expand) as compute, ExitStack() as active:
                         active.callback(finish)
                         admission_token = current_admission.set((budget, working))
                         active.callback(current_admission.reset, admission_token)

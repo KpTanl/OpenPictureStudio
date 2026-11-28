@@ -100,7 +100,8 @@ class ImageOutputService:
         result = self.writer.write(
             reservation, ext=ext, overwrite=overwrite,
             encode=lambda temporary: save_render_source(source, temporary, ext=ext, quality=quality),
-            validate=lambda temporary: validate_output(temporary, ext, size=size, has_alpha=source.alpha is not None),
+            validate=lambda temporary: validate_output(temporary, ext, size=size, has_alpha=source.alpha is not None,
+                                                       decode_png=False),
             publication=publication or cancellation.publication,
         )
         if not result.success:

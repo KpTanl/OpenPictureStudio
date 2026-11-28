@@ -124,10 +124,15 @@ class _ComputeRequest:
     role: str
     threads: int
     minimum: int
+    expand: bool = False
 
     @property
     def heavy(self):
         return self.role in ("operator", "foreground")
+
+    @property
+    def light(self):
+        return self.role in ("thumbnail", "quick_preview")
 
     @property
     def current_priority(self):
@@ -143,6 +148,15 @@ class _ComputeState:
 
 
 class ComputeBudget:
+    """计算槽与线程额度。优先级不大于 0 的重计算算前台，大于 0 的算后台。
+
+    平时后台重计算同一时间只放行一项。最近 IDLE_SECONDS 秒内没有前台重计算、缩略图和快速预览请求时算空闲：
+    后台重计算可以占满计算槽，带 expand 的请求按当时可用的线程领取。前台请求一到，新的后台请求回到平时的规则，
+    已在运行的一步做完才归还额度。
+    """
+
+    IDLE_SECONDS = 1.0
+
     def __init__(self, slots, thread_capacity=None, *, operator_threads=1):
         if type(slots) is not int or slots < 1:
             raise ValueError("计算槽数必须为正整数")
@@ -163,12 +177,33 @@ class ComputeBudget:
         self._used_threads = 0
         self._waiting = []
         self._blocked = {}
+        self._interactive_seen = float("-inf")
         self._local = local()
         self._closed = False
 
+    def _interactive(self, priorities):
+        """调用方持有 _condition。前台重计算、缩略图或快速预览正在运行或排队。"""
+        return bool(self._active_foreground or self._active_thumbnails
+                    or any(item.light or item.heavy and priorities.get(item, 1) <= 0 for item in self._waiting))
+
+    def _idle_at(self, now, priorities):
+        """调用方持有 _condition。"""
+        if self._interactive(priorities):
+            self._interactive_seen = now
+        return now - self._interactive_seen >= self.IDLE_SECONDS
+
+    def idle(self):
+        """前台空闲：最近 IDLE_SECONDS 秒内没有前台重计算、缩略图和快速预览请求。"""
+        with self._condition:
+            waiting = tuple(self._waiting)
+        priorities = {item: item.current_priority for item in waiting}
+        with self._condition:
+            return self._idle_at(time.monotonic(), priorities)
+
     @contextmanager
     def borrow(self, is_cancelled=lambda: False, priority=0, *, role="operator", threads=None,
-               minimum_threads=1, admit=None):
+               minimum_threads=1, admit=None, expand=False):
+        """expand 为真时，空闲时按当时可用的线程领取，至少 threads 个；不空闲时与平时相同。"""
         if role not in ("operator", "foreground", "thumbnail", "quick_preview"):
             raise ValueError("计算任务角色无效")
         if threads is None:
@@ -180,7 +215,9 @@ class ComputeBudget:
         minimum = minimum_threads if role == "foreground" else threads
         if type(minimum) is not int or not 1 <= minimum <= min(threads, self._thread_capacity):
             raise ValueError("最小线程需求超过可用额度")
-        ticket = _ComputeRequest(priority, time.monotonic(), role, threads, minimum)
+        if type(expand) is not bool:
+            raise ValueError("expand 必须为布尔值")
+        ticket = _ComputeRequest(priority, time.monotonic(), role, threads, minimum, expand)
         if is_cancelled():
             raise CancelledError()
         state = getattr(self._local, "state", None)
@@ -222,17 +259,19 @@ class ComputeBudget:
                     if self._closed:
                         raise CancelledError()
                     now = time.monotonic()
+                    idle = self._idle_at(now, priorities)
                     foreground = self._active_foreground or any(item.heavy and priorities.get(item, 1) <= 0
                                                                for item in self._waiting)
                     candidates = [item for item in self._waiting
                                   if item in priorities and self._blocked.get(item, 0) <= now
-                                  and (not item.heavy or priorities[item] <= 0 or not self._active_background)
+                                  and (not item.heavy or priorities[item] <= 0 or not self._active_background or idle)
                                   and (item.role != "thumbnail" or not foreground or not self._active_thumbnails)]
                     first = min(candidates, key=lambda item: queue_order(priorities[item], item.created, now)) if candidates else None
                     available = self._thread_capacity - self._used_threads
                     if (first is ticket and available >= ticket.minimum
                             and (not ticket.heavy or self._active < self._slots)):
-                        granted = min(ticket.threads, available) if ticket.role == "foreground" else ticket.threads
+                        granted = (available if ticket.expand and idle else
+                                   min(ticket.threads, available) if ticket.role == "foreground" else ticket.threads)
                         self._waiting.remove(ticket)
                         self._used_threads += granted
                         self._active += ticket.heavy
@@ -253,9 +292,9 @@ class ComputeBudget:
                     raise
                 if accepted:
                     self._local.foreground = granted_foreground
-                    logger.log(TRACE, "计算预算准入 role=%s priority=%s threads=%s used=%s capacity=%s wait_ms=%.1f active=%s slots=%s",
+                    logger.log(TRACE, "计算预算准入 role=%s priority=%s threads=%s used=%s capacity=%s wait_ms=%.1f active=%s slots=%s idle=%s",
                                ticket.role, priorities[ticket], granted, used, self._thread_capacity,
-                               (time.monotonic() - ticket.created) * 1000, active, self._slots)
+                               (time.monotonic() - ticket.created) * 1000, active, self._slots, idle)
                     return lease
                 self._release(ticket, lease, foreground=granted_foreground)
                 with self._condition:
@@ -275,6 +314,8 @@ class ComputeBudget:
             self._active_background -= ticket.heavy and not foreground
             self._active_foreground -= foreground
             self._active_thumbnails -= ticket.role == "thumbnail"
+            if foreground or ticket.light:
+                self._interactive_seen = time.monotonic()
             active, used = self._active, self._used_threads
             self._condition.notify_all()
         logger.log(TRACE, "计算预算释放 role=%s threads=%s active=%s used=%s", ticket.role, lease.threads, active, used)

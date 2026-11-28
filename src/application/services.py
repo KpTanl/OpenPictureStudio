@@ -293,8 +293,9 @@ class ImageEngineAdapter:
         ext: str | None = None,
         quality: int = 95,
         threads: int = 1,
+        cancelled=None,
     ) -> None:
-        save_render_source(source, target_path, ext=ext, quality=quality, threads=threads)
+        save_render_source(source, target_path, ext=ext, quality=quality, threads=threads, cancelled=cancelled)
 
     def to_contract_source(
         self,
@@ -740,13 +741,16 @@ class ExportService:
                 if preserve_alpha and has_alpha and ext in (".jpg", ".jpeg", ".bmp"):
                     return CoreResult.fail(ErrorCode.UNSUPPORTED_FORMAT, "error.export.alpha_format")
                 def encode(path):
+                    # 前台空闲时编码按当时可用的线程领取
                     with self.runtime.execution.operation("export.encode", cancelled, threads=None,
-                            memory_bytes=rendered.pixels.nbytes * 4) as (_, compute):
-                        self._engine.save_source(rendered, path, ext=ext, quality=request.quality, threads=compute.threads)
+                            memory_bytes=rendered.pixels.nbytes * 4, expand=True) as (_, compute):
+                        self._engine.save_source(rendered, path, ext=ext, quality=request.quality, threads=compute.threads,
+                                                 cancelled=cancelled)
             digest = ""
             def check_output(path):
                 nonlocal digest
-                validate_output(path, ext, size=size, has_alpha=has_alpha)
+                # 刚从像素编码的 PNG 只核对文件结构；历史产物原样写出的 PNG 仍整图解码
+                validate_output(path, ext, size=size, has_alpha=has_alpha, decode_png=raw_png is not None)
                 if record_digest:
                     digest = hash_file(path, is_cancelled=cancelled)
             written = self.writer.write(
@@ -758,7 +762,7 @@ class ExportService:
             if not written.success:
                 return written
             return CoreResult.ok(ExportResult(str(reservation[0]), media_type, written.data, size, digest))
-        except CancelledError:
+        except (CancelledError, InterruptedError):
             return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
         except ImportError as exc:
             return CoreResult.from_exception(exc, code=ErrorCode.UNSUPPORTED_FORMAT,

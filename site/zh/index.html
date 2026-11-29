@@ -83,8 +83,28 @@
       </div>
       <figure class="print">
         <div class="paper">
-          <img src="../assets/lotus-print-720.webp" srcset="../assets/lotus-print-720.webp 720w, ../assets/lotus-print-1200.webp 1200w" sizes="(max-width: 900px) 80vw, 456px" alt="黑白荷花照片：一枝含苞的荷花立在深色荷叶前" width="1200" height="1500" fetchpriority="high">
-          <figcaption><span>DSC_0101.NEF</span><span>野荷 · 摄影 KpTanl</span></figcaption>
+          <div class="lenses" role="group" aria-label="镜片：换一种效果">
+            <span>镜片</span>
+            <button type="button" data-look="edit" aria-pressed="true"><i><img src="../assets/lens-edit.webp" alt="" width="96" height="96"></i>调色后</button>
+            <button type="button" data-look="mono" aria-pressed="false"><i><img src="../assets/lens-mono.webp" alt="" width="96" height="96"></i>灰白</button>
+            <button type="button" data-look="fade" aria-pressed="false"><i><img src="../assets/lens-fade.webp" alt="" width="96" height="96"></i>褪色</button>
+            <button type="button" data-look="key" aria-pressed="false"><i><img src="../assets/lens-key.webp" alt="" width="96" height="96"></i>主色</button>
+            <button type="button" data-look="film" aria-pressed="false"><i><img src="../assets/lens-film.webp" alt="" width="96" height="96"></i>胶片</button>
+            <button type="button" data-look="cool" aria-pressed="false"><i><img src="../assets/lens-cool.webp" alt="" width="96" height="96"></i>冷调</button>
+          </div>
+          <div class="compare">
+            <div class="layer">
+              <img src="../assets/lotus-raw-720.webp" srcset="../assets/lotus-raw-720.webp 720w, ../assets/lotus-raw-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 720px" alt="荷花原片：RAW 直出，花苞偏暗，荷叶发灰" width="1200" height="799">
+              <span class="tag tag-raw">原片</span>
+            </div>
+            <div class="layer layer-edit">
+              <img src="../assets/lotus-edit-720.webp" srcset="../assets/lotus-edit-720.webp 720w, ../assets/lotus-edit-1200.webp 1200w" sizes="(max-width: 900px) 130vw, 840px" alt="同一张荷花在 OPS 里调色后：花苞更亮更粉，荷叶的绿更柔和" width="1200" height="799" fetchpriority="high">
+              <span class="tag">调色后</span>
+            </div>
+            <i class="sweep" aria-hidden="true"></i>
+            <i class="ring" aria-hidden="true"><span>调色后</span></i>
+          </div>
+          <figcaption><span>摄影 KpTanl</span></figcaption>
         </div>
         <div class="colorbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </figure>
@@ -96,11 +116,43 @@
     </div>
   </section>
 
+  <section class="develop dark" aria-labelledby="develop-title">
+    <div class="dev-track">
+      <div class="dev-stage">
+        <div class="wrap dev-grid">
+          <div class="dev-copy">
+            <p class="label">01 / 显影</p>
+            <h2 id="develop-title">四步调整，<br>从原片到成片</h2>
+            <p class="dev-lede">一张黄昏逆光的人像，在 OPS 里从 RAW 修到成片。每一步都记下来，原片始终不动，随时可以回到任何一步。</p>
+            <ol class="dev-steps">
+              <li><span class="no">00</span><b>打开 RAW 原片</b><small>帽檐挡光，脸很暗</small></li>
+              <li><span class="no">01</span><b>OPS 观感</b><small>观感：原彩 → OPS 观感</small></li>
+              <li><span class="no">02</span><b>径向蒙版：提亮帽檐下的脸</b><small>曝光&nbsp;↑ · 阴影&nbsp;↑ · 高光&nbsp;↓</small></li>
+              <li><span class="no">03</span><b>美颜：祛斑，去眼袋，磨皮</b><small>祛痘祛斑 · 去眼袋 · 磨皮 · 提亮</small></li>
+              <li><span class="no">04</span><b>色彩：暖金的逆光，层次更足</b><small>对比度&nbsp;↑ · 高光&nbsp;↓ · 黑色&nbsp;↓ · 鲜艳度&nbsp;↑ · 橙&nbsp;↑</small></li>
+            </ol>
+          </div>
+          <div class="dev-view">
+            <div class="dev-photo">
+              <div class="dev-layer"><img src="../assets/summer-raw-720.webp" srcset="../assets/summer-raw-720.webp 720w, ../assets/summer-raw-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 760px" alt="第 0 步：RAW 原片，帽檐挡光，脸很暗" width="1200" height="800" loading="lazy"></div>
+              <div class="dev-layer" data-step="01 OPS 观感"><img src="../assets/summer-look-720.webp" srcset="../assets/summer-look-720.webp 720w, ../assets/summer-look-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 760px" alt="第 1 步：换成 OPS 观感，整体变亮" width="1200" height="800" loading="lazy"></div>
+              <div class="dev-layer" data-step="02 提亮脸部"><img src="../assets/summer-face-720.webp" srcset="../assets/summer-face-720.webp 720w, ../assets/summer-face-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 760px" alt="第 2 步：径向蒙版提亮帽檐下的脸" width="1200" height="800" loading="lazy"></div>
+              <div class="dev-layer" data-step="03 美颜"><img src="../assets/summer-beauty-720.webp" srcset="../assets/summer-beauty-720.webp 720w, ../assets/summer-beauty-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 760px" alt="第 3 步：祛斑、去眼袋、磨皮" width="1200" height="800" loading="lazy"></div>
+              <div class="dev-layer" data-step="04 色彩"><img src="../assets/summer-color-720.webp" srcset="../assets/summer-color-720.webp 720w, ../assets/summer-color-1200.webp 1200w" sizes="(max-width: 900px) 92vw, 760px" alt="第 4 步：逆光更暖，明暗层次更足" width="1200" height="800" loading="lazy"></div>
+            </div>
+            <div class="dev-rail" aria-hidden="true"><i></i><b></b><b></b><b></b><b></b><b></b></div>
+            <p class="dev-meta"><span><a href="https://discuss.pixls.us/t/summer-portrait/14077">照片 fwolny</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans">CC BY-SA 4.0</a></span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="desk light">
     <div class="wrap">
       <div class="sec-head">
         <div>
-          <p class="label">01 / 工作台</p>
+          <p class="label">02 / 工作台</p>
           <h2>同一张照片，<br>在 OPS 里</h2>
         </div>
         <p>调色、裁切和局部蒙版在同一个窗口完成。右侧的历史记下每一步，点一下就能回到那一步。</p>
@@ -108,11 +160,11 @@
       <figure class="shot">
         <div class="shot-frame">
           <a href="../assets/workspace-zh-1920.webp"><img src="../assets/workspace-zh-1280.webp" srcset="../assets/workspace-zh-1280.webp 1280w, ../assets/workspace-zh-1920.webp 1920w" sizes="(max-width: 1400px) 92vw, 1320px" alt="OpenPictureStudio 编辑工作区：画布上是这张荷花的彩色原片，右侧历史面板列出每一步调整，底部是胶片条" width="1920" height="1080" loading="lazy"></a>
-          <span class="pin" style="--x: 4.4%; --y: 8.6%" aria-hidden="true">1</span>
+          <span class="pin" style="--x: 5.2%; --y: 8.6%" aria-hidden="true">1</span>
           <span class="pin" style="--x: 98.4%; --y: 7%" aria-hidden="true">2</span>
-          <span class="pin" style="--x: 78.2%; --y: 15%" aria-hidden="true">3</span>
-          <span class="pin" style="--x: 58.6%; --y: 89.2%" aria-hidden="true">4</span>
-          <span class="pin" style="--x: 5%; --y: 96.2%" aria-hidden="true">5</span>
+          <span class="pin" style="--x: 82%; --y: 11.3%" aria-hidden="true">3</span>
+          <span class="pin" style="--x: 54.3%; --y: 84.5%" aria-hidden="true">4</span>
+          <span class="pin" style="--x: 52.1%; --y: 96.3%" aria-hidden="true">5</span>
         </div>
         <figcaption>
           <ol class="legend">
@@ -131,7 +183,7 @@
     <div class="wrap">
       <div class="sec-head">
         <div>
-          <p class="label">02 / 能力</p>
+          <p class="label">03 / 能力</p>
           <h2>主要能力</h2>
         </div>
         <p>从看图选片到导出成品，常用的步骤都在一个程序里。</p>
@@ -141,7 +193,7 @@
           <span class="no">01</span>
           <h3>看图与选片</h3>
           <p>常见图片格式与佳能、尼康、索尼、富士等相机 RAW。胶片条与网格浏览，星级和“保留／排除”标记；两张照片并排，按原尺寸联动比较。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-pick" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <rect class="bg" width="200" height="200"/>
             <g class="fg">
               <rect x="16" y="30" width="52" height="39" fill-opacity=".18"/>
@@ -168,14 +220,14 @@
           <span class="no">02</span>
           <h3>RAW 调色</h3>
           <p>曝光、白平衡、曲线与 8 通道色彩混合，裁切、旋转、形状裁切与套索。非破坏式编辑，多级撤销重做，编辑过程保存为 .opsproj 项目。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-curve" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <rect class="bg" width="200" height="200"/>
             <g class="fg-line" stroke-width="1" stroke-opacity=".14">
               <path d="M58 16V184M100 16V184M142 16V184M16 58H184M16 100H184M16 142H184"/>
             </g>
             <path class="ac" fill-opacity=".9" d="M16 184V176C30 170 40 122 56 128C70 134 76 160 92 150C110 138 118 72 136 84C150 94 158 150 170 160C176 166 180 171 184 173V184Z"/>
             <path class="fg-line" fill="none" stroke-width="1" stroke-opacity=".35" stroke-dasharray="3 4" d="M16 184L184 16"/>
-            <path class="fg-line" fill="none" stroke-width="3" d="M16 184C40 178 50 172 62 160C80 140 88 120 100 100C112 80 120 60 138 40C150 28 162 20 184 16"/>
+            <path class="fg-line draw" pathLength="1" fill="none" stroke-width="3" d="M16 184C40 178 50 172 62 160C80 140 88 120 100 100C112 80 120 60 138 40C150 28 162 20 184 16"/>
             <circle class="bg fg-line" cx="62" cy="160" r="5.5" stroke-width="2"/>
             <circle class="bg fg-line" cx="138" cy="40" r="5.5" stroke-width="2"/>
             <rect class="fg-line" x="16" y="16" width="168" height="168" fill="none" stroke-width="1" stroke-opacity=".3"/>
@@ -185,7 +237,7 @@
           <span class="no">03</span>
           <h3>局部蒙版</h3>
           <p>渐变、画笔、主体与人脸区域蒙版，只调整画面里需要的那一部分。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-mask" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <defs>
               <radialGradient id="art-mask">
                 <stop offset="0" stop-color="#eeebe4" stop-opacity=".95"/>
@@ -194,7 +246,7 @@
               </radialGradient>
             </defs>
             <rect class="bg" width="200" height="200"/>
-            <circle cx="100" cy="100" r="78" fill="url(#art-mask)"/>
+            <circle class="feather" cx="100" cy="100" r="78" fill="url(#art-mask)"/>
             <circle class="ac-line" cx="100" cy="100" r="78" fill="none" stroke-width="1.5" stroke-dasharray="4 5"/>
             <circle class="bg-line" cx="100" cy="100" r="36" fill="none" stroke-width="1.5"/>
             <path class="bg-line" stroke-width="1.5" d="M100 82V92M100 108V118M82 100H92M108 100H118"/>
@@ -209,7 +261,7 @@
           <span class="no">04</span>
           <h3>成组照片</h3>
           <p>把一张照片的调整同步到整组。按拍摄时间、机型和镜头建议分组，曝光匹配与 RAW 白平衡对齐；批量导出队列可以暂停、取消和重试。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-stack" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <rect class="bg" width="200" height="200"/>
             <g class="fg">
               <rect x="84" y="24" width="96" height="72" fill-opacity=".12"/>
@@ -230,9 +282,9 @@
           <span class="no">05</span>
           <h3>AI 修图助手</h3>
           <p>支持对话、规划、调整和 Agent 模式。助手的调整写进同一份编辑历史，可以撤销；也可以先比较 A／B 两个方案，满意再采用。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-chat" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <rect class="bg" width="200" height="200"/>
-            <path class="fg-line" fill="none" stroke-width="2.5" d="M34 26H166A10 10 0 0 1 176 36V84A10 10 0 0 1 166 94H64L46 110V94H34A10 10 0 0 1 24 84V36A10 10 0 0 1 34 26Z"/>
+            <path class="fg-line draw" pathLength="1" fill="none" stroke-width="2.5" d="M34 26H166A10 10 0 0 1 176 36V84A10 10 0 0 1 166 94H64L46 110V94H34A10 10 0 0 1 24 84V36A10 10 0 0 1 34 26Z"/>
             <g class="fg">
               <rect x="40" y="42" width="112" height="6" fill-opacity=".9"/>
               <rect x="40" y="56" width="86" height="6" fill-opacity=".5"/>
@@ -240,16 +292,16 @@
             </g>
             <g class="fg-line" stroke-width="2">
               <path stroke-opacity=".3" d="M24 140H176M24 170H176"/>
-              <path d="M24 140H122M24 170H70"/>
+              <path class="draw" pathLength="1" d="M24 140H122M24 170H70"/>
             </g>
-            <g class="ac"><rect x="116" y="131" width="12" height="18"/><rect x="64" y="161" width="12" height="18"/></g>
+            <g class="ac knobs"><rect x="116" y="131" width="12" height="18"/><rect x="64" y="161" width="12" height="18"/></g>
           </svg>
         </li>
         <li class="row rise">
           <span class="no">06</span>
           <h3>本地 AI 与显卡加速</h3>
           <p>超分辨率、降噪、去模糊、抠图、人像美颜和证件照在本机运行。调色、蒙版、裁切等在显卡上计算，没有合适的显卡时自动改用 CPU；超出显存的大图自动分条带计算。</p>
-          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <svg class="art art-strips" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
             <rect class="bg" width="200" height="200"/>
             <g class="fg">
               <rect x="40" y="16" width="120" height="24" fill-opacity=".9"/>
@@ -272,7 +324,7 @@
     <div class="wrap">
       <div class="sec-head">
         <div>
-          <p class="label">03 / 为谁而做</p>
+          <p class="label">04 / 为谁而做</p>
           <h2>为谁而做</h2>
         </div>
         <p>同一个平台，面对四种使用方式。</p>
@@ -306,7 +358,7 @@
     <div class="wrap">
       <div class="sec-head">
         <div>
-          <p class="label">04 / 路线图</p>
+          <p class="label">05 / 路线图</p>
           <h2>路线图</h2>
         </div>
         <p>写代码的 AI Agent 发展得快，是因为编程有开放的工具接口和共享的操作历史。图像创作也需要这样的基础。OPS 从专业照片处理出发，做人和 AI Agent 共用的开放平台。</p>
@@ -335,13 +387,16 @@
       </ol>
       <a class="more" href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/roadmap.md">完整路线图 →</a>
     </div>
+    <div class="ticker" aria-hidden="true">
+      <p><span>Everything is Plugin</span><span>人和 AI Agent 共用的创作平台</span><span>Everything is Plugin</span><span>人和 AI Agent 共用的创作平台</span></p>
+    </div>
   </section>
 
   <section class="faq light" id="faq">
     <div class="wrap faq-grid">
       <div class="sec-head">
         <div>
-          <p class="label">05 / 问答</p>
+          <p class="label">06 / 问答</p>
           <h2>常见问题</h2>
         </div>
       </div>
@@ -380,7 +435,7 @@
 
   <section class="close dark grain">
     <div class="wrap">
-      <p class="label">06 / 下载</p>
+      <p class="label">07 / 下载</p>
       <h2 class="giant">从光影出发</h2>
       <div class="close-row">
         <p>免费下载，支持 Windows 10/11（64 位）。<br>安装完成后即可使用，AI 模型在设置里按需下载。</p>
@@ -421,8 +476,69 @@
         <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/licensing.md">许可与第三方组件</a>
       </nav>
     </div>
-    <p class="legal">© 2026 KpTanl 与 OpenPictureStudio 贡献者 · 原创源码采用 <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/LICENSE">MIT 许可</a>，第三方组件遵循各自许可 · 照片 © KpTanl · 字体 Noto Sans SC 采用 <a href="../assets/fonts/OFL.txt">SIL OFL 1.1</a></p>
+    <p class="legal">© 2026 KpTanl 与 OpenPictureStudio 贡献者 · 原创源码采用 <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/LICENSE">MIT 许可</a>，第三方组件遵循各自许可 · 荷花照片 © KpTanl · 字体 Noto Sans SC 采用 <a href="../assets/fonts/OFL.txt">SIL OFL 1.1</a></p>
   </div>
 </footer>
+<script>
+(() => {
+  document.documentElement.classList.add("js");
+
+  // 首屏对比镜头：指针所在的圆里显示调色后
+  const lens = document.querySelector(".compare");
+  let timer;
+  const show = (e) => {
+    const r = lens.getBoundingClientRect();
+    lens.style.setProperty("--lx", `${e.clientX - r.left}px`);
+    lens.style.setProperty("--ly", `${e.clientY - r.top}px`);
+    lens.style.setProperty("--lr", `${r.width * 0.17}px`);
+    lens.classList.add("lens");
+    clearTimeout(timer);
+  };
+  const hide = (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => lens.classList.remove("lens"), e.pointerType === "mouse" ? 0 : 1500);
+  };
+  lens.addEventListener("pointerdown", show);
+  lens.addEventListener("pointermove", show);
+  lens.addEventListener("pointerleave", hide);
+  lens.addEventListener("pointercancel", hide);
+
+  // 镜片：调色后的荷花再换一种 OPS 效果，扫线和放大镜都对比原片和所选镜片
+  const edit = lens.querySelector(".layer-edit img");
+  const labels = lens.querySelectorAll(".layer-edit .tag, .ring span");
+  const wiped = lens.querySelectorAll(".layer-edit, .sweep");
+  const buttons = document.querySelectorAll(".lenses button");
+  const editAlt = edit.alt;
+  let pick = 0;
+  buttons.forEach((button) => button.addEventListener("click", async () => {
+    const id = ++pick;
+    const look = button.dataset.look;
+    const name = button.textContent.trim();
+    const next = new Image();
+    next.sizes = edit.sizes;
+    next.srcset = `../assets/lotus-${look}-720.webp 720w, ../assets/lotus-${look}-1200.webp 1200w`;
+    next.src = `../assets/lotus-${look}-720.webp`;
+    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+    try { await next.decode(); } catch { /* 解码失败也照常换，浏览器自己加载 */ }
+    if (id !== pick) return;
+    edit.srcset = next.srcset;
+    edit.src = next.src;
+    edit.alt = look === "edit" ? editAlt : `同一张荷花换上「${name}」镜片`;
+    labels.forEach((label) => { label.textContent = name; });
+    wiped.forEach((el) => { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; });
+  }));
+
+  // 能力配图：滚到眼前时播一次
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in");
+        seen.unobserve(entry.target);
+      }
+    }
+  }, { threshold: 0.35 });
+  document.querySelectorAll(".row").forEach((row) => seen.observe(row));
+})();
+</script>
 </body>
 </html>

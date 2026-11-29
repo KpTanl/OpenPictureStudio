@@ -34,6 +34,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 浏览器会把样式和字体缓存 10 分钟。每次部署在它们的地址后加上提交号，
+      # 新页面就不会配上上一版缓存的样式。
+      - name: Stamp asset versions
+        run: |
+          v="${GITHUB_SHA::8}"
+          find site -name '*.html' -exec sed -i \
+            -e "s#assets/style\.css\"#assets/style.css?v=$v\"#" \
+            -e "s#assets/fonts/ops-sans\.woff\"#assets/fonts/ops-sans.woff?v=$v\"#" {} +
+          sed -i "s#url(\"fonts/ops-sans\.woff\")#url(\"fonts/ops-sans.woff?v=$v\")#" site/assets/style.css
+          grep -rn "?v=$v" site --include='*.html' --include='*.css'
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

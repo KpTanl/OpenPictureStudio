@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPictureStudio（OPS）· 开源 AI 修图与图像创作平台</title>
+<meta name="description" content="OpenPictureStudio（OPS）是以专业图像处理为基础的开源 AI 图像创作平台：RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理。免费下载，支持 Windows 10/11。">
+<link rel="canonical" href="https://kptanl.github.io/OpenPictureStudio/zh/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenPictureStudio">
+<meta property="og:title" content="OpenPictureStudio（OPS）· 开源 AI 修图与图像创作平台">
+<meta property="og:description" content="从光影出发，让每一种灵感，都有成为作品的可能。RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理，融入同一套创作流程。">
+<meta property="og:url" content="https://kptanl.github.io/OpenPictureStudio/zh/">
+<meta property="og:image" content="https://kptanl.github.io/OpenPictureStudio/assets/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenPictureStudio：从光影出发。右侧是一张黑白荷花照片">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" type="image/png" href="../assets/favicon-64.png">
+<link rel="apple-touch-icon" href="../assets/logo-256.png">
+<link rel="preload" href="../assets/fonts/ops-sans.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="../assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "OpenPictureStudio",
+  "alternateName": "OPS",
+  "description": "以专业图像处理为基础的开源 AI 图像创作平台：RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理。",
+  "inLanguage": "zh-CN",
+  "url": "https://kptanl.github.io/OpenPictureStudio/zh/",
+  "image": "https://kptanl.github.io/OpenPictureStudio/assets/og-image.jpg",
+  "screenshot": "https://kptanl.github.io/OpenPictureStudio/assets/workspace-zh-1920.webp",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "downloadUrl": "https://github.com/KpTanl/OpenPictureStudio/releases/latest",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "KpTanl", "url": "https://github.com/KpTanl" },
+  "sameAs": ["https://github.com/KpTanl/OpenPictureStudio"]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="./"><img src="../assets/logo-256.png" alt="" width="28" height="28"><span>OpenPictureStudio</span></a>
+    <nav aria-label="主要链接">
+      <a class="nav-sec" href="#features">能力</a>
+      <a class="nav-sec" href="#roadmap">路线图</a>
+      <a class="nav-sec" href="#faq">问答</a>
+      <a class="nav-doc" href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/README.md">文档</a>
+      <a href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
+      <a class="nav-cta" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero dark grain">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="label">OPS · 开源 AI 修图与图像创作平台</p>
+        <h1>从光影出发</h1>
+        <div class="hero-rest">
+          <p class="slogan">让每一种灵感，都有成为作品的可能。</p>
+          <p class="lede">OpenPictureStudio（OPS）是以专业图像处理为基础的开源 AI 图像创作平台。RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理，融入同一套创作流程。</p>
+          <div class="actions">
+            <a class="btn btn-hot" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载 Windows 版<span aria-hidden="true">↓</span></a>
+            <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
+          </div>
+          <dl class="specs">
+            <div><dt>系统</dt><dd>Windows 10/11 · 64 位</dd></div>
+            <div><dt>许可</dt><dd>免费 · MIT 开源</dd></div>
+            <div><dt>界面</dt><dd>简体中文 · English · Français</dd></div>
+          </dl>
+        </div>
+      </div>
+      <figure class="print">
+        <div class="paper">
+          <img src="../assets/lotus-print-720.webp" srcset="../assets/lotus-print-720.webp 720w, ../assets/lotus-print-1200.webp 1200w" sizes="(max-width: 900px) 80vw, 456px" alt="黑白荷花照片：一枝含苞的荷花立在深色荷叶前" width="1200" height="1500" fetchpriority="high">
+          <figcaption><span>DSC_0101.NEF</span><span>野荷 · 摄影 KpTanl</span></figcaption>
+        </div>
+        <div class="colorbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </figure>
+    </div>
+    <div class="wrap">
+      <ul class="strip" aria-label="核心功能">
+        <li>RAW 调色</li><li>局部蒙版</li><li>非破坏式编辑</li><li>AI 修图助手</li><li>批量处理</li><li>本地 AI</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="desk light">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="label">01 / 工作台</p>
+          <h2>同一张照片，<br>在 OPS 里</h2>
+        </div>
+        <p>调色、裁切和局部蒙版在同一个窗口完成。右侧的历史记下每一步，点一下就能回到那一步。</p>
+      </div>
+      <figure class="shot">
+        <div class="shot-frame">
+          <a href="../assets/workspace-zh-1920.webp"><img src="../assets/workspace-zh-1280.webp" srcset="../assets/workspace-zh-1280.webp 1280w, ../assets/workspace-zh-1920.webp 1920w" sizes="(max-width: 1400px) 92vw, 1320px" alt="OpenPictureStudio 编辑工作区：画布上是这张荷花的彩色原片，右侧历史面板列出每一步调整，底部是胶片条" width="1920" height="1080" loading="lazy"></a>
+          <span class="pin" style="--x: 4.4%; --y: 8.6%" aria-hidden="true">1</span>
+          <span class="pin" style="--x: 98.4%; --y: 7%" aria-hidden="true">2</span>
+          <span class="pin" style="--x: 78.2%; --y: 15%" aria-hidden="true">3</span>
+          <span class="pin" style="--x: 58.6%; --y: 89.2%" aria-hidden="true">4</span>
+          <span class="pin" style="--x: 5%; --y: 96.2%" aria-hidden="true">5</span>
+        </div>
+        <figcaption>
+          <ol class="legend">
+            <li><b>1</b><span>工具：调色、裁切、抠图、修复、美颜、证件照</span></li>
+            <li><b>2</b><span>AI 助手：对话、规划、调整和 Agent 模式</span></li>
+            <li><b>3</b><span>历史：每一步都记下来，点一下回到那一步</span></li>
+            <li><b>4</b><span>星级：边看边打分，方便选片</span></li>
+            <li><b>5</b><span>胶片条：在一组照片之间切换</span></li>
+          </ol>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="features light" id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="label">02 / 能力</p>
+          <h2>主要能力</h2>
+        </div>
+        <p>从看图选片到导出成品，常用的步骤都在一个程序里。</p>
+      </div>
+      <ol class="rows">
+        <li class="row rise">
+          <span class="no">01</span>
+          <h3>看图与选片</h3>
+          <p>常见图片格式与佳能、尼康、索尼、富士等相机 RAW。胶片条与网格浏览，星级和“保留／排除”标记；两张照片并排，按原尺寸联动比较。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <rect class="bg" width="200" height="200"/>
+            <g class="fg">
+              <rect x="16" y="30" width="52" height="39" fill-opacity=".18"/>
+              <rect x="74" y="30" width="52" height="39" fill-opacity=".34"/>
+              <rect x="132" y="30" width="52" height="39" fill-opacity=".12"/>
+              <rect x="16" y="75" width="52" height="39" fill-opacity=".26"/>
+              <rect x="132" y="75" width="52" height="39" fill-opacity=".2"/>
+              <rect x="16" y="120" width="52" height="39" fill-opacity=".14"/>
+              <rect x="74" y="120" width="52" height="39" fill-opacity=".38"/>
+              <rect x="132" y="120" width="52" height="39" fill-opacity=".22"/>
+              <rect x="74" y="75" width="52" height="39" fill-opacity=".92"/>
+            </g>
+            <rect class="ac-line" x="70.5" y="71.5" width="59" height="46" fill="none" stroke-width="3"/>
+            <g transform="translate(76 180)">
+              <polygon class="ac" points="0,-6 1.5,-2.1 5.7,-1.9 2.5,.8 3.5,4.9 0,2.6 -3.5,4.9 -2.5,.8 -5.7,-1.9 -1.5,-2.1"/>
+              <polygon class="ac" transform="translate(12 0)" points="0,-6 1.5,-2.1 5.7,-1.9 2.5,.8 3.5,4.9 0,2.6 -3.5,4.9 -2.5,.8 -5.7,-1.9 -1.5,-2.1"/>
+              <polygon class="ac" transform="translate(24 0)" points="0,-6 1.5,-2.1 5.7,-1.9 2.5,.8 3.5,4.9 0,2.6 -3.5,4.9 -2.5,.8 -5.7,-1.9 -1.5,-2.1"/>
+              <polygon class="fg-line" transform="translate(36 0)" fill="none" stroke-width="1" points="0,-6 1.5,-2.1 5.7,-1.9 2.5,.8 3.5,4.9 0,2.6 -3.5,4.9 -2.5,.8 -5.7,-1.9 -1.5,-2.1"/>
+              <polygon class="fg-line" transform="translate(48 0)" fill="none" stroke-width="1" points="0,-6 1.5,-2.1 5.7,-1.9 2.5,.8 3.5,4.9 0,2.6 -3.5,4.9 -2.5,.8 -5.7,-1.9 -1.5,-2.1"/>
+            </g>
+          </svg>
+        </li>
+        <li class="row rise">
+          <span class="no">02</span>
+          <h3>RAW 调色</h3>
+          <p>曝光、白平衡、曲线与 8 通道色彩混合，裁切、旋转、形状裁切与套索。非破坏式编辑，多级撤销重做，编辑过程保存为 .opsproj 项目。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <rect class="bg" width="200" height="200"/>
+            <g class="fg-line" stroke-width="1" stroke-opacity=".14">
+              <path d="M58 16V184M100 16V184M142 16V184M16 58H184M16 100H184M16 142H184"/>
+            </g>
+            <path class="ac" fill-opacity=".9" d="M16 184V176C30 170 40 122 56 128C70 134 76 160 92 150C110 138 118 72 136 84C150 94 158 150 170 160C176 166 180 171 184 173V184Z"/>
+            <path class="fg-line" fill="none" stroke-width="1" stroke-opacity=".35" stroke-dasharray="3 4" d="M16 184L184 16"/>
+            <path class="fg-line" fill="none" stroke-width="3" d="M16 184C40 178 50 172 62 160C80 140 88 120 100 100C112 80 120 60 138 40C150 28 162 20 184 16"/>
+            <circle class="bg fg-line" cx="62" cy="160" r="5.5" stroke-width="2"/>
+            <circle class="bg fg-line" cx="138" cy="40" r="5.5" stroke-width="2"/>
+            <rect class="fg-line" x="16" y="16" width="168" height="168" fill="none" stroke-width="1" stroke-opacity=".3"/>
+          </svg>
+        </li>
+        <li class="row rise">
+          <span class="no">03</span>
+          <h3>局部蒙版</h3>
+          <p>渐变、画笔、主体与人脸区域蒙版，只调整画面里需要的那一部分。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <defs>
+              <radialGradient id="art-mask">
+                <stop offset="0" stop-color="#eeebe4" stop-opacity=".95"/>
+                <stop offset=".46" stop-color="#eeebe4" stop-opacity=".78"/>
+                <stop offset="1" stop-color="#eeebe4" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect class="bg" width="200" height="200"/>
+            <circle cx="100" cy="100" r="78" fill="url(#art-mask)"/>
+            <circle class="ac-line" cx="100" cy="100" r="78" fill="none" stroke-width="1.5" stroke-dasharray="4 5"/>
+            <circle class="bg-line" cx="100" cy="100" r="36" fill="none" stroke-width="1.5"/>
+            <path class="bg-line" stroke-width="1.5" d="M100 82V92M100 108V118M82 100H92M108 100H118"/>
+            <circle class="ac" cx="100" cy="100" r="4.5"/>
+            <g class="ac">
+              <rect x="175" y="97" width="6" height="6"/><rect x="19" y="97" width="6" height="6"/>
+              <rect x="97" y="19" width="6" height="6"/><rect x="97" y="175" width="6" height="6"/>
+            </g>
+          </svg>
+        </li>
+        <li class="row rise">
+          <span class="no">04</span>
+          <h3>成组照片</h3>
+          <p>把一张照片的调整同步到整组。按拍摄时间、机型和镜头建议分组，曝光匹配与 RAW 白平衡对齐；批量导出队列可以暂停、取消和重试。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <rect class="bg" width="200" height="200"/>
+            <g class="fg">
+              <rect x="84" y="24" width="96" height="72" fill-opacity=".12"/>
+              <rect x="72" y="44" width="96" height="72" fill-opacity=".2"/>
+              <rect x="60" y="64" width="96" height="72" fill-opacity=".3"/>
+              <rect x="48" y="84" width="96" height="72" fill-opacity=".46"/>
+              <rect x="36" y="104" width="96" height="72" fill-opacity=".92"/>
+            </g>
+            <g class="bg-line" stroke-width="1"><path d="M84 96H168M72 116H156M60 136H144M48 156H132"/></g>
+            <g class="ac">
+              <rect x="168" y="30" width="7" height="7"/><rect x="156" y="50" width="7" height="7"/>
+              <rect x="144" y="70" width="7" height="7"/><rect x="132" y="90" width="7" height="7"/>
+              <rect x="120" y="110" width="7" height="7"/>
+            </g>
+          </svg>
+        </li>
+        <li class="row rise">
+          <span class="no">05</span>
+          <h3>AI 修图助手</h3>
+          <p>支持对话、规划、调整和 Agent 模式。助手的调整写进同一份编辑历史，可以撤销；也可以先比较 A／B 两个方案，满意再采用。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <rect class="bg" width="200" height="200"/>
+            <path class="fg-line" fill="none" stroke-width="2.5" d="M34 26H166A10 10 0 0 1 176 36V84A10 10 0 0 1 166 94H64L46 110V94H34A10 10 0 0 1 24 84V36A10 10 0 0 1 34 26Z"/>
+            <g class="fg">
+              <rect x="40" y="42" width="112" height="6" fill-opacity=".9"/>
+              <rect x="40" y="56" width="86" height="6" fill-opacity=".5"/>
+              <rect x="40" y="70" width="64" height="6" fill-opacity=".5"/>
+            </g>
+            <g class="fg-line" stroke-width="2">
+              <path stroke-opacity=".3" d="M24 140H176M24 170H176"/>
+              <path d="M24 140H122M24 170H70"/>
+            </g>
+            <g class="ac"><rect x="116" y="131" width="12" height="18"/><rect x="64" y="161" width="12" height="18"/></g>
+          </svg>
+        </li>
+        <li class="row rise">
+          <span class="no">06</span>
+          <h3>本地 AI 与显卡加速</h3>
+          <p>超分辨率、降噪、去模糊、抠图、人像美颜和证件照在本机运行。调色、蒙版、裁切等在显卡上计算，没有合适的显卡时自动改用 CPU；超出显存的大图自动分条带计算。</p>
+          <svg class="art" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <rect class="bg" width="200" height="200"/>
+            <g class="fg">
+              <rect x="40" y="16" width="120" height="24" fill-opacity=".9"/>
+              <rect x="40" y="40" width="120" height="24" fill-opacity=".75"/>
+              <rect x="40" y="64" width="120" height="24" fill-opacity=".6"/>
+              <rect x="40" y="112" width="120" height="24" fill-opacity=".26"/>
+              <rect x="40" y="136" width="120" height="24" fill-opacity=".16"/>
+              <rect x="40" y="160" width="120" height="24" fill-opacity=".1"/>
+            </g>
+            <rect class="ac scan" x="40" y="88" width="120" height="24"/>
+            <g class="bg-line" stroke-width="1"><path d="M40 40H160M40 64H160M40 88H160M40 112H160M40 136H160M40 160H160"/></g>
+            <g class="fg-line" stroke-width="1" stroke-opacity=".5"><path d="M166 16H176M166 40H172M166 64H172M166 88H176M166 112H176M166 136H172M166 160H172M166 184H176"/></g>
+          </svg>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="people dark grain">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="label">03 / 为谁而做</p>
+          <h2>为谁而做</h2>
+        </div>
+        <p>同一个平台，面对四种使用方式。</p>
+      </div>
+      <div class="cols">
+        <article class="rise">
+          <h3>普通用户</h3>
+          <p class="lead">创作从轻松上手开始。</p>
+          <p>从日常照片的曝光与色彩，到借助 AI 助手探索画面风格，创作意图更容易化为具体操作。修好一张照片，也可以是认识光影的起点。</p>
+        </article>
+        <article class="rise">
+          <h3>专业创作者</h3>
+          <p class="lead">细节始终值得认真对待。</p>
+          <p>从 RAW 中发掘色彩与层次，以局部蒙版雕琢光影，靠非破坏式编辑与历史记录反复推敲，再把成熟的调整用于整组作品。</p>
+        </article>
+        <article class="rise">
+          <h3>开发者</h3>
+          <p class="lead">开放意味着亲手拓展工具的边界。</p>
+          <p>围绕“Everything is Plugin”的长期方向，OPS 逐步完善图像操作、工作流与项目模型的扩展契约，让算法、模型和工具接入同一个平台。</p>
+        </article>
+        <article class="rise">
+          <h3>AI Agent</h3>
+          <p class="lead">图像创作需要可调用、可检查的工具。</p>
+          <p>内置的 AI 修图助手是协作的起点。外部 Agent 将无需打开桌面界面，也能组织处理、预览与导出，再把结果交回创作者审阅。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="road hot grain" id="roadmap">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="label">04 / 路线图</p>
+          <h2>路线图</h2>
+        </div>
+        <p>写代码的 AI Agent 发展得快，是因为编程有开放的工具接口和共享的操作历史。图像创作也需要这样的基础。OPS 从专业照片处理出发，做人和 AI Agent 共用的开放平台。</p>
+      </div>
+      <ol class="stages">
+        <li class="rise">
+          <span class="big-no">01</span>
+          <h3>Agent 成为创作伙伴</h3>
+          <p>AI Agent 理解画面、你的需求和风格，选择工具完成更精细的编辑；外部 Agent 也能直接调用 OPS 的工具。</p>
+        </li>
+        <li class="rise">
+          <span class="big-no">02</span>
+          <h3>每个人的 AI 工作室</h3>
+          <p>你定下风格和处理要求，AI Agent 自动完成整组照片；满意的修图可以存成流程，在后台批量运行。</p>
+        </li>
+        <li class="rise">
+          <span class="big-no">03</span>
+          <h3>图层、合成与生成式 AI</h3>
+          <p>在现有修图之上加入图层、合成和生成式 AI，同时清楚地区分原始拍摄内容和 AI 生成的内容。</p>
+        </li>
+        <li class="rise">
+          <span class="big-no">04</span>
+          <h3>开放扩展生态</h3>
+          <p>Everything is Plugin：公共 API 与插件 SDK，人和 AI Agent 都能创造工具，也能使用别人分享的工具。</p>
+        </li>
+      </ol>
+      <a class="more" href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/roadmap.md">完整路线图 →</a>
+    </div>
+  </section>
+
+  <section class="faq light" id="faq">
+    <div class="wrap faq-grid">
+      <div class="sec-head">
+        <div>
+          <p class="label">05 / 问答</p>
+          <h2>常见问题</h2>
+        </div>
+      </div>
+      <div class="qa">
+        <details>
+          <summary>OPS 收费吗？</summary>
+          <p>免费。原创源码采用 MIT 许可，第三方组件、模型和资源遵循各自的许可。</p>
+        </details>
+        <details>
+          <summary>支持哪些系统和语言？</summary>
+          <p>Windows 10/11（64 位）。界面与安装器支持简体中文、English 和 Français。安装包自带运行所需的依赖，不用另装 Python 或 Rust。</p>
+        </details>
+        <details>
+          <summary>必须有独立显卡吗？</summary>
+          <p>不需要。看图、调色和全部基础编辑在纯 CPU 下都能完整运行。电脑有支持 DirectX 12 且通过自检的显卡时，自动用显卡加速；也可以在“设置 → 性能与内存”切换为“仅 CPU”。</p>
+        </details>
+        <details>
+          <summary>可以离线使用吗？</summary>
+          <p>照片浏览、调色、裁切、项目保存和导出都可以离线使用；本地 AI 工具准备好模型后，也能离线处理。下载模型、检查更新和使用在线 AI 修图助手需要网络。</p>
+        </details>
+        <details>
+          <summary>AI 修图助手怎么用？</summary>
+          <p>在“设置 → AI 服务”添加连接，填写服务地址、API 密钥和模型，再在助手里选择这个模型。没有配置时，助手不会发出任何请求。密钥用 Windows DPAPI 加密后保存在本机。</p>
+        </details>
+        <details>
+          <summary>助手会发送我的照片吗？</summary>
+          <p>配置服务后，默认首轮会发送当前照片的预览，可以在输入框下方选“不发送照片”。发送的是重新编码的 JPEG 预览，不带拍摄参数、位置等 EXIF 信息。本地 AI 工具只用下载到本机的模型。</p>
+        </details>
+        <details>
+          <summary>遇到问题去哪里反馈？</summary>
+          <p>在 <a href="https://github.com/KpTanl/OpenPictureStudio/issues">GitHub Issues</a> 提交，附上应用版本、Windows 版本和复现步骤。公开提交前，先检查附件里有没有个人信息和服务密钥。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="close dark grain">
+    <div class="wrap">
+      <p class="label">06 / 下载</p>
+      <h2 class="giant">从光影出发</h2>
+      <div class="close-row">
+        <p>免费下载，支持 Windows 10/11（64 位）。<br>安装完成后即可使用，AI 模型在设置里按需下载。</p>
+        <div class="actions">
+          <a class="btn btn-hot" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载 Windows 版<span aria-hidden="true">↓</span></a>
+          <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot dark">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="./"><img src="../assets/logo-256.png" alt="" width="28" height="28"><span>OpenPictureStudio</span></a>
+        <p>从光影出发，让每一种灵感，都有成为作品的可能。</p>
+        <div class="colorbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <nav aria-label="下载">
+        <h4>下载</h4>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">安装包</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/releases">发布说明</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/installation.md">安装与升级</a>
+      </nav>
+      <nav aria-label="文档">
+        <h4>文档</h4>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/README.md">文档目录</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/performance.md">系统要求与性能</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/ai-services.md">AI 服务与隐私</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/roadmap.md">路线图</a>
+      </nav>
+      <nav aria-label="社区">
+        <h4>社区</h4>
+        <a href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/issues">问题反馈</a>
+        <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/licensing.md">许可与第三方组件</a>
+      </nav>
+    </div>
+    <p class="legal">© 2026 KpTanl 与 OpenPictureStudio 贡献者 · 原创源码采用 <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/LICENSE">MIT 许可</a>，第三方组件遵循各自许可 · 照片 © KpTanl · 字体 Noto Sans SC 采用 <a href="../assets/fonts/OFL.txt">SIL OFL 1.1</a></p>
+  </div>
+</footer>
+</body>
+</html>

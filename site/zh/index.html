@@ -55,8 +55,8 @@
       <a class="nav-sec" href="#roadmap">路线图</a>
       <a class="nav-sec" href="#faq">问答</a>
       <a class="nav-doc" href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/README.md">文档</a>
-      <a href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
-      <a class="nav-cta" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载</a>
+      <a class="nav-git" href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
+      <a class="nav-cta" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载</a>
     </nav>
   </div>
 </header>
@@ -70,8 +70,9 @@
         <div class="hero-rest">
           <p class="slogan"><span>让每一种灵感，</span><span>都有成为作品的可能。</span></p>
           <p class="lede">OpenPictureStudio（OPS）是以专业图像处理为基础的开源 AI 图像创作平台。RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理，融入同一套创作流程。</p>
-          <div class="actions">
-            <a class="btn btn-hot" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载 Windows 版<span aria-hidden="true">↓</span></a>
+          <div class="actions dl">
+            <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载适用于 Windows 的最新安装包<span aria-hidden="true">↓</span></a>
+            <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio/releases">所有版本</a>
             <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
           </div>
         </div>
@@ -87,6 +88,7 @@
               <button type="button" data-look="key" aria-pressed="false"><i><img src="../assets/lens-key.webp" alt="" width="96" height="96"></i>主色</button>
               <button type="button" data-look="film" aria-pressed="false"><i><img src="../assets/lens-film.webp" alt="" width="96" height="96"></i>胶片</button>
               <button type="button" data-look="cool" aria-pressed="false"><i><img src="../assets/lens-cool.webp" alt="" width="96" height="96"></i>冷调</button>
+              <button type="button" data-look="vivid" aria-pressed="false"><i><img src="../assets/lens-vivid.webp" alt="" width="96" height="96"></i>鲜艳</button>
             </div>
             <div class="compare">
               <div class="layer">
@@ -119,32 +121,37 @@
   </section>
 
   <section class="develop dark" aria-labelledby="develop-title">
-    <div class="dev-track">
-      <div class="dev-stage">
-        <div class="wrap dev-grid">
-          <div class="dev-copy">
-            <p class="label">01 / 显影</p>
-            <h2 id="develop-title">四步调整，<br>从原片到成片</h2>
-            <p class="dev-lede">一张黄昏逆光的人像，在 OPS 里从 RAW 修到成片。每一步都记下来，原片始终不动，随时可以回到任何一步。</p>
-            <ol class="dev-steps">
-              <li><span class="no">00</span><b>打开 RAW 原片</b><small>帽檐挡光，脸很暗</small></li>
-              <li><span class="no">01</span><b>OPS 观感</b><small>观感：原彩 → OPS 观感</small></li>
-              <li><span class="no">02</span><b>径向蒙版：提亮帽檐下的脸</b><small>曝光&nbsp;↑ · 阴影&nbsp;↑ · 高光&nbsp;↓</small></li>
-              <li><span class="no">03</span><b>美颜：祛斑，去眼袋，磨皮</b><small>祛痘祛斑 · 去眼袋 · 磨皮 · 提亮</small></li>
-              <li><span class="no">04</span><b>色彩：暖金的逆光，层次更足</b><small>对比度&nbsp;↑ · 高光&nbsp;↓ · 黑色&nbsp;↓ · 鲜艳度&nbsp;↑ · 橙&nbsp;↑</small></li>
-            </ol>
+    <div class="wrap dev-grid">
+      <div class="dev-copy">
+        <p class="label">01 / 显影</p>
+        <h2 id="develop-title">四步调整，<br>从原片到成片</h2>
+        <p class="dev-lede">一张黄昏逆光的人像，在 OPS 里从 RAW 修到成片。每一步都记下来，原片始终不动，随时可以回到任何一步。</p>
+        <ol class="dev-steps">
+          <li><button type="button" data-go="0"><span class="no">00</span><b>打开 RAW 原片</b><small>帽檐挡光，脸很暗</small></button></li>
+          <li><button type="button" data-go="1"><span class="no">01</span><b>OPS 观感</b><small>观感：原彩 → OPS 观感</small></button></li>
+          <li><button type="button" data-go="2"><span class="no">02</span><b>径向蒙版：提亮帽檐下的脸</b><small>曝光&nbsp;↑ · 阴影&nbsp;↑ · 高光&nbsp;↓</small></button></li>
+          <li><button type="button" data-go="3"><span class="no">03</span><b>美颜：祛斑，去眼袋，磨皮</b><small>祛痘祛斑 · 去眼袋 · 磨皮 · 提亮</small></button></li>
+          <li><button type="button" data-go="4"><span class="no">04</span><b>色彩：暖金的逆光，层次更足</b><small>对比度&nbsp;↑ · 高光&nbsp;↓ · 黑色&nbsp;↓ · 鲜艳度&nbsp;↑ · 橙&nbsp;↑</small></button></li>
+        </ol>
+      </div>
+      <div class="dev-view">
+        <div class="dev-photo">
+          <div class="dev-layer"><img src="../assets/summer-raw-720.webp" srcset="../assets/summer-raw-720.webp 720w, ../assets/summer-raw-1200.webp 1200w, ../assets/summer-raw-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 0 步：RAW 原片，帽檐挡光，脸很暗" width="1200" height="800" loading="lazy"></div>
+          <div class="dev-layer" data-step="01 OPS 观感"><img src="../assets/summer-look-720.webp" srcset="../assets/summer-look-720.webp 720w, ../assets/summer-look-1200.webp 1200w, ../assets/summer-look-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 1 步：换成 OPS 观感，整体变亮" width="1200" height="800" loading="lazy"></div>
+          <div class="dev-layer" data-step="02 提亮脸部"><img src="../assets/summer-face-720.webp" srcset="../assets/summer-face-720.webp 720w, ../assets/summer-face-1200.webp 1200w, ../assets/summer-face-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 2 步：径向蒙版提亮帽檐下的脸" width="1200" height="800" loading="lazy"></div>
+          <div class="dev-layer" data-step="03 美颜"><img src="../assets/summer-beauty-720.webp" srcset="../assets/summer-beauty-720.webp 720w, ../assets/summer-beauty-1200.webp 1200w, ../assets/summer-beauty-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 3 步：祛斑、去眼袋、磨皮" width="1200" height="800" loading="lazy"></div>
+          <div class="dev-layer" data-step="04 色彩"><img src="../assets/summer-color-720.webp" srcset="../assets/summer-color-720.webp 720w, ../assets/summer-color-1200.webp 1200w, ../assets/summer-color-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 4 步：逆光更暖，明暗层次更足" width="1200" height="800" loading="lazy"></div>
+          <i class="dev-line" aria-hidden="true"><span></span></i>
+        </div>
+        <div class="dev-rail" role="group" aria-label="显影步骤"><i></i><button type="button" data-go="0" aria-label="第 0 步：原片"></button><button type="button" data-go="1" aria-label="第 1 步：OPS 观感"></button><button type="button" data-go="2" aria-label="第 2 步：提亮脸部"></button><button type="button" data-go="3" aria-label="第 3 步：美颜"></button><button type="button" data-go="4" aria-label="第 4 步：色彩"></button></div>
+        <div class="dev-meta">
+          <div class="dev-nav">
+            <button type="button" data-by="-1" aria-label="上一步">←</button>
+            <span class="dev-count">04 / 04</span>
+            <button type="button" data-by="1" aria-label="下一步">→</button>
+            <button type="button" class="dev-replay">重播</button>
           </div>
-          <div class="dev-view">
-            <div class="dev-photo">
-              <div class="dev-layer"><img src="../assets/summer-raw-720.webp" srcset="../assets/summer-raw-720.webp 720w, ../assets/summer-raw-1200.webp 1200w, ../assets/summer-raw-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 0 步：RAW 原片，帽檐挡光，脸很暗" width="1200" height="800" loading="lazy"></div>
-              <div class="dev-layer" data-step="01 OPS 观感"><img src="../assets/summer-look-720.webp" srcset="../assets/summer-look-720.webp 720w, ../assets/summer-look-1200.webp 1200w, ../assets/summer-look-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 1 步：换成 OPS 观感，整体变亮" width="1200" height="800" loading="lazy"></div>
-              <div class="dev-layer" data-step="02 提亮脸部"><img src="../assets/summer-face-720.webp" srcset="../assets/summer-face-720.webp 720w, ../assets/summer-face-1200.webp 1200w, ../assets/summer-face-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 2 步：径向蒙版提亮帽檐下的脸" width="1200" height="800" loading="lazy"></div>
-              <div class="dev-layer" data-step="03 美颜"><img src="../assets/summer-beauty-720.webp" srcset="../assets/summer-beauty-720.webp 720w, ../assets/summer-beauty-1200.webp 1200w, ../assets/summer-beauty-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 3 步：祛斑、去眼袋、磨皮" width="1200" height="800" loading="lazy"></div>
-              <div class="dev-layer" data-step="04 色彩"><img src="../assets/summer-color-720.webp" srcset="../assets/summer-color-720.webp 720w, ../assets/summer-color-1200.webp 1200w, ../assets/summer-color-1800.webp 1800w" sizes="(max-width: 900px) 92vw, 50vw" alt="第 4 步：逆光更暖，明暗层次更足" width="1200" height="800" loading="lazy"></div>
-            </div>
-            <div class="dev-rail" aria-hidden="true"><i></i><b></b><b></b><b></b><b></b><b></b></div>
-            <p class="dev-meta"><span><a href="https://discuss.pixls.us/t/summer-portrait/14077">照片 fwolny</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans">CC BY-SA 4.0</a></span></p>
-          </div>
+          <span><a href="https://discuss.pixls.us/t/summer-portrait/14077">照片 fwolny</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans">CC BY-SA 4.0</a></span>
         </div>
       </div>
     </div>
@@ -157,27 +164,57 @@
           <p class="label">02 / 工作台</p>
           <h2>同一张照片，<br>在 OPS 里</h2>
         </div>
-        <p>调色、裁切和局部蒙版在同一个窗口完成。右侧的历史记下每一步，点一下就能回到那一步。</p>
+        <p>这是 OPS 编辑界面的网页演示，可以直接动手：拖动滑块调色，每一步都记进历史，点一下就能回到那一步。效果仅为演示。</p>
       </div>
-      <figure class="shot">
-        <div class="shot-frame">
-          <a href="../assets/workspace-zh-1920.webp"><img src="../assets/workspace-zh-1280.webp" srcset="../assets/workspace-zh-1280.webp 1280w, ../assets/workspace-zh-1920.webp 1920w" sizes="(max-width: 1400px) 92vw, 1320px" alt="OpenPictureStudio 编辑工作区：画布上是这张荷花的彩色原片，右侧历史面板列出每一步调整，底部是胶片条" width="1920" height="1080" loading="lazy"></a>
-          <span class="pin" style="--x: 5.2%; --y: 8.6%" aria-hidden="true">1</span>
-          <span class="pin" style="--x: 98.4%; --y: 7%" aria-hidden="true">2</span>
-          <span class="pin" style="--x: 82%; --y: 11.3%" aria-hidden="true">3</span>
-          <span class="pin" style="--x: 54.3%; --y: 84.5%" aria-hidden="true">4</span>
-          <span class="pin" style="--x: 52.1%; --y: 96.3%" aria-hidden="true">5</span>
+      <div class="studio" data-src="../assets/studio-lotus" role="group" aria-label="OPS 编辑界面的网页演示">
+        <div class="st-top">
+          <img class="st-logo" src="../assets/favicon-64.png" alt="" width="20" height="20">
+          <span class="st-seg" aria-hidden="true"><span>看图</span><span class="on">编辑</span></span>
+          <span class="st-title">荷花</span>
+          <span class="st-top-end" aria-hidden="true"><span>照片信息</span><span class="st-export">导出</span></span>
         </div>
-        <figcaption>
-          <ol class="legend">
-            <li><b>1</b><span>工具：调色、裁切、抠图、修复、美颜、证件照</span></li>
-            <li><b>2</b><span>AI 助手：对话、规划、调整和 Agent 模式</span></li>
-            <li><b>3</b><span>历史：每一步都记下来，点一下回到那一步</span></li>
-            <li><b>4</b><span>星级：边看边打分，方便选片</span></li>
-            <li><b>5</b><span>胶片条：在一组照片之间切换</span></li>
-          </ol>
-        </figcaption>
-      </figure>
+        <div class="st-tools" title="网页演示只开放调色，其余工具请在 OPS 里使用"><span class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>调色</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14M3 7h14v14"/></svg>裁切</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c4.4 0 8 2.7 8 6s-3.6 6-8 6c-1.2 0-2.3-.2-3.3-.5L5 18l.9-3.6C4.7 13.2 4 11.7 4 10c0-3.3 3.6-6 8-6z" stroke-dasharray="2.5 2"/></svg>抠图</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 4.5 5 5-10 10-5-5zM9.5 9.5l5 5"/><path d="M11 12h.01M13 10h.01M12 13.5h.01"/></svg>修复</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 14.5c1.9 2 5.1 2 7 0M9 9.5h.01M15 9.5h.01"/></svg>美颜</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c.8-2 2.2-3 4-3s3.2 1 4 3"/></svg>证件照</span></div>
+        <div class="st-stage">
+          <div class="st-view">
+            <img class="st-fallback" src="../assets/studio-lotus-look-1000.webp" srcset="../assets/studio-lotus-look-1000.webp 1000w, ../assets/studio-lotus-look-1600.webp 1600w" sizes="(max-width: 720px) 100vw, 60vw" alt="荷花，OPS 观感" width="1600" height="1065" loading="lazy">
+            <canvas class="st-canvas" role="img" aria-label="荷花，跟着右侧滑块实时调色"></canvas>
+          </div>
+          <div class="st-bar">
+            <span class="st-size">预览</span>
+            <button type="button" class="st-compare" aria-pressed="false" disabled>按住看原片</button>
+            <span class="st-stars" role="group" aria-label="星级"><button type="button" data-star="1" aria-label="1 星" aria-pressed="false">★</button><button type="button" data-star="2" aria-label="2 星" aria-pressed="false">★</button><button type="button" data-star="3" aria-label="3 星" aria-pressed="false">★</button><button type="button" data-star="4" aria-label="4 星" aria-pressed="false">★</button><button type="button" data-star="5" aria-label="5 星" aria-pressed="false">★</button></span>
+          </div>
+        </div>
+        <div class="st-panel">
+          <div class="st-tabs" role="tablist" aria-label="面板">
+            <button type="button" role="tab" id="st-tab-adjust" aria-controls="st-adjust" aria-selected="true">调整</button>
+            <button type="button" role="tab" id="st-tab-history" aria-controls="st-history" aria-selected="false" tabindex="-1">历史</button>
+            <span class="st-tab-off" title="AI 助手请在 OPS 里使用">AI 助手</span>
+          </div>
+          <div class="st-pane" id="st-adjust" role="tabpanel" aria-labelledby="st-tab-adjust">
+            <div class="st-look" role="group" aria-label="观感"><span>观感</span><button type="button" data-look="none" aria-pressed="false" disabled>原彩</button><button type="button" data-look="ops_v2" aria-pressed="true" disabled>OPS 观感</button></div>
+            <div class="st-chips" role="group" aria-label="选择参数"></div>
+            <h4>影调与白平衡</h4>
+            <div class="st-row" data-key="temperature" data-format="kelvin" data-track="temperature"><label for="st-temperature">色温</label><output for="st-temperature">5500K</output><input id="st-temperature" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="tint" data-format="int"><label for="st-tint">色调</label><output for="st-tint">0</output><input id="st-tint" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="exposure_amt" data-format="ev"><label for="st-exposure_amt">曝光度</label><output for="st-exposure_amt">0.00</output><input id="st-exposure_amt" type="range" min="-300" max="300" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="contrast_amt" data-format="int"><label for="st-contrast_amt">对比度</label><output for="st-contrast_amt">0</output><input id="st-contrast_amt" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="highlights" data-format="int"><label for="st-highlights">高光</label><output for="st-highlights">0</output><input id="st-highlights" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="shadows" data-format="int"><label for="st-shadows">阴影</label><output for="st-shadows">0</output><input id="st-shadows" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="whites" data-format="int"><label for="st-whites">白色色阶</label><output for="st-whites">0</output><input id="st-whites" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="blacks" data-format="int"><label for="st-blacks">黑色色阶</label><output for="st-blacks">0</output><input id="st-blacks" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <h4>质感与饱和度</h4>
+            <div class="st-row" data-key="vibrance_amt" data-format="int"><label for="st-vibrance_amt">鲜艳度</label><output for="st-vibrance_amt">0</output><input id="st-vibrance_amt" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-row" data-key="saturation_amt" data-format="int" data-track="saturation"><label for="st-saturation_amt">饱和度</label><output for="st-saturation_amt">0</output><input id="st-saturation_amt" type="range" min="-100" max="100" step="1" value="0" disabled></div>
+            <div class="st-actions"><button type="button" data-act="reset" disabled>复位</button><button type="button" data-act="author" disabled>套用作者的调整</button></div>
+          </div>
+          <div class="st-pane" id="st-history" role="tabpanel" aria-labelledby="st-tab-history" hidden>
+            <ol class="st-history"><li><button type="button" aria-current="step">调色 · 观感 OPS 观感</button></li><li><button type="button">打开原片</button></li></ol>
+            <p class="st-note">点一下回到那一步。从那里再调，后面的步骤会换成新的。</p>
+          </div>
+        </div>
+      </div>
+      <p class="st-caption">网页演示：滑块用的是 OPS 调色的同一套公式，原片由 OPS 导出，双击滑块归零。裁切、局部蒙版、美颜、AI 助手和批量处理，请下载 OPS 使用。</p>
     </div>
   </section>
 
@@ -441,8 +478,9 @@
       <h2 class="giant">从光影出发</h2>
       <div class="close-row">
         <p>免费下载，支持 Windows 10/11（64 位）。<br>安装完成后即可使用，AI 模型在设置里按需下载。</p>
-        <div class="actions">
-          <a class="btn btn-hot" href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载 Windows 版<span aria-hidden="true">↓</span></a>
+        <div class="actions dl">
+          <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载适用于 Windows 的最新安装包<span aria-hidden="true">↓</span></a>
+          <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio/releases">所有版本</a>
           <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
         </div>
       </div>
@@ -460,7 +498,7 @@
       </div>
       <nav aria-label="下载">
         <h4>下载</h4>
-        <a href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">安装包</a>
+        <a data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">安装包</a>
         <a href="https://github.com/KpTanl/OpenPictureStudio/releases">发布说明</a>
         <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/installation.md">安装与升级</a>
       </nav>
@@ -481,18 +519,67 @@
     <p class="legal">© 2026 KpTanl 与 OpenPictureStudio 贡献者 · 原创源码采用 <a href="https://github.com/KpTanl/OpenPictureStudio/blob/main/LICENSE">MIT 许可</a>，第三方组件遵循各自许可 · 荷花照片 © KpTanl · 字体 Noto Sans SC 采用 <a href="../assets/fonts/OFL.txt">SIL OFL 1.1</a></p>
   </div>
 </footer>
+<div class="af" aria-hidden="true"><div class="af-box"><i></i><i></i><i></i><i></i></div><div class="af-tag"><b>04 / 04</b><span>滚轮 · 点击</span></div></div>
+<script src="../assets/studio.js" defer></script>
 <script>
 (() => {
   document.documentElement.classList.add("js");
 
-  // 首屏对比镜头：指针所在的圆里显示调色后
+  // 下载按钮：页面里写的是发布页；查到最新发布后换成安装包直链，一点就下载
+  const setups = document.querySelectorAll("[data-setup]");
+  const useSetup = (setup) => setups.forEach((a) => { a.href = setup.url; a.title = setup.title; });
+  let savedSetup = null;
+  try { savedSetup = JSON.parse(sessionStorage.getItem("ops-setup")); } catch {}
+  if (savedSetup) useSetup(savedSetup);
+  else if (setups.length) {
+    fetch("https://api.github.com/repos/KpTanl/OpenPictureStudio/releases/latest")
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((release) => {
+        const asset = release.assets.find((a) => /-setup\.exe$/i.test(a.name));
+        if (!asset) return;
+        const setup = { url: asset.browser_download_url, title: `${asset.name}，${Math.round(asset.size / 1048576)} MB` };
+        try { sessionStorage.setItem("ops-setup", JSON.stringify(setup)); } catch {}
+        useSetup(setup);
+      })
+      .catch(() => {});
+  }
+
+  // 全站光标：对焦框跟着鼠标走。指到能点的东西上合焦，按下时收紧；颜色跟着底色换，
+  // 首屏放大镜本身就是光标，在那里让开。触屏和触控笔不用它
+  const af = document.querySelector(".af");
+  const afTag = af.querySelector(".af-tag");
+  const fine = matchMedia("(hover: hover) and (pointer: fine)");
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !fine.matches) return;
+    af.style.translate = `${e.clientX}px ${e.clientY}px`;
+    if (af.classList.contains("photo")) af.classList.toggle("flip", e.clientX + afTag.offsetWidth + 60 > innerWidth);
+    document.documentElement.classList.add("af-on");
+    af.classList.add("show");
+  }, { passive: true });
+  document.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const t = e.target;
+    const ground = t.closest(".light, .hot, .paper, .dark, .studio, img, .dev-photo");
+    af.classList.toggle("light", !!ground && ground.matches(".light, .hot, .paper"));
+    af.classList.toggle("on-hot", !!ground && ground.matches(".hot"));
+    af.classList.toggle("link", !!t.closest("a[href], button:not(:disabled), input:not(:disabled), summary, .dev-photo"));
+    af.classList.toggle("off", !!t.closest(".compare"));
+  });
+  document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) af.classList.remove("show"); });
+  document.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") af.classList.add("down"); });
+  document.addEventListener("pointerup", () => af.classList.remove("down"));
+
+  // 首屏对比镜头：指针所在的圆里显示调色后。触屏时手指会挡住圆心，放大镜举到手指上方；
+  // 手指左右拖动放大镜跟着走，上下拖动照常滚动页面
   const lens = document.querySelector(".compare");
   let timer;
   const show = (e) => {
     const r = lens.getBoundingClientRect();
+    const lr = r.width * 0.17;
+    const lift = e.pointerType === "mouse" ? 0 : lr + 14;
     lens.style.setProperty("--lx", `${e.clientX - r.left}px`);
-    lens.style.setProperty("--ly", `${e.clientY - r.top}px`);
-    lens.style.setProperty("--lr", `${r.width * 0.17}px`);
+    lens.style.setProperty("--ly", `${Math.max(lr * 0.5, e.clientY - r.top - lift)}px`);
+    lens.style.setProperty("--lr", `${lr}px`);
     lens.classList.add("lens");
     clearTimeout(timer);
   };
@@ -529,6 +616,131 @@
     labels.forEach((label) => { label.textContent = name; });
     wiped.forEach((el) => { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; });
   }));
+
+  // 显影：一共 0–4 五步。页面始终正常滚动，下面几种方式都能切换步骤
+  const dev = document.querySelector(".develop");
+  const photo = dev.querySelector(".dev-photo");
+  const layers = [...photo.querySelectorAll(".dev-layer")];
+  const line = photo.querySelector(".dev-line");
+  const rail = dev.querySelector(".dev-rail");
+  const items = dev.querySelectorAll(".dev-steps button");
+  const dots = rail.querySelectorAll("button");
+  const counts = [...dev.querySelectorAll(".dev-count"), afTag.firstElementChild];
+  const [prev, next] = dev.querySelectorAll(".dev-nav [data-by]");
+  const names = ["00 原片", ...layers.slice(1).map((layer) => layer.dataset.step)];
+  const last = layers.length - 1;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wipe = { duration: still ? 0 : 900, easing: "cubic-bezier(.65, 0, .35, 1)" };
+  let step = still ? last : 0;
+  let moving = [];
+  let auto = 0;
+  let touched = still;
+  let played = still;
+
+  const reveal = (n) => layers.forEach((layer, i) => layer.classList.toggle("on", i <= n));
+  const mark = (n) => {
+    const current = (el, on) => (on ? el.setAttribute("aria-current", "step") : el.removeAttribute("aria-current"));
+    items.forEach((item, i) => current(item, i === n));
+    dots.forEach((dot, i) => { dot.classList.toggle("on", i <= n); current(dot, i === n); });
+    rail.style.setProperty("--fill", n / last);
+    counts.forEach((count) => { count.textContent = `0${n} / 0${last}`; });
+    prev.disabled = n === 0;
+    next.disabled = n === last;
+  };
+  const go = (to) => {
+    to = Math.max(0, Math.min(last, to));
+    if (to === step) return;
+    moving.forEach((animation) => animation.cancel());
+    const from = step;
+    const back = to < from;
+    step = to;
+    mark(to);
+    if (!wipe.duration) { reveal(to); return; }
+    // 前进：新的一步从左往右盖上来；后退：当前这步从右往左揭开。中间跳过的步骤先藏起来
+    const top = layers[back ? from : to];
+    layers.forEach((layer, i) => layer.classList.toggle("on", back ? i <= to || i === from : i <= from || i === to));
+    const shown = "inset(0 0 0 0)";
+    const hidden = "inset(0 100% 0 0)";
+    line.classList.toggle("back", back);
+    line.firstElementChild.textContent = names[to];
+    moving = [
+      top.animate({ clipPath: back ? [shown, hidden] : [hidden, shown] }, { ...wipe, fill: "forwards" }),
+      line.animate(back
+        ? [{ left: "100%", opacity: 1 }, { left: "8%", opacity: 1, offset: 0.92 }, { left: "0%", opacity: 0 }]
+        : [{ left: "0%", opacity: 1 }, { left: "92%", opacity: 1, offset: 0.92 }, { left: "100%", opacity: 0 }], wipe),
+    ];
+    moving[0].finished.then((done) => { reveal(to); done.cancel(); }, () => {});
+  };
+
+  // 自动播放：第一次滚到眼前时从原片播到成片；动过任何控件就不再自动播
+  const stopAuto = () => { clearTimeout(auto); auto = 0; };
+  const tick = () => {
+    if (step < last) { go(step + 1); auto = setTimeout(tick, 1900); } else { auto = 0; played = true; }
+  };
+  const user = (to) => { touched = true; stopAuto(); go(to); };
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) { stopAuto(); return; }
+    if (!touched && !played && !auto) auto = setTimeout(tick, 600);
+  }, { threshold: 0.6 }).observe(photo);
+
+  // 历史列表、进度点、上一步/下一步
+  dev.addEventListener("click", (e) => {
+    const target = e.target.closest("[data-go], [data-by]");
+    if (target) user(target.dataset.go !== undefined ? +target.dataset.go : step + +target.dataset.by);
+  });
+  dev.querySelector(".dev-replay").addEventListener("click", () => {
+    touched = false;
+    played = false;
+    stopAuto();
+    go(0);
+    auto = setTimeout(tick, wipe.duration + 500);
+  });
+  dev.addEventListener("keydown", (e) => {
+    if (!e.target.closest("button")) return;
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (by && !e.target.closest(".dev-nav")) { e.preventDefault(); user(step + by); }
+  });
+
+  // 照片：点一下前进，到成片后回到原片；鼠标主动移到照片上之后，滚轮切换步骤，
+  // 到第一步或最后一步就放行，页面接着滚。页面滚动时照片从指针下经过不会被抓住
+  let aimed = false;
+  let sum = 0;
+  let hold = 0;
+  let swipe = null;
+  let swiped = false;
+  photo.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    if (e.movementX || e.movementY) aimed = true;
+    af.classList.toggle("photo", aimed);
+  });
+  // 放开滚轮：页面接着滚，要再动一下鼠标才重新接管
+  const letGo = () => { aimed = false; sum = 0; af.classList.remove("photo"); };
+  photo.addEventListener("pointerleave", letGo);
+  photo.addEventListener("wheel", (e) => {
+    if (!aimed || e.ctrlKey || !e.deltaY) return;
+    const now = performance.now();
+    if (now < hold) { e.preventDefault(); return; }
+    const down = e.deltaY > 0;
+    if ((down && step === last) || (!down && step === 0)) { letGo(); return; }
+    e.preventDefault();
+    sum += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if (Math.abs(sum) >= 40) { user(step + Math.sign(sum)); sum = 0; hold = now + 450; }
+  }, { passive: false });
+  photo.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") swipe = e.clientX; });
+  photo.addEventListener("pointercancel", () => { swipe = null; });
+  photo.addEventListener("pointerup", (e) => {
+    if (swipe === null) return;
+    const dx = e.clientX - swipe;
+    swipe = null;
+    if (Math.abs(dx) > 40) { swiped = true; user(step + (dx < 0 ? 1 : -1)); }
+  });
+  photo.addEventListener("click", () => {
+    if (swiped) { swiped = false; return; }
+    user(step === last ? 0 : step + 1);
+  });
+
+  reveal(step);
+  mark(step);
 
   // 能力配图：滚到眼前时播一次
   const seen = new IntersectionObserver((entries) => {

@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -49,5 +50,22 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
+      # 刚上传的产物要过几秒才查得到，部署那一步查不到就直接失败（2bf5dca、66ec35b、c964043 都撞上过）。
+      # 先等它出现在这次运行的产物列表里再部署。
+      - name: Wait for the uploaded site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '[.artifacts[] | select(.name == "github-pages")] | length') || n=0
+            if [ "$n" -gt 0 ]; then
+              echo "github-pages artifact listed after about $((i * 2)) s"
+              sleep 5
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::warning::github-pages artifact still not listed after 60 s"
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

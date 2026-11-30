@@ -35,17 +35,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 浏览器会把样式、脚本和字体缓存 10 分钟。每次部署在它们的地址后加上提交号，
-      # 新页面就不会配上上一版缓存的样式。
+      # GitHub Pages 让浏览器把每个文件缓存 10 分钟（改不了），过期后带 ETag 去问，没变只回 304。
+      # 样式、脚本、字体的地址后加上文件内容的短哈希：内容没变，地址不变，缓存一直能用；
+      # 内容变了，地址跟着变，新页面不会配上旧文件。字体地址写在样式表里，所以先算字体，再算样式表。
+      # 图片换内容时换文件名，不在这里处理。
       - name: Stamp asset versions
         run: |
-          v="${GITHUB_SHA::8}"
+          digest() { sha256sum "$1" | cut -c1-10; }
+          font=$(digest site/assets/fonts/ops-sans.woff)
+          sed -i "s#url(\"fonts/ops-sans\.woff\")#url(\"fonts/ops-sans.woff?v=$font\")#" site/assets/style.css
+          css=$(digest site/assets/style.css)
+          js=$(digest site/assets/studio.js)
           find site -name '*.html' -exec sed -i \
-            -e "s#assets/style\.css\"#assets/style.css?v=$v\"#" \
-            -e "s#assets/studio\.js\"#assets/studio.js?v=$v\"#" \
-            -e "s#assets/fonts/ops-sans\.woff\"#assets/fonts/ops-sans.woff?v=$v\"#" {} +
-          sed -i "s#url(\"fonts/ops-sans\.woff\")#url(\"fonts/ops-sans.woff?v=$v\")#" site/assets/style.css
-          grep -rn "?v=$v" site --include='*.html' --include='*.css'
+            -e "s#assets/style\.css\"#assets/style.css?v=$css\"#" \
+            -e "s#assets/studio\.js\"#assets/studio.js?v=$js\"#" \
+            -e "s#assets/fonts/ops-sans\.woff\"#assets/fonts/ops-sans.woff?v=$font\"#" {} +
+          grep -rn "?v=" site --include='*.html' --include='*.css'
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

@@ -82,13 +82,13 @@
           <div class="paper">
             <div class="lenses" role="group" aria-label="镜片：换一种效果">
               <span>镜片</span>
-              <button type="button" data-look="edit" aria-pressed="true"><i><img src="../assets/lens-edit.webp" alt="" width="96" height="96"></i>调色后</button>
-              <button type="button" data-look="ops" data-alt="同一张荷花只换上 OPS 观感，没有别的调整" aria-pressed="false"><i><img src="../assets/lens-ops.webp" alt="" width="96" height="96"></i>OPS 观感</button>
-              <button type="button" data-look="mono" aria-pressed="false"><i><img src="../assets/lens-mono.webp" alt="" width="96" height="96"></i>灰白</button>
-              <button type="button" data-look="key" aria-pressed="false"><i><img src="../assets/lens-key.webp" alt="" width="96" height="96"></i>主色</button>
-              <button type="button" data-look="film" aria-pressed="false"><i><img src="../assets/lens-film.webp" alt="" width="96" height="96"></i>胶片</button>
-              <button type="button" data-look="cool" aria-pressed="false"><i><img src="../assets/lens-cool.webp" alt="" width="96" height="96"></i>冷调</button>
-              <button type="button" data-look="vivid" aria-pressed="false"><i><img src="../assets/lens-vivid.webp" alt="" width="96" height="96"></i>鲜艳</button>
+              <button type="button" data-look="edit" aria-pressed="true"><i><img src="../assets/lens-edit.webp" alt="" width="96" height="96"></i><span>调色后</span></button>
+              <button type="button" data-look="ops" data-alt="同一张荷花只换上 OPS 观感，没有别的调整" aria-pressed="false"><i><img src="../assets/lens-ops.webp" alt="" width="96" height="96"></i><span>OPS 观感</span></button>
+              <button type="button" data-look="mono" aria-pressed="false"><i><img src="../assets/lens-mono.webp" alt="" width="96" height="96"></i><span>灰白</span></button>
+              <button type="button" data-look="key" aria-pressed="false"><i><img src="../assets/lens-key.webp" alt="" width="96" height="96"></i><span>主色</span></button>
+              <button type="button" data-look="film" aria-pressed="false"><i><img src="../assets/lens-film.webp" alt="" width="96" height="96"></i><span>胶片</span></button>
+              <button type="button" data-look="cool" aria-pressed="false"><i><img src="../assets/lens-cool.webp" alt="" width="96" height="96"></i><span>冷调</span></button>
+              <button type="button" data-look="vivid" aria-pressed="false"><i><img src="../assets/lens-vivid.webp" alt="" width="96" height="96"></i><span>鲜艳</span></button>
             </div>
             <div class="compare">
               <div class="layer">
@@ -164,7 +164,7 @@
           <p class="label">02 / 工作台</p>
           <h2>同一张照片，<br>在 OPS 里</h2>
         </div>
-        <p>这是 OPS 编辑界面的网页演示，可以直接动手：拖动滑块调色，每一步都记进历史，点一下就能回到那一步。效果仅为演示。</p>
+        <p>这是 OPS 编辑界面的网页演示，可以直接动手<span class="no-phone">：拖动滑块调色，每一步都记进历史，点一下就能回到那一步</span>。效果仅为演示。</p>
       </div>
       <div class="studio" data-src="../assets/studio-lotus" role="group" aria-label="OPS 编辑界面的网页演示">
         <div class="st-top">
@@ -477,7 +477,7 @@
       <p class="label">07 / 下载</p>
       <h2 class="giant"><span>从光影</span><span>出发</span></h2>
       <div class="close-row">
-        <p>免费下载，支持 Windows 10/11（64 位）。<br>安装完成后即可使用，AI 模型在设置里按需下载。</p>
+        <p>免费下载，支持 Windows 10/11（64 位）。<span class="no-phone"><br>安装完成后即可使用，AI 模型在设置里按需下载。</span></p>
         <div class="actions dl">
           <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest"><span class="dl-name"><span>下载适用于 Windows&nbsp;的</span><span>最新安装包</span></span><span aria-hidden="true">↓</span></a>
           <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio/releases">所有版本</a>
@@ -559,8 +559,8 @@
   document.addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse") return;
     const t = e.target;
-    const ground = t.closest(".light, .hot, .paper, .dark, .studio, img, .dev-photo");
-    af.classList.toggle("light", !!ground && ground.matches(".light, .paper"));
+    const ground = t.closest(".light, .hot, .dark, .studio, img, .dev-photo");
+    af.classList.toggle("light", !!ground && ground.matches(".light"));
     af.classList.toggle("on-hot", !!ground && ground.matches(".hot"));
     af.classList.toggle("link", !!t.closest("a[href], button:not(:disabled), input:not(:disabled), summary, .dev-photo"));
     af.classList.toggle("off", !!t.closest(".compare"));

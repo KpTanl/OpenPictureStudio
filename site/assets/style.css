@@ -309,7 +309,7 @@ section { padding: var(--section) 0; }
 .specs dt { color: var(--paper-3); }
 .specs dd { color: var(--paper); }
 
-/* 照片：带白边和裁切线的相纸 */
+/* 照片：直接放在黑底上，四角是裁切线 */
 .print {
   --m: 1.375rem;
   margin-top: calc(-1 * var(--m));
@@ -326,10 +326,10 @@ section { padding: var(--section) 0; }
     linear-gradient(currentColor, currentColor) right var(--m) bottom 1.375rem / 1px 0.875rem;
   background-repeat: no-repeat;
 }
+/* 镜片、照片、署名竖排；手机上镜片挪到照片下面（见下面的容器查询） */
 .paper {
-  padding: 0.75rem 0.75rem 0;
-  background: var(--paper);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 /* 原片与调色后：一道紫色扫线来回对比，悬停时停住 */
 .compare {
@@ -436,25 +436,27 @@ section { padding: var(--section) 0; }
 .print figcaption {
   display: flex;
   justify-content: flex-end;
-  padding: 0.5625rem 2px 0.6875rem;
+  order: 2;
+  padding-top: 0.625rem;
   font-size: 0.7188rem;
   line-height: 1.4;
-  color: var(--on-paper-3);
+  color: var(--paper-3);
 }
-/* 镜片：相纸顶边一排小玻璃片，点一下换一种 OPS 效果（没有脚本时不显示） */
+/* 镜片：照片上方一排小玻璃片，点一下换一种 OPS 效果（没有脚本时不显示） */
 .lenses {
   display: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.875rem;
-  padding: 0 2px 0.75rem;
-  color: var(--on-paper-3);
+  padding: 0 0 1rem;
+  color: var(--paper-3);
   font-size: 0.75rem;
   line-height: 1.4;
 }
 .js .lenses { display: flex; }
 .lenses > span { margin-right: 2px; }
 .lenses button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -476,7 +478,7 @@ section { padding: var(--section) 0; }
   height: 1.875rem;
   border-radius: 50%;
   overflow: hidden;
-  box-shadow: 0 0 0 1px rgba(13, 12, 11, .5), 0 0.25rem 0.5rem -0.1875rem rgba(13, 12, 11, .55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0.25rem 0.5rem -0.1875rem rgba(0, 0, 0, .7);
   transition: translate .2s, box-shadow .2s;
 }
 .lenses img { width: 100%; height: 100%; object-fit: cover; }
@@ -490,32 +492,36 @@ section { padding: var(--section) 0; }
     radial-gradient(closest-side, transparent 74%, rgba(13, 12, 11, .32) 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4);
 }
-.lenses [aria-pressed="true"] { color: var(--ink); }
+.lenses [aria-pressed="true"] { color: var(--paper); }
 @media (hover: hover) {
-  .lenses button:hover { color: var(--ink); }
+  .lenses button:hover { color: var(--paper); }
   .lenses button:hover i { translate: 0 -2px; }
 }
 .lenses [aria-pressed="true"] i {
-  box-shadow: 0 0 0 0.125rem var(--paper), 0 0 0 0.25rem var(--hot), 0 0.375rem 0.625rem -0.25rem rgba(13, 12, 11, .6);
+  box-shadow: 0 0 0 0.125rem var(--ink), 0 0 0 0.25rem var(--mark), 0 0.375rem 0.625rem -0.25rem rgba(0, 0, 0, .7);
 }
 .lenses button:focus-visible { outline: none; }
-.lenses button:focus-visible i { outline: 1px solid var(--ink); outline-offset: 0.375rem; }
-/* 七个镜片连「镜片」两字一行约 37.8rem。相纸窄时先收掉这两字（一行约 33.1rem），
-   再窄（手机）就圆片在上、字在下，一行放下七个；字号很大时「OPS 观感」在空格处折成两行，中文不拆开 */
+.lenses button:focus-visible i { outline: 1px solid var(--mark); outline-offset: 0.375rem; }
+/* 七个镜片连「镜片」两字一行约 37.8rem。窄时先收掉这两字（一行约 33.1rem）；
+   再窄（手机）镜片挪到照片下面，只留圆片、不写字，七个均匀排一行：选中的名字照片左上角会写 */
 .paper { container-type: inline-size; }
 @container (max-width: 38.5rem) {
   .lenses { gap: 0.5rem; }
   .lenses > span { display: none; }
 }
 @container (max-width: 34rem) {
-  .lenses { flex-wrap: nowrap; align-items: start; gap: 0; padding: 2px 0 0.75rem; font-size: 0.7188rem; }
-  .lenses button { flex: 1 1 0; flex-direction: column; gap: 0.375rem; min-width: 0; line-height: 1.25; text-align: center; word-break: keep-all; }
-  .lenses i { width: 2.125rem; height: 2.125rem; }
-}
-/* 很窄的手机或系统字号调大（按相纸字号算，约 17.5 个字宽）：一行放不下七个，上四下三，下排居中 */
-@container (max-width: 34rem) and (max-width: 17.5em) {
-  .lenses { flex-wrap: wrap; justify-content: center; row-gap: 0.875rem; }
-  .lenses button { flex: 0 0 25%; }
+  .lenses { order: 1; flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 0.875rem 0.25rem 0; }
+  .lenses button { flex: none; }
+  .lenses button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lenses i { width: min(2.5rem, (100cqi - 4.5rem) / 7); height: min(2.5rem, (100cqi - 4.5rem) / 7); }
+  .print figcaption { padding-top: 0.75rem; }
 }
 .colorbar { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
 .colorbar i { width: 0.875rem; height: 0.875rem; }
@@ -717,7 +723,7 @@ section { padding: var(--section) 0; }
 
 /* 段落配色 */
 .light { background: var(--paper); color: var(--ink); }
-.light, .paper { --accent: var(--hot); }
+.light { --accent: var(--hot); }
 .light .label { color: var(--on-paper-3); }
 .hot { background: var(--hot); color: var(--on-hot); --accent: var(--on-hot); }
 .hot .label { color: var(--on-hot); }
@@ -1349,6 +1355,32 @@ section { padding: var(--section) 0; }
   .dev-steps button { padding: 0.5rem 0.625rem 0.5625rem 0.75rem; }
   .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 手机上少放字：重复的话只留一处。首屏介绍和下面的功能标签重复；显影的说明和每步参数、
+     工作台底下的说明、为谁而做的正文（留粗体那句）、页脚的口号都收起来 */
+  .hero .lede, .dev-lede, .dev-steps small, .st-caption, .cols p:not(.lead), .foot-brand p { display: none; }
+  .hero .slogan { margin-bottom: 1.75rem; }
+  .dev-steps b { font-size: 1rem; }
+  .cols { row-gap: 1.25rem; }
+  .cols article { padding-top: 1.125rem; }
+  .cols h3 { font-size: 1.75rem; }
+  .cols .lead { margin: 0.5rem 0 0; }
+  .foot-brand .colorbar { margin-top: 1.125rem; }
+  /* 再收一层：首屏功能标签和「能力」的六个标题重复；显影照片上已写着第几步，点历史、左右划都能换步，
+     底下的前后翻和重播收起；工作台和下载的说明只留第一句（.no-phone 标出的半句不显示） */
+  .strip, .no-phone, .js .dev-nav { display: none; }
+  /* 能力：两列小方块，图在上、编号和标题在下，正文收起（桌面版照旧） */
+  .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
+  .row { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "art" "no" "title"; padding: 1.25rem 0 1.625rem; }
+  .row .art { width: 4.5rem; margin-bottom: 1rem; }
+  .row h3 { align-self: start; margin-top: 0.25rem; font-size: 1.375rem; }
+  .row p { display: none; }
+  /* 路线图：每一阶段只留编号和标题，排成一行；细节在「完整路线图」里 */
+  .stages { row-gap: 0; border-bottom: 1px solid var(--on-hot-rule); }
+  .stages li { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: baseline; padding: 1rem 0 1.125rem; }
+  .big-no { font-size: 2.25rem; }
+  .stages h3 { margin: 0; font-size: 1.125rem; }
+  .stages p { display: none; }
+  .road .more { margin-top: 1.75rem; }
 }
 
 /* 很窄的手机：顶栏只留品牌和下载，GitHub 在首屏按钮和页脚里都有 */

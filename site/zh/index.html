@@ -71,7 +71,7 @@
           <p class="slogan"><span>让每一种灵感，</span><span>都有成为作品的可能。</span></p>
           <p class="lede">OpenPictureStudio（OPS）是以专业图像处理为基础的开源 AI 图像创作平台。RAW 调色、局部蒙版、非破坏式编辑、AI 修图助手与批量处理，融入同一套创作流程。</p>
           <div class="actions dl">
-            <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载适用于 Windows 的最新安装包<span aria-hidden="true">↓</span></a>
+            <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest"><span class="dl-name"><span>下载适用于 Windows&nbsp;的</span><span>最新安装包</span></span><span aria-hidden="true">↓</span></a>
             <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio/releases">所有版本</a>
             <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
           </div>
@@ -83,8 +83,8 @@
             <div class="lenses" role="group" aria-label="镜片：换一种效果">
               <span>镜片</span>
               <button type="button" data-look="edit" aria-pressed="true"><i><img src="../assets/lens-edit.webp" alt="" width="96" height="96"></i>调色后</button>
+              <button type="button" data-look="ops" data-alt="同一张荷花只换上 OPS 观感，没有别的调整" aria-pressed="false"><i><img src="../assets/lens-ops.webp" alt="" width="96" height="96"></i>OPS 观感</button>
               <button type="button" data-look="mono" aria-pressed="false"><i><img src="../assets/lens-mono.webp" alt="" width="96" height="96"></i>灰白</button>
-              <button type="button" data-look="fade" aria-pressed="false"><i><img src="../assets/lens-fade.webp" alt="" width="96" height="96"></i>褪色</button>
               <button type="button" data-look="key" aria-pressed="false"><i><img src="../assets/lens-key.webp" alt="" width="96" height="96"></i>主色</button>
               <button type="button" data-look="film" aria-pressed="false"><i><img src="../assets/lens-film.webp" alt="" width="96" height="96"></i>胶片</button>
               <button type="button" data-look="cool" aria-pressed="false"><i><img src="../assets/lens-cool.webp" alt="" width="96" height="96"></i>冷调</button>
@@ -475,11 +475,11 @@
   <section class="close dark grain">
     <div class="wrap">
       <p class="label">07 / 下载</p>
-      <h2 class="giant">从光影出发</h2>
+      <h2 class="giant"><span>从光影</span><span>出发</span></h2>
       <div class="close-row">
         <p>免费下载，支持 Windows 10/11（64 位）。<br>安装完成后即可使用，AI 模型在设置里按需下载。</p>
         <div class="actions dl">
-          <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载适用于 Windows 的最新安装包<span aria-hidden="true">↓</span></a>
+          <a class="btn btn-hot" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest"><span class="dl-name"><span>下载适用于 Windows&nbsp;的</span><span>最新安装包</span></span><span aria-hidden="true">↓</span></a>
           <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio/releases">所有版本</a>
           <a class="btn btn-ghost" href="https://github.com/KpTanl/OpenPictureStudio">GitHub 源码</a>
         </div>
@@ -569,16 +569,17 @@
   document.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") af.classList.add("down"); });
   document.addEventListener("pointerup", () => af.classList.remove("down"));
 
-  // 首屏对比镜头：指针所在的圆里显示调色后。触屏时手指会挡住圆心，放大镜举到手指上方；
+  // 首屏对比镜头：圆心就在指针或手指下，圆里是放大的调色后。触屏的圆大一些，指尖只挡住中间；
   // 手指左右拖动放大镜跟着走，上下拖动照常滚动页面
   const lens = document.querySelector(".compare");
   let timer;
   const show = (e) => {
     const r = lens.getBoundingClientRect();
-    const lr = r.width * 0.17;
-    const lift = e.pointerType === "mouse" ? 0 : lr + 14;
-    lens.style.setProperty("--lx", `${e.clientX - r.left}px`);
-    lens.style.setProperty("--ly", `${Math.max(lr * 0.5, e.clientY - r.top - lift)}px`);
+    // 浏览器或外层有缩放时，屏幕上的距离换回元素自己的尺寸，圆心才对得准手指
+    const k = r.width ? lens.offsetWidth / r.width : 1;
+    const lr = lens.offsetWidth * (e.pointerType === "mouse" ? 0.17 : 0.21);
+    lens.style.setProperty("--lx", `${(e.clientX - r.left) * k}px`);
+    lens.style.setProperty("--ly", `${(e.clientY - r.top) * k}px`);
     lens.style.setProperty("--lr", `${lr}px`);
     lens.classList.add("lens");
     clearTimeout(timer);
@@ -592,7 +593,7 @@
   lens.addEventListener("pointerleave", hide);
   lens.addEventListener("pointercancel", hide);
 
-  // 镜片：调色后的荷花再换一种 OPS 效果，扫线和放大镜都对比原片和所选镜片
+  // 镜片：作者的调色、只换 OPS 观感，或调色后再加一种 OPS 效果；扫线和放大镜都对比原片和所选镜片
   const edit = lens.querySelector(".layer-edit img");
   const labels = lens.querySelectorAll(".layer-edit .tag, .ring span");
   const wiped = lens.querySelectorAll(".layer-edit, .sweep");
@@ -612,7 +613,7 @@
     if (id !== pick) return;
     edit.srcset = next.srcset;
     edit.src = next.src;
-    edit.alt = look === "edit" ? editAlt : `同一张荷花换上「${name}」镜片`;
+    edit.alt = look === "edit" ? editAlt : button.dataset.alt || `同一张荷花换上「${name}」镜片`;
     labels.forEach((label) => { label.textContent = name; });
     wiped.forEach((el) => { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; });
   }));

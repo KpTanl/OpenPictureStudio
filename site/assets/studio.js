@@ -567,10 +567,19 @@ void main() {
 
   // 手机：一排参数，选一个，下面一根大滑块
   let active = "exposure_amt";
+  // 选中的参数露在一边时，只把这一排横着滚过去，不动页面
+  const reveal = (chip) => {
+    const box = chips.getBoundingClientRect(), at = chip.getBoundingClientRect();
+    if (!box.width) return;
+    const pad = parseFloat(getComputedStyle(chips).paddingLeft) || 0;
+    const by = at.left < box.left + pad ? at.left - box.left - pad : at.right > box.right - pad ? at.right - box.right + pad : 0;
+    if (by) chips.scrollBy({ left: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   const choose = (key) => {
     active = key;
     rows.forEach((row) => row.classList.toggle("on", row.dataset.key === key));
     Object.entries(chipFor).forEach(([k, chip]) => chip.setAttribute("aria-pressed", String(k === key)));
+    if (chipFor[key]) reveal(chipFor[key]);
   };
   rows.forEach((row) => {
     const key = row.dataset.key;

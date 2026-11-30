@@ -201,8 +201,12 @@ ul, ol { padding: 0; list-style: none; }
   letter-spacing: .01em;
   text-decoration: none;
 }
-.top nav { display: flex; align-items: center; gap: clamp(1rem, 2.4vw, 2.125rem); }
+/* 系统字号调得很大时，顶栏放不下就把品牌名收成省略号，链接和下载照常显示 */
+.brand { min-width: 0; }
+.brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top nav { flex: none; display: flex; align-items: center; gap: clamp(1rem, 2.4vw, 2.125rem); }
 .top nav a {
+  white-space: nowrap;
   font-size: 0.9375rem;
   color: var(--paper-2);
   text-decoration: none;
@@ -224,19 +228,23 @@ ul, ol { padding: 0; list-style: none; }
   display: inline-flex;
   align-items: center;
   gap: 0.875rem;
-  height: 3.25rem;
-  padding: 0 1.5rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 1.5rem;
   font-size: 1rem;
   font-weight: 500;
+  line-height: 1.3;
   text-decoration: none;
   transition: background .2s, color .2s, border-color .2s;
 }
 .btn-hot { background: var(--hot); color: var(--ink); }
-/* 下载按钮组：洋红主按钮占一整行，下面「所有版本」「GitHub 源码」各占一半 */
-.dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0.625rem; width: min(100%, 26rem); }
-.dl .btn { justify-content: center; height: 3rem; }
-.dl .btn-hot { grid-column: 1 / -1; justify-content: space-between; }
-.dl .btn-ghost { height: 2.75rem; }
+/* 下载按钮组：洋红主按钮占一整行，下面「所有版本」「GitHub 源码」各占一半。
+   手机把系统字号调大、一行放不下时，主按钮在「的」后面折成两行，另两个各占一行，字都不会被截掉 */
+.dl { display: flex; flex-wrap: wrap; gap: 0.625rem; width: min(100%, 26rem); }
+.dl .btn { flex: 1 1 9rem; justify-content: center; min-height: 3rem; padding-inline: 1rem; white-space: nowrap; }
+.dl .btn-hot { flex-basis: 100%; justify-content: space-between; padding-inline: 1.25rem 1.5rem; white-space: normal; }
+.dl .btn-ghost { min-height: 2.75rem; }
+.dl-name { word-break: keep-all; }
+.dl-name > span { display: inline-block; }
 .btn-hot:hover { background: var(--paper); }
 .btn-ghost { border: 1px solid rgba(238, 235, 228, .38); color: var(--paper); }
 .btn-ghost:hover { border-color: var(--paper); background: var(--paper); color: var(--ink); }
@@ -429,7 +437,7 @@ section { padding: var(--section) 0; }
   display: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem 0.875rem;
   padding: 0 2px 0.75rem;
   color: var(--on-paper-3);
   font-size: 0.75rem;
@@ -483,16 +491,22 @@ section { padding: var(--section) 0; }
 }
 .lenses button:focus-visible { outline: none; }
 .lenses button:focus-visible i { outline: 1px solid var(--ink); outline-offset: 0.375rem; }
-/* 相纸窄时先收掉「镜片」两字，再窄就圆片在上、字在下，一行放下七个 */
+/* 七个镜片连「镜片」两字一行约 37.8rem。相纸窄时先收掉这两字（一行约 33.1rem），
+   再窄（手机）就圆片在上、字在下，一行放下七个；字号很大时「OPS 观感」在空格处折成两行，中文不拆开 */
 .paper { container-type: inline-size; }
 @container (max-width: 38.5rem) {
   .lenses { gap: 0.5rem; }
   .lenses > span { display: none; }
 }
-@container (max-width: 32.5rem) {
-  .lenses { flex-wrap: nowrap; gap: 0; padding: 2px 0 0.75rem; font-size: 0.7188rem; }
-  .lenses button { flex: 1 1 0; flex-direction: column; gap: 0.375rem; min-width: 0; }
+@container (max-width: 34rem) {
+  .lenses { flex-wrap: nowrap; align-items: start; gap: 0; padding: 2px 0 0.75rem; font-size: 0.7188rem; }
+  .lenses button { flex: 1 1 0; flex-direction: column; gap: 0.375rem; min-width: 0; line-height: 1.25; text-align: center; word-break: keep-all; }
   .lenses i { width: 2.125rem; height: 2.125rem; }
+}
+/* 很窄的手机或系统字号调大（按相纸字号算，约 17.5 个字宽）：一行放不下七个，上四下三，下排居中 */
+@container (max-width: 34rem) and (max-width: 17.5em) {
+  .lenses { flex-wrap: wrap; justify-content: center; row-gap: 0.875rem; }
+  .lenses button { flex: 0 0 25%; }
 }
 .colorbar { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
 .colorbar i { width: 0.875rem; height: 0.875rem; }
@@ -1106,8 +1120,9 @@ section { padding: var(--section) 0; }
   font-size: min(18.9vw, 17.375rem);
   line-height: .9;
   letter-spacing: -.05em;
-  white-space: nowrap;
 }
+/* 平时一行；系统字号调大放不下时，在「从光影」后面折行，不撑出屏幕 */
+.giant span { display: inline-block; white-space: nowrap; }
 .close-row {
   display: flex;
   flex-wrap: wrap;
@@ -1217,7 +1232,9 @@ section { padding: var(--section) 0; }
   .st-title { text-align: left; }
   .st-view { aspect-ratio: 1600 / 1065; margin: 0; }
   .st-bar { justify-content: space-between; width: 100%; margin: 0; padding: 0.5rem 0.75rem; border: 0; border-bottom: 1px solid var(--st-line); border-radius: 0; background: var(--st-canvas); }
-  .st-compare { padding: 0.5rem 1rem; border-radius: 1.25rem; }
+  /* 手机上不显示预览尺寸，留给「按住看原片」和星级；打不开 WebGL 的提示照常显示 */
+  .studio.live .st-size { display: none; }
+  .st-compare { padding: 0.5rem 1rem; border-radius: 1.25rem; white-space: nowrap; }
   .st-stars button { padding: 0.375rem 0.25rem; font-size: 1.125rem; }
   .st-panel { border-left: 0; }
   .st-pane { overflow: visible; padding: 0.25rem 1rem 1rem; }
@@ -1234,6 +1251,9 @@ section { padding: var(--section) 0; }
     scroll-snap-type: x proximity;
     scroll-padding-inline: 1rem;
     scrollbar-width: none;
+    /* 两头淡出，看得出这一排还能左右滑 */
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
   }
   .st-chips::-webkit-scrollbar { display: none; }
   .st-chip {
@@ -1246,6 +1266,7 @@ section { padding: var(--section) 0; }
     border: 1px solid var(--st-line);
     border-radius: 0.625rem;
     background: none;
+    white-space: nowrap;
     scroll-snap-align: start;
   }
   .st-chip span { color: var(--st-text-2); font-size: 0.75rem; }
@@ -1278,7 +1299,9 @@ section { padding: var(--section) 0; }
   .hero-grid, .sec-head, .faq-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-copy, .hero-side { display: contents; }
   .hero h1 { order: 1; margin-bottom: 1.625rem; font-size: clamp(3.5rem, 13vw, 7.5rem); line-height: .92; }
-  .hero h1 span { display: inline; }
+  /* 一行；系统字号调大放不下时，在「从光影」后面折成两行，不撑出屏幕 */
+  .hero h1 { white-space: normal; }
+  .hero h1 span { display: inline-block; white-space: nowrap; }
   /* 相纸的白边和裁切线伸进页边，照片和正文一样宽 */
   .print { order: 2; margin: 0 calc(-1 * var(--m)) 2rem; }
   .hero-rest { order: 3; }
@@ -1307,7 +1330,7 @@ section { padding: var(--section) 0; }
   .top nav .nav-doc { display: none; }
   .hero h1 { font-size: 17.6vw; }
   .print { --m: 1rem; }
-  .actions .btn { flex: 1 1 auto; justify-content: center; }
+  .actions:not(.dl) .btn { flex: 1 1 auto; justify-content: center; }
   .cols, .stages, .rows { grid-template-columns: minmax(0, 1fr); }
   .row { grid-template-columns: minmax(0, 1fr) 5.5rem; padding-bottom: 2rem; }
   .row .art { width: 5.5rem; }

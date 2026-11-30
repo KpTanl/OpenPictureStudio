@@ -12,7 +12,14 @@
   --paper-3: #8e8a82;
   --on-paper-2: #4a4741;
   --on-paper-3: #77736b;
-  --hot: #f722d0;
+  /* 强调色：深紫。大面积底色和按钮用 --hot，上面的字用 --on-hot；
+     黑底上的细线、小点、光标框用浅一档的 --mark，不然看不见。
+     --accent 是「当前底色上的小记号色」：黑底浅紫，纸底深紫，深紫底上用浅字色 */
+  --hot: #5e2b9a;
+  --on-hot: var(--paper);
+  --on-hot-rule: rgba(238, 235, 228, .32);
+  --mark: #a780e6;
+  --accent: var(--mark);
   --rule-dark: rgba(238, 235, 228, .16);
   --rule-light: rgba(13, 12, 11, .16);
   --sans: "OPS Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -43,9 +50,10 @@ h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
 
 ul, ol { padding: 0; list-style: none; }
 
-::selection { background: var(--hot); color: var(--ink); }
+::selection { background: var(--hot); color: var(--on-hot); }
+.hot ::selection { background: var(--ink); color: var(--paper); }
 
-:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .wrap {
   width: 100%;
@@ -61,12 +69,12 @@ ul, ol { padding: 0; list-style: none; }
   z-index: 20;
   padding: 0.625rem 1rem;
   background: var(--hot);
-  color: var(--ink);
+  color: var(--on-hot);
   text-decoration: none;
 }
 .skip:focus { top: 0.75rem; }
 
-/* 全站光标：相机的对焦框。平时是一个小对焦点；指到能点的东西上，框张开并变成洋红，像合焦；
+/* 全站光标：相机的对焦框。平时是一个小对焦点；指到能点的东西上，框张开并变成强调紫，像合焦；
    按下时收紧一下，像半按快门。只给鼠标用，JS 加上 .af-on 之后才藏起系统光标 */
 .af { display: none; }
 @media (hover: hover) and (pointer: fine) {
@@ -119,11 +127,12 @@ ul, ol { padding: 0; list-style: none; }
     transition: scale .15s, background-color .15s;
   }
   .af.light { --c: var(--ink); --o: rgba(238, 235, 228, .45); }
-  .af.link { --s: 2.25rem; --a: 0.5625rem; --w: 2px; --c: var(--hot); }
-  .af.link.on-hot { --c: var(--ink); }
+  .af.link { --s: 2.25rem; --a: 0.5625rem; --w: 2px; --c: var(--mark); }
+  .af.link.light { --c: var(--hot); }
+  .af.link.on-hot { --c: var(--on-hot); }
   .af.link .af-box::after { scale: 0; }
   .af.down .af-box { scale: .78; }
-  /* 显影照片上：框更大，旁边贴一张洋红小标签，写着第几步 */
+  /* 显影照片上：框更大，旁边贴一张紫色小标签，写着第几步 */
   .af.photo { --s: 3.25rem; --a: 0.75rem; --w: 2px; --c: var(--paper); --o: rgba(13, 12, 11, .45); }
   .af-tag {
     position: absolute;
@@ -137,7 +146,7 @@ ul, ol { padding: 0; list-style: none; }
     opacity: 0;
     transition: opacity .15s, left .2s cubic-bezier(.2, .8, .3, 1);
   }
-  .af-tag b { padding: 0.3125rem 0.4375rem; background: var(--hot); color: var(--ink); font-weight: 400; }
+  .af-tag b { padding: 0.3125rem 0.4375rem; background: var(--hot); color: var(--on-hot); font-weight: 400; }
   .af-tag span { padding: 0.3125rem 0.5rem; background: rgba(13, 12, 11, .82); color: var(--paper-2); }
   .af.photo .af-tag { opacity: 1; }
   .af.flip .af-tag { left: auto; right: calc(var(--s) / 2 + 0.5rem); flex-direction: row-reverse; }
@@ -160,7 +169,7 @@ ul, ol { padding: 0; list-style: none; }
   width: 0.4375rem;
   height: 0.4375rem;
   margin-right: 0.625rem;
-  background: var(--hot);
+  background: var(--accent);
   vertical-align: 1px;
 }
 
@@ -216,7 +225,7 @@ ul, ol { padding: 0; list-style: none; }
 .top nav .nav-cta {
   padding: 0.5rem 1.125rem;
   background: var(--hot);
-  color: var(--ink);
+  color: var(--on-hot);
   font-weight: 500;
   transition: background .2s;
 }
@@ -236,8 +245,8 @@ ul, ol { padding: 0; list-style: none; }
   text-decoration: none;
   transition: background .2s, color .2s, border-color .2s;
 }
-.btn-hot { background: var(--hot); color: var(--ink); }
-/* 下载按钮组：洋红主按钮占一整行，下面「所有版本」「GitHub 源码」各占一半。
+.btn-hot { background: var(--hot); color: var(--on-hot); }
+/* 下载按钮组：紫色主按钮占一整行，下面「所有版本」「GitHub 源码」各占一半。
    手机把系统字号调大、一行放不下时，主按钮在「的」后面折成两行，另两个各占一行，字都不会被截掉 */
 .dl { display: flex; flex-wrap: wrap; gap: 0.625rem; width: min(100%, 26rem); }
 .dl .btn { flex: 1 1 9rem; justify-content: center; min-height: 3rem; padding-inline: 1rem; white-space: nowrap; }
@@ -245,7 +254,7 @@ ul, ol { padding: 0; list-style: none; }
 .dl .btn-ghost { min-height: 2.75rem; }
 .dl-name { word-break: keep-all; }
 .dl-name > span { display: inline-block; }
-.btn-hot:hover { background: var(--paper); }
+.btn-hot:hover { background: var(--paper); color: var(--ink); }
 .btn-ghost { border: 1px solid rgba(238, 235, 228, .38); color: var(--paper); }
 .btn-ghost:hover { border-color: var(--paper); background: var(--paper); color: var(--ink); }
 
@@ -322,7 +331,7 @@ section { padding: var(--section) 0; }
   background: var(--paper);
   overflow: hidden;
 }
-/* 原片与调色后：一道洋红扫线来回对比，悬停时停住 */
+/* 原片与调色后：一道紫色扫线来回对比，悬停时停住 */
 .compare {
   position: relative;
   overflow: hidden;
@@ -345,7 +354,7 @@ section { padding: var(--section) 0; }
   right: -1px;
   bottom: 0;
   width: 2px;
-  background: var(--hot);
+  background: var(--mark);
 }
 .layer-edit, .sweep { animation: 10s 1.6s infinite both; }
 .layer-edit { animation-name: wipe-clip; }
@@ -576,12 +585,12 @@ section { padding: var(--section) 0; }
 .js .dev-steps [aria-current] {
   color: var(--paper);
   background-color: rgba(238, 235, 228, .06);
-  box-shadow: inset 0.125rem 0 var(--hot);
-  --no: var(--hot);
+  box-shadow: inset 0.125rem 0 var(--mark);
+  --no: var(--mark);
   --sm: var(--paper-2);
 }
 .dev-steps button:focus-visible, .dev-rail button:focus-visible, .dev-nav button:focus-visible {
-  outline: 1px solid var(--hot);
+  outline: 1px solid var(--mark);
   outline-offset: -1px;
 }
 
@@ -620,7 +629,7 @@ section { padding: var(--section) 0; }
   right: 100%;
   padding: 0.3125rem 0.625rem;
   background: var(--hot);
-  color: var(--ink);
+  color: var(--on-hot);
   font-size: 0.8125rem;
   line-height: 1.4;
   white-space: nowrap;
@@ -640,7 +649,7 @@ section { padding: var(--section) 0; }
   right: 0;
   top: 50%;
   height: 1px;
-  background: var(--hot);
+  background: var(--mark);
   transform-origin: left;
   transition: scale .9s cubic-bezier(.65, 0, .35, 1);
 }
@@ -664,7 +673,7 @@ section { padding: var(--section) 0; }
   width: 0.4375rem;
   height: 0.4375rem;
   margin: auto;
-  background: var(--hot);
+  background: var(--mark);
   transition: background-color .3s, scale .2s;
 }
 .js .dev-rail button:not(.on)::before { background: var(--paper-3); }
@@ -708,10 +717,10 @@ section { padding: var(--section) 0; }
 
 /* 段落配色 */
 .light { background: var(--paper); color: var(--ink); }
+.light, .paper { --accent: var(--hot); }
 .light .label { color: var(--on-paper-3); }
-.hot { background: var(--hot); color: var(--ink); }
-.hot .label { color: var(--ink); }
-.hot .label::before { background: var(--ink); }
+.hot { background: var(--hot); color: var(--on-hot); --accent: var(--on-hot); }
+.hot .label { color: var(--on-hot); }
 
 /* 段落标题 */
 .sec-head {
@@ -731,7 +740,7 @@ section { padding: var(--section) 0; }
 }
 .sec-head > p { max-width: 30em; color: var(--on-paper-2); }
 .dark .sec-head > p { color: var(--paper-2); }
-.hot .sec-head > p { color: var(--ink); }
+.hot .sec-head > p { color: var(--on-hot); }
 
 .more {
   display: inline-block;
@@ -947,12 +956,12 @@ section { padding: var(--section) 0; }
 .row .art { grid-area: art; width: 6.5rem; transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
 /* 触屏点过之后会一直算作悬停，位移类的悬停效果只给鼠标 */
 @media (hover: hover) {
-  .row:hover .no { color: var(--hot); }
+  .row:hover .no { color: var(--mark); }
   .row:hover h3 { transform: translateX(.625rem); }
   .row:hover .art { transform: scale(1.04); }
 }
 
-.art { --g-bg: var(--ink); --g-fg: var(--paper); --g-ac: var(--hot); }
+.art { --g-bg: var(--ink); --g-fg: var(--paper); --g-ac: var(--mark); }
 .art .bg { fill: var(--g-bg); }
 .art .fg { fill: var(--g-fg); }
 .art .ac { fill: var(--g-ac); }
@@ -1033,7 +1042,7 @@ section { padding: var(--section) 0; }
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3rem 2rem;
 }
-.stages li { padding-top: 1.25rem; border-top: 1px solid rgba(13, 12, 11, .32); }
+.stages li { padding-top: 1.25rem; border-top: 1px solid var(--on-hot-rule); }
 .big-no {
   display: block;
   margin-left: -.04em;
@@ -1043,13 +1052,13 @@ section { padding: var(--section) 0; }
   letter-spacing: -.04em;
 }
 .stages h3 { margin: 1.75rem 0 0.625rem; font-weight: 500; font-size: 1.25rem; line-height: 1.5; }
-.stages p { font-size: 1.0625rem; color: var(--ink); }
+.stages p { font-size: 1.0625rem; color: var(--on-hot); }
 .road { padding-bottom: clamp(2.5rem, 5vw, 4.5rem); }
 .ticker {
   overflow: hidden;
   margin-top: clamp(3.5rem, 7vw, 6.5rem);
   padding-top: clamp(1rem, 2vw, 1.75rem);
-  border-top: 1px solid rgba(13, 12, 11, .32);
+  border-top: 1px solid var(--on-hot-rule);
 }
 .ticker p {
   display: flex;
@@ -1064,14 +1073,14 @@ section { padding: var(--section) 0; }
   animation: ticker 48s linear infinite;
 }
 /* 英文口号用空心描边，中文实心，交替出现 */
-.ticker span:nth-child(odd) { color: transparent; -webkit-text-stroke: max(1.5px, .018em) var(--ink); }
+.ticker span:nth-child(odd) { color: transparent; -webkit-text-stroke: max(1.5px, .018em) var(--on-hot); }
 .ticker span::after {
   content: "";
   display: inline-block;
   width: .16em;
   height: .16em;
   margin: 0 .6em;
-  background: var(--ink);
+  background: var(--on-hot);
   vertical-align: .22em;
 }
 @keyframes ticker { to { transform: translateX(-50%); } }
@@ -1084,6 +1093,8 @@ section { padding: var(--section) 0; }
   align-items: start;
 }
 .faq .sec-head { display: block; margin: 0; }
+/* 问答是收尾前的辅助段：标题比其他段小一号，问题接近正文大小，整段在一屏内放得下 */
+.faq .sec-head h2 { font-size: clamp(2.25rem, 4vw, 3.75rem); }
 .qa { border-bottom: 1px solid var(--rule-light); }
 .qa details { border-top: 1px solid var(--rule-light); }
 .qa summary {
@@ -1091,9 +1102,9 @@ section { padding: var(--section) 0; }
   justify-content: space-between;
   align-items: center;
   gap: 1.5rem;
-  padding: 1.5rem 0;
-  font-weight: 300;
-  font-size: clamp(1.25rem, 1.8vw, 1.625rem);
+  padding: 1.125rem 0;
+  font-weight: 400;
+  font-size: 1.25rem;
   line-height: 1.4;
   cursor: pointer;
   list-style: none;
@@ -1102,7 +1113,7 @@ section { padding: var(--section) 0; }
 .qa summary::after {
   content: "+";
   flex: none;
-  font-size: 1.3125rem;
+  font-size: 1.125rem;
   font-weight: 300;
   color: var(--on-paper-3);
   transition: transform .25s, color .25s;
@@ -1311,7 +1322,7 @@ section { padding: var(--section) 0; }
   .top nav .nav-sec { display: none; }
   /* 功能标签一行放不下时换成网格，每项前一个小方块，不会在行首挂一个斜杠 */
   .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .strip li::before, .strip li + li::before { content: ""; width: 0.3125rem; height: 0.3125rem; margin-right: 0.625rem; background: var(--hot); }
+  .strip li::before, .strip li + li::before { content: ""; width: 0.3125rem; height: 0.3125rem; margin-right: 0.625rem; background: var(--accent); }
 }
 
 /* 竖屏：显影照片放在标题下面，历史列表在照片下面（手机横屏另见文件末尾） */

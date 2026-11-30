@@ -560,7 +560,7 @@
     if (e.pointerType !== "mouse") return;
     const t = e.target;
     const ground = t.closest(".light, .hot, .paper, .dark, .studio, img, .dev-photo");
-    af.classList.toggle("light", !!ground && ground.matches(".light, .hot, .paper"));
+    af.classList.toggle("light", !!ground && ground.matches(".light, .paper"));
     af.classList.toggle("on-hot", !!ground && ground.matches(".hot"));
     af.classList.toggle("link", !!t.closest("a[href], button:not(:disabled), input:not(:disabled), summary, .dev-photo"));
     af.classList.toggle("off", !!t.closest(".compare"));

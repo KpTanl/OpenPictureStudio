@@ -140,6 +140,19 @@ def strip_filters(settings, size):
     return tone, details
 
 
+def strip_masks(settings):
+    """分条时这次调色用到的局部蒙版，按顺序：有一项调整不为零的才用到。"""
+    _, version = color_identity(settings)
+    return tuple(mask for mask in _parameters(settings, version)[1] if any(mask.delta))
+
+
+def strip_mask_key(backend, source_path, mask, orig_size, size, identity):
+    """分条时一个局部蒙版跨帧保留用的键：只含蒙版自己和整幅尺寸，与上游的调色无关。"""
+    return (source_path, "color.mask.rows", backend._stages.key("gpu.mask.rows", (
+        mask.kind, getattr(mask, "geometry", None), getattr(mask, "components", None), tuple(orig_size), tuple(size))),
+        identity)
+
+
 # 滤波之后才用到的参数：改它们不改滤波的输入，系数可以沿用
 _AFTER_TONE_INPUT = ("shadows", "highlights", "blacks", "whites", "contrast", "vibrance", "saturation", "curves",
                      "color_mixer", "texture", "clarity", "dehaze", "sharpness")
@@ -175,7 +188,7 @@ class GpuColor:
         """coefficients：分条时各引导滤波在整幅低分辨率图上算好的系数，按 (半径, eps, 降采样倍数) 取。"""
         self.backend, self.assets = backend, assets
         self.coefficients = coefficients or {}
-        self._weights, self._keep = {}, False
+        self._weights = {}
 
     def stage(self, source, name, mode, cancelled, *, args=(), data=(), auxiliary=None, field=None, extra=None,
               source_dependent=True):
@@ -183,7 +196,7 @@ class GpuColor:
         supplied = auxiliary, field, extra
         others = tuple(self.backend.resolve(item.gpu_image if hasattr(item, "gpu_image") else item, cancelled)
                        if item is not None else artifact for item in supplied)
-        data = tuple(float(value) for value in data)
+        data = tuple(map(float, data))
         identity = (mode, tuple(args), data,
                     *(item.resident.identity if value is not None else () for item, value in zip(others, supplied)))
         size = source.pixels.shape[1], source.pixels.shape[0]
@@ -249,10 +262,9 @@ class GpuColor:
             def compute():
                 return self.composite(source, mask, cancelled) if mask.kind == 2 else self.weight(source, mask, cancelled)
             frame = self.backend.strip_frame()
-            if self._keep and frame is not None:
-                key = (source.source_path, "color.mask.rows", self.backend._stages.key("gpu.mask.rows", (
-                    mask.kind, getattr(mask, "geometry", None), getattr(mask, "components", None),
-                    source.orig_size, frame[:2])), source.backend_identity)
+            key = None if frame is None else strip_mask_key(self.backend, source.source_path, mask, source.orig_size,
+                                                            frame[:2], source.backend_identity)
+            if key is not None and self.backend.keeps_masks(-(-frame[0] // 4) * 16 * frame[1], key):
                 held = mask, self.backend.mask_rows(source, key, compute, cancelled), True
             else:
                 held = mask, compute(), False
@@ -357,8 +369,6 @@ class GpuColor:
         if not stages and is_color_neutral(settings, include_look=False):
             return source
         params, masks = _parameters(settings, version)
-        frame = self.backend.strip_frame()
-        self._keep = bool(masks) and frame is not None and self.backend.keeps_masks(len(masks) * -(-frame[0] // 4) * 16 * frame[1])
         initial = self.fields(source, params, masks, ("temperature", "tint", "exposure"), cancelled)
         result = self.stage(source, "initialize", 0, cancelled, args=(1 if version == 1 else 2,), data=_transfer(False), field=initial)
         for stage in stages:

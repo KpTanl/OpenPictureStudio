@@ -21,8 +21,10 @@ class NodeSpec:
     preserves_geometry: Callable | None = None
 
 class NodeRegistry:
-    def __init__(self) -> None:
+    def __init__(self, *, remember: bool = False) -> None:
         self._items: dict[tuple[str, int], NodeSpec] = {}
+        # 只在一次预览共用的快照里打开：内容相同的工作流在这次预览里只检查一次
+        self.inspections: dict[str, Any] | None = {} if remember else None
 
     def register(self, spec: NodeSpec) -> None:
         if not isinstance(spec.node_type, str) or not spec.node_type or type(spec.version) is not int or spec.version < 1:

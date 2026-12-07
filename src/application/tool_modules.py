@@ -78,6 +78,9 @@ def module_for(tool_id, settings):
     return current
 
 
+# 旧位置没有 AI 降噪模型时改用的受管模型（模型页的 NAFNet SIDD，画质增强也用它）
+DENOISE_MODEL_ID = "nafnet-sidd-width32"
+
 DENOISE_RESOURCE_FEATURES = (
     ResourceFeature("basic"),
     ResourceFeature("sharpen"),

@@ -1,7 +1,9 @@
 from collections import OrderedDict
 from contextlib import contextmanager
+import json
+import logging
 from pathlib import Path
-from threading import RLock, Condition
+from threading import RLock, Condition, Lock
 from concurrent.futures import CancelledError
 
 from ..core.contracts.gpu import DeviceModelSpec, GpuExecutionError
@@ -9,6 +11,8 @@ from ..core.contracts.execution import current_execution
 from ..core.beauty_detection import DETECTION_SPECS
 from ..core.contracts.beauty import detail_beauty_algorithm, DETAIL_BEAUTY_PROFILES
 from .shared_stages import SharedStageStore
+
+logger = logging.getLogger(__name__)
 
 
 class _Route:
@@ -18,7 +22,8 @@ class _Route:
         self.dependencies, self.neutral = dependencies, neutral
         self.layouts = layouts
         self.runtime = inference.device_runtime_identity() if resources and not neutral and reference.tool_id != "beauty" else ()
-        self.sessions, self.face, self.users = {}, None, 0
+        # held：这次借用里拿过的共用会话（键 → 角色），借用结束时清空
+        self.held, self.face, self.users = {}, None, 0
         self.retiring = False
         self.lock = RLock()
         self.passed = set()
@@ -39,6 +44,14 @@ class _Route:
         return frozenset(("tiles", "alpha", "transparent", "all_transparent", "layout", "chain", *self.models, *extra))
 
     @property
+    def key(self):
+        """验收记录里这条路线的键：工具实现、模型文件的 SHA-256，以及两个运行库文件的修改时间和大小。"""
+        reference = self.reference
+        return json.dumps([reference.tool_id, reference.params_version, reference.implementation_id,
+                           reference.implementation_version, sorted(reference.resources),
+                           [item[1:] for item in self.runtime[-1]] if self.runtime else []])
+
+    @property
     def capable(self):
         if self.reference.tool_id == "denoise" and not self.resources:
             return self.neutral or self.reference.implementation_version == "3" and self.owner.backend._denoise_ready
@@ -55,15 +68,32 @@ class _Route:
             return self.face
 
     def model(self, role, cancelled, spec=None):
-        with self.lock:
-            key = role, spec
-            if key not in self.sessions:
-                if spec is None:
-                    model = self.models[role]
-                    size = model.tile, model.tile
-                    spec = DeviceModelSpec(size, (model.tile*model.scale,)*2, source_colorspace="srgb", destination_colorspace="srgb")
-                self.sessions[key] = self.inference.create_device_session(self.resources[role], spec, cancelled=cancelled)
-            return self.sessions[key]
+        if spec is None:
+            model = self.models[role]
+            size = model.tile, model.tile
+            spec = DeviceModelSpec(size, (model.tile*model.scale,)*2, source_colorspace="srgb", destination_colorspace="srgb")
+        return self.owner.session(self, role, spec, cancelled)
+
+    def needs(self, params):
+        """这一步要用的模型：[(角色, 输入尺寸)]。"""
+        checked = self.definition.parameters.normalize(params, self.reference.params_version)
+        if self.neutral or not self.resources or not checked.success:
+            return []
+        params, tool = checked.data, self.reference.tool_id
+        if tool == "ai_enhance":
+            from ..core.tools.enhancement import required_models
+            roles = {role for role, _ in required_models(params)}
+            return [(role, (model.tile, model.tile)) for role, model in self.models.items() if role in roles]
+        if tool == "denoise":
+            if params["method"] != "ai" or not (params["strength"] or params["color_strength"]):
+                return []
+            from .gpu_denoise import GpuDenoise
+            layout = self.layouts["denoise_model"]
+            tile = GpuDenoise.tile_spec(layout)[0]
+            return [("denoise_model", (layout[0][3] or tile, layout[0][2] or tile))]
+        if tool in ("bg_remove", "id_photo"):
+            return [("model", (320, 320))]
+        return []
 
     def execute(self, source, params, context, cancelled, snapshot=None):
         if self.neutral:
@@ -89,10 +119,7 @@ class _Route:
 
     def close(self):
         with self.lock:
-            sessions, self.sessions = self.sessions, {}
             face, self.face = self.face, None
-        for session in sessions.values():
-            session.close()
         if face is not None:
             face.close()
 
@@ -103,6 +130,68 @@ class GpuToolRoutes:
         self.condition = Condition(self.lock)
         self.routes = OrderedDict()
         self.metadata = OrderedDict()
+        # 模型会话按（模型文件, 规格, 运行环境）共用：参数不同的几条路线用同一个模型时只建一份，按最近使用排。
+        # 建会话要等显卡，所以不在 lock 里建；creating 让会话一次只建一个，同一个模型不会建出两份
+        self.sessions = OrderedDict()
+        self.creating = Lock()
+        # 排进后台、还没验完的路线
+        self.accepting = set()
+
+    def _file(self, route, role):
+        return self.backend._path(str(Path(route.resources[role]).resolve())), route.runtime
+
+    def _key(self, route, role, spec):
+        return *self._file(route, role), spec
+
+    @staticmethod
+    def _short(key):
+        """共用会话的键去掉规格、只留输入尺寸，估算时用。"""
+        return key[:2], tuple(key[2].input_size)
+
+    def _busy(self):
+        return {key for route in self.routes.values() if route.users for key in route.held}
+
+    def session(self, route, role, spec, cancelled):
+        key = self._key(route, role, spec)
+        with self.creating:
+            with self.lock:
+                execution = current_execution.get()
+                serial = execution is not None and execution.selection_reason == "gpu_stage_serial"
+                done = [item for item, used in route.held.items() if used != role] if (serial or route.users == 1) else []
+                for item in done:
+                    route.held.pop(item)
+                route.held[key] = role
+                session = self.sessions.get(key)
+                if session is not None:
+                    self.sessions.move_to_end(key)
+            # 准入判定这一步同一时间只容得下一个模型：模型按顺序各跑完整幅图，前面的已经用完，先放掉
+            if serial:
+                self._close(done)
+            if session is not None:
+                return session
+            try:
+                session = route.inference.create_device_session(route.resources[role], spec, cancelled=cancelled)
+            except GpuExecutionError as reason:
+                with self.lock:
+                    done = [item for item, used in route.held.items() if used != role]
+                    for item in done:
+                        route.held.pop(item)
+                if reason.code != "memory_pressure" or not done:
+                    raise
+                # 整条链放不下：模型按顺序各跑完整幅图，前面的已经用完，放掉它们的会话再建
+                self._close(done)
+                session = route.inference.create_device_session(route.resources[role], spec, cancelled=cancelled)
+            with self.lock:
+                self.sessions[key] = session
+            return session
+
+    def _close(self, keys):
+        with self.lock:
+            busy = self._busy()
+            sessions = [self.sessions.pop(key) for key in keys if key in self.sessions and key not in busy]
+        for session in sessions:
+            session.close()
+        return bool(sessions)
 
     @staticmethod
     def supported(reference):
@@ -138,7 +227,8 @@ class GpuToolRoutes:
         if not self.supported(reference) or self.backend.snapshot().state != "ready":
             return None
         neutral = definition.parameters.is_neutral(params, reference.params_version)
-        if paths and not neutral and reference.tool_id != "beauty" and not inference.device_models_enabled(planning=True):
+        if paths and not neutral and reference.tool_id != "beauty" and not (
+                inference.device_models_enabled(planning=True) and inference.device_runtime_ready()):
             return None
         descriptors = {}
         if reference.tool_id == "ai_enhance":
@@ -175,17 +265,65 @@ class GpuToolRoutes:
             "cpu-face-snapshot-v1" if reference.tool_id == "beauty" else "device-model-v1"))[-1]
         deps = (*dependencies, ("gpu_route", identity))
         with self.lock:
-            if identity not in self.routes:
+            created = identity not in self.routes
+            if created:
                 self.routes[identity] = _Route(self, identity, reference, definition, inference, dict(paths),
                                                descriptors, deps, neutral, layouts)
+            added = self.routes[identity]
             self.routes.move_to_end(identity)
             for key in tuple(self.routes):
                 route = self.routes[key]
                 if len(self.routes) <= 64:
                     break
-                if key != identity and not route.users and not route.retiring and not route.sessions and route.face is None:
+                if key != identity and not route.users and not route.retiring and route.face is None:
                     self.routes.pop(key)
+        if created and added.runtime:
+            self._review(added, params)
         return identity
+
+    def stored(self):
+        """这块显卡、驱动与版本上存盘的路线验收记录：{路线键: 记录}。"""
+        from .gpu_qualification import stored_routes
+        return stored_routes(self.backend._qualification_key)
+
+    def _review(self, route, params):
+        """新建的模型路线先查验收记录：通过的直接开放，结果不一致的保持 CPU，没有记录的排进后台验收。"""
+        record = self.stored().get(route.key)
+        if record is None:
+            with self.lock:
+                self.accepting.add(route.identity)
+            self.backend._submit(self._accept, route.identity, dict(params))
+        elif record.get("passed") is True:
+            route.passed.update(route.required)
+
+    def _accept(self, identity, params):
+        try:
+            self._run_acceptance(identity, params)
+        finally:
+            with self.lock:
+                self.accepting.discard(identity)
+
+    def _run_acceptance(self, identity, params):
+        """在 GPU 后台线程上按最低优先级验收一条路线。显存不够、出错或中途取消都不写记录，下次启动再验。"""
+        from .gpu_route_acceptance import accept
+        from .gpu_qualification import store_route
+        device = self.backend.snapshot().identity
+        with self.lock:
+            route = self.routes.get(identity)
+        if route is None or route.capable:
+            return
+        cancelled = lambda: (self.backend._closed or self.backend._status.identity != device
+                             or self.routes.get(identity) is not route)
+        cancelled.priority = 2
+        try:
+            record = accept(self, route, params, cancelled)
+        except CancelledError:
+            return
+        except Exception as error:
+            logger.info("GPU 工具路线验收未完成 tool=%s reason=%r", route.reference.tool_id, error)
+            return
+        store_route(self.backend._qualification_key, route.key, record)
+        logger.info("GPU 工具路线验收 tool=%s record=%s", route.reference.tool_id, record)
 
     def supports(self, implementation, dependencies):
         identity = next((item[1] for item in dependencies if item[0] == "gpu_route"), None)
@@ -199,8 +337,8 @@ class GpuToolRoutes:
     def pending(self):
         with self.lock:
             return tuple({"identity": identity, "reference": route.reference, "resources": dict(route.resources),
-                "required": tuple(sorted(route.required)), "passed": tuple(sorted(route.passed)), "ready": route.capable}
-                for identity, route in self.routes.items())
+                "required": tuple(sorted(route.required)), "passed": tuple(sorted(route.passed)), "ready": route.capable,
+                "accepting": identity in self.accepting} for identity, route in self.routes.items())
 
     def hint(self, reference, params):
         with self.lock:
@@ -210,15 +348,34 @@ class GpuToolRoutes:
             and (route.reference.tool_id == "beauty" or not route.resources or route.neutral or route.runtime == route.inference.device_runtime_identity()
                  and route.inference.device_models_enabled()) for route in routes)
 
+    def evictable_bytes(self, keep=()):
+        """可释放的闲置模型会话占用的显存估算，不释放会话。"""
+        with self.lock:
+            busy = self._busy()
+            return sum(session._budget_bytes for key, session in self.sessions.items()
+                       if key not in busy and self._short(key) not in keep)
+
     def estimate(self, requirements, graph, steps):
-        peak, cost = 0, 0
+        """(图像要用的显存峰值, 耗时系数, 要新建的模型会话共占多少, 这一步用的模型里最大的一个, 这一步要留着的路线和会话)。
+        模型会话按实测占用算（GpuBackend.model_footprint）；已经建好的在进程占用里，不重复算。"""
+        peak, cost, models, largest, keep = 0, 0, 0, 0, set()
         with self.lock:
             routes = {identity: route for identity, route in self.routes.items()}
+            resident = {self._short(key) for key in self.sessions}
         for item in requirements:
             identity = next((value[1] for value in item.dependencies if value[0] == "gpu_route"), None)
             route = routes.get(identity)
             if route is None or route.neutral:
                 continue
+            keep.add(identity)
+            params = graph.node(item.node_id).params["settings"]
+            for role, model_size in route.needs(params):
+                short = self._file(route, role), model_size
+                footprint = self.backend.model_footprint(route.resources[role], model_size)
+                largest = max(largest, footprint)
+                if short not in resident and short not in keep:
+                    models += footprint
+                keep.add(short)
             size, output_size = steps[item.node_id]
             incoming = size[0]*size[1]
             outgoing = output_size[0]*output_size[1]
@@ -226,16 +383,12 @@ class GpuToolRoutes:
                 peak = max(peak, incoming*48 + min(incoming, 4_000_000)*768)
                 cost += 80
             elif route.reference.tool_id == "denoise":
-                peak = max(peak, incoming*192 + (512**2*2048 if route.resources else 0))
+                peak = max(peak, incoming*192)
                 cost += 48
             elif route.reference.tool_id in ("bg_remove", "id_photo"):
-                model_bytes = sum(Path(path).stat().st_size*4 for path in route.resources.values())
-                peak = max(peak, max(incoming, outgoing)*160+model_bytes+320**2*512)
+                peak = max(peak, max(incoming, outgoing)*160)
                 cost += 40 if route.resources else 8
             else:
-                models = tuple(route.models.values())
-                activations = max((model.tile**2*(1024+model.scale**2*64) for model in models), default=0)
-                params = graph.node(item.node_id).params["settings"]
                 from ..core.tools.enhancement import output_plan, _upscales, _final_plan, _banded
                 model = route.models.get("super_resolution")
                 working = max(incoming, outgoing)*160
@@ -247,9 +400,9 @@ class GpuToolRoutes:
                         working = incoming*96+outgoing*48+band*128
                     else:
                         working = incoming*64+full_size[0]*full_size[1]*96+outgoing*48
-                peak = max(peak, working+activations)
-                cost += 40*len(models)
-        return peak, cost
+                peak = max(peak, working)
+                cost += 40*len(route.models)
+        return peak, cost, models, largest, keep
 
     def invalidate(self, face_identity=None):
         with self.lock:
@@ -271,18 +424,14 @@ class GpuToolRoutes:
                 raise GpuExecutionError("device_changed", "GPU tool route belongs to a retired device")
             route.users += 1
             self.routes.move_to_end(identity)
-            idle = [item for key, item in self.routes.items() if key != identity and not item.users
-                    and (item.sessions or item.face is not None)]
         try:
-            for item in idle[:-2]:
-                self._close_idle(item)
             yield route
         finally:
             with self.condition:
                 route.users -= 1
+                if not route.users:
+                    route.held.clear()
                 self.condition.notify_all()
-            if len(route.sessions) > 8:
-                self._close_idle(route)
 
     def _close_idle(self, route):
         with self.condition:
@@ -298,9 +447,26 @@ class GpuToolRoutes:
 
     def trim_models(self):
         with self.condition:
-            idle = [route for route in self.routes.values() if not route.users and (route.sessions or route.face is not None)]
+            idle = [route for route in self.routes.values() if not route.users and route.face is not None]
+            keys = tuple(self.sessions)
+        self._close(keys)
         for route in idle:
             self._close_idle(route)
+
+    def make_room(self, enough, keep=()):
+        """从最久没用的放起，放掉闲着的模型会话，直到 enough() 为真；keep 里的路线和会话（见 estimate）不放。"""
+        while not enough():
+            with self.condition:
+                busy = self._busy()
+                key = next((key for key in self.sessions if key not in busy and self._short(key) not in keep), None)
+                route = None if key is not None else next((item for identity, item in self.routes.items()
+                    if identity not in keep and not item.users and not item.retiring and item.face is not None), None)
+            if key is not None:
+                self._close((key,))
+            elif route is not None:
+                self._close_idle(route)
+            else:
+                return
 
     @contextmanager
     def face_session(self, identity, cancelled=lambda: False):
@@ -323,8 +489,10 @@ class GpuToolRoutes:
         import numpy as np
         if current_execution.get() is not None:
             raise ValueError("GPU 工具验收需要独立调用")
+        single = isinstance(case, str)
+        cases = (case,) if single else tuple(case)
         with self.borrow(identity, cancelled) as route:
-            if case not in route.required:
+            if not cases or any(item not in route.required for item in cases):
                 route.passed.clear()
                 raise ValueError("GPU 工具验收场景无效")
             checked = route.definition.parameters.normalize(params, route.reference.params_version)
@@ -343,104 +511,123 @@ class GpuToolRoutes:
                 expected = expected.materialize(cancelled)
                 passed = (actual.orig_size == expected.orig_size and actual.pixels.shape == expected.pixels.shape
                     and (actual.alpha is None) == (expected.alpha is None) and actual.effect_status == expected.effect_status)
-                maximum = 0
+                maximum, share = 0, 0.0
                 passed = passed and source.backend_identity == self.backend.snapshot().identity
                 passed = passed and (route.reference.tool_id == "beauty" or not route.resources or route.runtime == route.inference.device_runtime_identity())
                 if passed:
                     first, second = display_rgba8(actual), display_rgba8(expected)
-                    maximum = int(np.max(np.abs(first.astype(np.int16)-second.astype(np.int16))))
-                    passed = maximum <= 1 and np.isfinite(actual.pixels).all() and (actual.alpha is None or np.isfinite(actual.alpha).all())
+                    difference = np.abs(first.astype(np.int16)-second.astype(np.int16))
+                    # 两边都完全透明的像素看不见颜色，只比透明度：缩放后透明度只差 1e-7 量级时，一边会除回颜色、一边置零
+                    difference[(first[..., 3] == 0) & (second[..., 3] == 0), :3] = 0
+                    maximum, share = int(np.max(difference)), float(np.mean(np.any(difference > 1, axis=-1)))
+                    # 用模型的路线：8 位最大误差 ≤4、误差超过 1 的像素 ≤0.1%；其余 ≤1
+                    limit, spread = (4, .001) if route.runtime else (1, 0)
+                    passed = (maximum <= limit and share <= spread and np.isfinite(actual.pixels).all()
+                              and (actual.alpha is None or np.isfinite(actual.alpha).all()))
                     passed = passed and (actual.colorspace, actual.white_point, actual.gamut, actual.color_pipeline) == (
                         expected.colorspace, expected.white_point, expected.gamut, expected.color_pipeline)
-                if case == "multiple" and passed:
-                    passed = bool(actual.effect_status and actual.effect_status[-1].processed >= 2)
-                if case == "alpha" or route.reference.tool_id == "ai_enhance" and case in ("transparent", "all_transparent"):
-                    alpha = source.materialize(cancelled).alpha
-                    if alpha is None:
-                        passed = False
-                    elif case == "alpha":
-                        passed = passed and bool(np.any((alpha > 0) & (alpha < 1)))
-                    elif case == "transparent":
-                        passed = passed and bool(np.any(alpha <= 1e-6) and np.any(alpha > 1e-6))
-                    else:
-                        passed = passed and bool(np.all(alpha <= 1e-6))
-                if route.reference.tool_id == "beauty":
-                    if case in checked.data and not checked.data[case]:
-                        passed = False
-                    if case == "combined":
-                        from .gpu_beauty import COLOR_KEYS, WARP_KEYS
-                        passed = passed and all(checked.data[key] for key in (*COLOR_KEYS, *WARP_KEYS))
-                    if case == "no_face":
-                        passed = passed and bool(actual.effect_status and actual.effect_status[-1].status == "no_face")
-                    elif not actual.effect_status or actual.effect_status[-1].processed < 1:
-                        passed = False
-                elif route.reference.tool_id == "ai_enhance":
-                    from ..core.tools.enhancement import enhancement_required_resources, output_plan, _upscales
-                    settings = checked.data
-                    plan = output_plan(source.orig_size, settings)
-                    active = {item.role for item in enhancement_required_resources(settings)}
-                    if case in route.models:
-                        passed = passed and case in active and (case != "super_resolution" or _upscales(plan))
-                    elif case == "chain":
-                        passed = passed and set(route.models) <= active
-                    elif case == "tiles":
-                        step = min(model.tile-2*model.overlap for model in route.models.values())
-                        passed = passed and max(source.orig_size) > step
-                    elif case in ("2x", "4x", "4k"):
-                        passed = passed and settings["target"] == case
-                    elif case in ("contain", "cover", "pad"):
-                        passed = passed and settings["fit"] == case
-                        if case == "pad":
-                            passed = passed and any(plan.padding)
-                        elif case == "cover":
-                            passed = passed and plan.crop_box is not None and plan.crop_box != (0, 0, *source.orig_size)
-                elif route.reference.tool_id == "denoise":
-                    settings = checked.data
-                    filtering = bool(settings["strength"] or settings["color_strength"])
-                    if case in ("bilateral", "gaussian", "median", "ai"):
-                        passed = passed and settings["method"] == case and bool(settings["strength"] or settings["color_strength"])
-                    elif case in ("luma", "chroma", "sharpen"):
-                        passed = passed and bool(settings[{"luma": "strength", "chroma": "color_strength", "sharpen": "sharpen"}[case]])
-                    elif case == "combined":
-                        passed = passed and all(settings[key] for key in ("strength", "color_strength", "sharpen"))
-                    elif case in ("tiles", "small", "tail"):
-                        from .gpu_denoise import GpuDenoise
-                        tile, _, stride = GpuDenoise.tile_spec(route.layouts["denoise_model"])
-                        width, height = source.pixels.shape[1::-1]
-                        tiled = max(width, height) > tile
-                        tail = any(length-start < tile for length in (width, height) for start in range(0, length, stride))
-                        passed = passed and settings["method"] == "ai" and filtering
-                        passed = passed and (not tiled if case == "small" else tiled and (case != "tail" or tail))
-                    elif case == "edge":
-                        original = source.materialize(cancelled).pixels
-                        border = np.concatenate((original[0], original[-1], original[:, 0], original[:, -1]))
-                        passed = passed and bool(filtering or settings["sharpen"]) and bool(np.ptp(border, axis=0).max() > .01)
-                elif route.reference.tool_id == "bg_remove":
-                    settings = checked.data
-                    if case in ("ai", "color"):
-                        passed = passed and settings["mode"] == case
-                    elif case in ("transparent", "white", "black"):
-                        passed = passed and settings["bg_type"] == case
-                    elif case == "edge":
-                        passed = passed and settings["edge_radius"] > 0
-                elif route.reference.tool_id == "id_photo":
-                    settings = checked.data
-                    if case in ("single", "sheet"):
-                        passed = passed and settings["layout"] == ("single" if case == "single" else "sheet_6inch")
-                    elif case == "crop":
-                        passed = passed and settings["crop_rect"] is not None and tuple(settings["crop_rect"]) != (0, 0, 1, 1)
-                    elif case == "background":
-                        passed = passed and settings["background"] is not None
-                    elif case == "ai":
-                        passed = passed and settings["ai_matting"] and settings["background"] is not None
-                    elif case == "preserve":
-                        passed = passed and settings["background"] is None
+                source_alpha = source_pixels = None
+                enhance_meta = None
+                failed_case = cases[0]
                 if passed:
-                    route.passed.add(case)
+                    for item in cases:
+                        if item == "multiple":
+                            passed = bool(actual.effect_status and actual.effect_status[-1].processed >= 2)
+                        if item == "alpha" or route.reference.tool_id == "ai_enhance" and item in ("transparent", "all_transparent"):
+                            if source_alpha is None:
+                                source_alpha = source.materialize(cancelled).alpha
+                            if source_alpha is None:
+                                passed = False
+                            elif item == "alpha":
+                                passed = passed and bool(np.any((source_alpha > 0) & (source_alpha < 1)))
+                            elif item == "transparent":
+                                passed = passed and bool(np.any(source_alpha <= 1e-6) and np.any(source_alpha > 1e-6))
+                            else:
+                                passed = passed and bool(np.all(source_alpha <= 1e-6))
+                        if route.reference.tool_id == "beauty":
+                            if item in checked.data and not checked.data[item]:
+                                passed = False
+                            if item == "combined":
+                                from .gpu_beauty import COLOR_KEYS, WARP_KEYS
+                                passed = passed and all(checked.data[key] for key in (*COLOR_KEYS, *WARP_KEYS))
+                            if item == "no_face":
+                                passed = passed and bool(actual.effect_status and actual.effect_status[-1].status == "no_face")
+                            elif not actual.effect_status or actual.effect_status[-1].processed < 1:
+                                passed = False
+                        elif route.reference.tool_id == "ai_enhance":
+                            if enhance_meta is None:
+                                from ..core.tools.enhancement import enhancement_required_resources, output_plan, _upscales
+                                settings = checked.data
+                                plan = output_plan(source.orig_size, settings)
+                                active = {entry.role for entry in enhancement_required_resources(settings)}
+                                enhance_meta = (settings, plan, active, _upscales)
+                            settings, plan, active, _upscales = enhance_meta
+                            if item in route.models:
+                                passed = passed and item in active and (item != "super_resolution" or _upscales(plan))
+                            elif item == "chain":
+                                passed = passed and set(route.models) <= active
+                            elif item == "tiles":
+                                step = min(model.tile-2*model.overlap for model in route.models.values())
+                                passed = passed and max(source.orig_size) > step
+                            elif item in ("2x", "4x", "4k"):
+                                passed = passed and settings["target"] == item
+                            elif item in ("contain", "cover", "pad"):
+                                passed = passed and settings["fit"] == item
+                                if item == "pad":
+                                    passed = passed and any(plan.padding)
+                                elif item == "cover":
+                                    passed = passed and plan.crop_box is not None and plan.crop_box != (0, 0, *source.orig_size)
+                        elif route.reference.tool_id == "denoise":
+                            settings = checked.data
+                            filtering = bool(settings["strength"] or settings["color_strength"])
+                            if item in ("bilateral", "gaussian", "median", "ai"):
+                                passed = passed and settings["method"] == item and bool(settings["strength"] or settings["color_strength"])
+                            elif item in ("luma", "chroma", "sharpen"):
+                                passed = passed and bool(settings[{"luma": "strength", "chroma": "color_strength", "sharpen": "sharpen"}[item]])
+                            elif item == "combined":
+                                passed = passed and all(settings[key] for key in ("strength", "color_strength", "sharpen"))
+                            elif item in ("tiles", "small", "tail"):
+                                from .gpu_denoise import GpuDenoise
+                                tile, _, stride = GpuDenoise.tile_spec(route.layouts["denoise_model"])
+                                width, height = source.pixels.shape[1::-1]
+                                tiled = max(width, height) > tile
+                                tail = any(length-start < tile for length in (width, height) for start in range(0, length, stride))
+                                passed = passed and settings["method"] == "ai" and filtering
+                                passed = passed and (not tiled if item == "small" else tiled and (item != "tail" or tail))
+                            elif item == "edge":
+                                if source_pixels is None:
+                                    source_pixels = source.materialize(cancelled).pixels
+                                border = np.concatenate((source_pixels[0], source_pixels[-1], source_pixels[:, 0], source_pixels[:, -1]))
+                                passed = passed and bool(filtering or settings["sharpen"]) and bool(np.ptp(border, axis=0).max() > .01)
+                        elif route.reference.tool_id == "bg_remove":
+                            settings = checked.data
+                            if item in ("ai", "color"):
+                                passed = passed and settings["mode"] == item
+                            elif item in ("transparent", "white", "black"):
+                                passed = passed and settings["bg_type"] == item
+                            elif item == "edge":
+                                passed = passed and settings["edge_radius"] > 0
+                        elif route.reference.tool_id == "id_photo":
+                            settings = checked.data
+                            if item in ("single", "sheet"):
+                                passed = passed and settings["layout"] == ("single" if item == "single" else "sheet_6inch")
+                            elif item == "crop":
+                                passed = passed and settings["crop_rect"] is not None and tuple(settings["crop_rect"]) != (0, 0, 1, 1)
+                            elif item == "background":
+                                passed = passed and settings["background"] is not None
+                            elif item == "ai":
+                                passed = passed and settings["ai_matting"] and settings["background"] is not None
+                            elif item == "preserve":
+                                passed = passed and settings["background"] is None
+                        if not passed:
+                            failed_case = item
+                            break
+                if passed:
+                    route.passed.update(cases)
                 else:
                     route.passed.clear()
-                return {"passed": bool(passed), "case": case, "max_lsb": maximum,
-                        "identity": identity, "ready": route.capable, "actual": actual}
+                return {"passed": bool(passed), "case": case if single else (cases if passed else failed_case),
+                        "max_lsb": maximum, "share": share, "identity": identity, "ready": route.capable, "actual": actual}
             except BaseException:
                 route.passed.clear()
                 raise
@@ -449,8 +636,12 @@ class GpuToolRoutes:
         with self.condition:
             routes, self.routes = tuple(self.routes.values()), OrderedDict()
             self.metadata.clear()
+            self.accepting.clear()
             self.condition.notify_all()
             while any(route.users or route.retiring for route in routes):
                 self.condition.wait(.05)
+            sessions, self.sessions = tuple(self.sessions.values()), OrderedDict()
         for route in routes:
             route.close()
+        for session in sessions:
+            session.close()

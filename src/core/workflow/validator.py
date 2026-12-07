@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 from collections import deque
 
@@ -84,6 +85,19 @@ def _validate_json(value):
 
 
 def inspect_workflow(graph: WorkflowGraph, registry: NodeRegistry):
+    memo = getattr(registry, "inspections", None)
+    if memo is None:
+        return _inspect(graph, registry)
+    try:
+        key = graph.workflow_hash()
+    except (TypeError, ValueError, AttributeError):
+        return _inspect(graph, registry)
+    if key not in memo:
+        memo[key] = _inspect(graph, registry)
+    return copy.deepcopy(memo[key])
+
+
+def _inspect(graph, registry):
     structure = validate_structure(graph)
     if not structure.success:
         return structure

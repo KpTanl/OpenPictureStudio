@@ -345,7 +345,7 @@ class CoreAPI:
     def restore_disabled_tools(self, tool_ids):
         return self.tools.restore_disabled(tool_ids)
 
-    def project_capabilities(self, session_id, *, verify_resources=True, is_cancelled=lambda: False):
+    def project_capabilities(self, session_id, *, verify_resources=True, is_cancelled=lambda: False, snapshot=None):
         if is_cancelled():
             return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
         generation = self.tools.generation
@@ -371,6 +371,7 @@ class CoreAPI:
                 return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
             generation, result = self.tools.inspect_with_generation(
                 workflow, require_resource_versions=require_versions and verify_resources, is_cancelled=cancelled,
+                snapshot=snapshot,
             )
         except CancelledError:
             return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
@@ -384,14 +385,14 @@ class CoreAPI:
         return result
 
     def _check_project_execution(self, session_id, *, verify_resources=True, is_cancelled=lambda: False,
-                                 workflow=None):
+                                 workflow=None, snapshot=None):
         with self._lock:
             session = self._sessions.get(session_id)
             if session is not None and (session_id in self._relocation_owners or not self.source_access_guard(session.active_source.path)):
                 return CoreResult.fail(ErrorCode.CANCELLED, "library.recovery_required")
         if workflow is None:
             inspected = self.project_capabilities(session_id, verify_resources=verify_resources,
-                                                   is_cancelled=is_cancelled)
+                                                   is_cancelled=is_cancelled, snapshot=snapshot)
         else:
             with self._lock:
                 if session_id not in self._sessions:
@@ -399,7 +400,7 @@ class CoreAPI:
                 require_versions = session_id in self._loaded_projects and verify_resources
             try:
                 generation, inspected = self.tools.inspect_with_generation(
-                    workflow, require_resource_versions=require_versions, is_cancelled=is_cancelled)
+                    workflow, require_resource_versions=require_versions, is_cancelled=is_cancelled, snapshot=snapshot)
             except CancelledError:
                 return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
             if not self.tools.is_current(generation):
@@ -1253,10 +1254,12 @@ class CoreAPI:
         if max_dimension is not None:
             if type(max_dimension) is not int or max_dimension < 1:
                 return CoreResult.fail(ErrorCode.PARAMETER_INVALID, "error.param.range")
-        checked = self.validate_workflow(workflow)
+        # 这次预览从检查到执行共用一份快照，同样的工作流只检查一次
+        tool_snapshot = self.tools.preview_snapshot(workflow)
+        from ..core.workflow.validator import validate
+        checked = validate(workflow, tool_snapshot.registry)
         if not checked.success:
             return checked
-        tool_snapshot = self.tools.snapshot()
         tool_generation = tool_snapshot.generation
         workflow = copy.deepcopy(workflow)
         if sampling_request is not None:
@@ -1280,7 +1283,8 @@ class CoreAPI:
             engine_source = source_lease.value
             if update_draft or workflow.nodes:
                 current = self._check_project_execution(session_id, is_cancelled=is_cancelled or (lambda: False),
-                                                        workflow=workflow if allow_intermediate else None)
+                                                        workflow=workflow if allow_intermediate else None,
+                                                        snapshot=tool_snapshot)
                 if not current.success:
                     return current
             with self._lock:
@@ -1321,7 +1325,7 @@ class CoreAPI:
                     minimum_threads=minimum_threads) as compute:
                 render_started = monotonic()
                 result = self._preview_service.render(
-                    engine_source, render_workflow, generation=generation,
+                    engine_source, render_workflow, generation=generation, snapshot=tool_snapshot,
                     compute_histogram=compute_histogram, is_cancelled=cancelled,
                     display=display, max_dimension=max_dimension, parallelism=compute.threads,
                     full_source=lambda abort: self.image_sources.borrow_deferred(source.path,

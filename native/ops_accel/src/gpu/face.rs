@@ -48,7 +48,7 @@ impl GpuDevice {
         let allocations:Vec<_>=tensors.iter().map(|tensor|tensor.storage.clone()).collect();
         py.allow_threads(|| {
             let mut io=self.state.io.lock().unwrap();
-            let bytes=allocations.iter().map(|v|v.size).sum();let storage=self.state.allocate(bytes)?;
+            let bytes:u64=allocations.iter().map(|v|v.size).sum();let storage=self.state.allocate(bytes.next_multiple_of(16))?;
             let encoder=self.state.encoder(&mut io)?;let mut offset=0;
             for allocation in &allocations {
                 encoder.copy_buffer_to_buffer(allocation.buffer.as_ref().unwrap(),0,storage.buffer.as_ref().unwrap(),offset,allocation.size);

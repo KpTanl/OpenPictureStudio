@@ -388,14 +388,16 @@ class PreviewService:
         keep_full_display: bool = False,
         full_source=None,
         display_region=None,
+        snapshot=None,
     ) -> CoreResult[PreviewResult]:
         """显示预览可同时保留完整帧；缩小帧继续供交互、统计和采样使用。
 
-        display_region 为 ((left, top, right, bottom), (宽, 高))：输出正好是这个尺寸时，显示帧只取其中这一块。"""
+        display_region 为 ((left, top, right, bottom), (宽, 高))：输出正好是这个尺寸时，显示帧只取其中这一块。
+        snapshot 是调用方这次预览已经取好的工具快照，没有时这里取一份。"""
         prepare_started = time.perf_counter()
         resources = resources if resources is not None else self.runtime.execution.resources
         from ..core.workflow.validator import validate
-        snapshot = self.runtime.snapshot()
+        snapshot = snapshot if snapshot is not None else self.runtime.snapshot()
         validation = validate(workflow, snapshot.registry)
         if not validation.success:
             err = validation.error

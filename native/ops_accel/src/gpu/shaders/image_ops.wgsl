@@ -75,7 +75,9 @@ fn remap(x: i32, y: i32) -> vec4<f32> {
     return vec4<f32>(0.0,0.0,0.0,sum.a);
 }
 fn lanczos(t0: f32) -> f32 {
-    let t=abs(t0); if t==0.0 { return 1.0; } if t>=3.0 { return 0.0; }
+    // 比例由近似倒数算出，1:1 时中心抽头的 t 会是 1e-7 左右而不是 0；显卡的 sin 在这么小的数上相对误差很大，
+    // 中心权重算错后归一化会把结果放大好几倍。t 小于 1e-3 时真值与 1 只差 2e-6，直接取 1
+    let t=abs(t0); if t<1e-3 { return 1.0; } if t>=3.0 { return 0.0; }
     let x=t*3.141592653589793; return sin(x)*sin(x/3.0)/(x*x/3.0);
 }
 @compute @workgroup_size(8,8)
@@ -88,6 +90,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         case 2u: { value=premul(value); }
         case 3u: { value=straight(value,1e-8); }
         case 4u: { value.a*=auxiliary[p.b.w+id.y*p.b.z+id.x].x/255.0; }
+        // 与 4 相同，蒙版按四像素一组打包：每格 vec4 依次放相邻四个像素的取值
+        case 16u: { value.a*=auxiliary[p.b.w+id.y*p.b.z+id.x/4u][id.x%4u]/255.0; }
         case 5u: { let q=vec2<i32>(x,y)-vec2<i32>(p.v0.xy); if all(q>=vec2<i32>(0))&&all(q<vec2<i32>(p.b.xy)) {
             let overlay=auxiliary[p.b.w+u32(q.y)*p.b.z+u32(q.x)];
             value=vec4<f32>(overlay.rgb,select(overlay.a,value.a,p.v0.z>0.0)); } }

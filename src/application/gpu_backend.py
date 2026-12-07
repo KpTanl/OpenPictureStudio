@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import count
 from threading import Condition, Thread, get_ident, local
-from time import monotonic
+from time import monotonic, perf_counter
 import logging
 import os
 from weakref import WeakSet, WeakValueDictionary
@@ -23,6 +23,8 @@ STABLE_STAGES = ("face.", "color.face.", "color.weight", "color.mask.", "color.b
                  "color.field.base", "beauty.field.", "shape.mask", "lasso.mask")
 # 帧内结果按槽位保留时单份字节上限的下限（100 万像素）；显存缓存额度够大时上限更高，见 retain
 RETAINED_BYTES = 16 * 1024 ** 2
+# 记住最近多少个蒙版槽位上一帧的定义
+MASK_SEEN = 64
 
 
 def _frame_bound(value):
@@ -39,6 +41,7 @@ class _Frame:
     cancelled: object
     priority: object
     family: tuple = None
+    selection_reason: str = ""
     results: WeakValueDictionary = field(default_factory=WeakValueDictionary)
     stable: list = field(default_factory=list)
     masks: dict = field(default_factory=dict)
@@ -46,11 +49,25 @@ class _Frame:
     scratch: dict = field(default_factory=dict)
 
 
+class _Selection(tuple):
+    """准入结果：对外保持 (身份, 原因) 二元组，同时附带帧入口回收显存所需的估算。"""
+
+    def __new__(cls, identity, reason, *, peak=0, models=0, one_model=0, keep=frozenset()):
+        result = super().__new__(cls, (identity, reason))
+        result.peak = peak
+        result.models = models
+        result.one_model = one_model
+        result.keep = frozenset(keep)
+        return result
+
+
 @dataclass(frozen=True)
 class _MaskRows:
-    """分条时一个蒙版的整幅权重，每 4 个像素存成一组，以及已经写好的行段。"""
+    """分条时一个蒙版的整幅权重，每 4 个像素存成一组，以及已经写好的行段。
+    key：按槽位存时生成它的蒙版定义，同一槽位换了定义就换一张。"""
     carrier: object
     rows: tuple = ()
+    key: tuple = None
 
 
 def _merged(rows, span):
@@ -172,12 +189,19 @@ class GpuBackend:
         self._serial = count(1)
         self._waiting = {}
         self._cache = _ResidentCache(self._condition)
+        # 分条时按槽位保留的蒙版上一帧的定义，用来看定义是否已经不变，见 mask_settled
+        self._mask_seen = OrderedDict()
         self._failed = OrderedDict()
         self._window = ()
         self._window_generation = 0
         self._scratch_holds = []
         self._scratch_bytes = 0
         self._model_bytes = 0
+        # 量到的模型会话显存，存在 gpu/tool_routes.json，跟着自检的键（显卡、驱动、版本）走
+        self._footprints, self._qualification_key = {}, None
+        self._card = None
+        # 每个执行段上一次的准入估算峰值；某段要的显存变多时这一帧少留闲置缓冲，见 _idle_limit
+        self._stage_peaks, self._growing = {}, False
         self._device_models = WeakSet()
         self._face_qualifications = {}
         self._profile = None
@@ -324,6 +348,7 @@ class GpuBackend:
             while self._busy:
                 self._condition.wait(0.05)
             device, self._device = self._device, None
+            card, self._card = self._card, None
             self._geometry_ready = False
             self._color_ready = False
             self._source_ready = frozenset()
@@ -331,6 +356,8 @@ class GpuBackend:
             self._blocks_ready = False
             self._denoise_ready = False
             self._cache.clear()
+            self._stage_peaks.clear()
+            self._growing = False
             if self._closed:
                 state, reason = "disabled", "closed"
             elif self.settings.engine == "cpu":
@@ -341,6 +368,8 @@ class GpuBackend:
                 state, reason = "idle", "not_probed"
             self._status = GpuStatus(state=state, reason=reason, generation=self._generation)
         self.routes.clear()
+        if card is not None:
+            card.close()
         if device is not None:
             for model in tuple(self._device_models):
                 model.close()
@@ -386,9 +415,10 @@ class GpuBackend:
                 device = ops_accel.GpuDevice(candidate["index"], candidate["luid"], generation, budget)
                 if cancelled():
                     raise CancelledError()
-                from .gpu_qualification import qualification_key, stored_qualification, store_qualification
+                from .gpu_qualification import qualification_key, stored_qualification, store_qualification, stored_footprints
                 key = qualification_key(candidate, device.info().get("shader_compiler", "fxc"))
                 stored = stored_qualification(key)
+                footprints = stored_footprints(key)
                 if stored is not None:
                     qualification, source_ready, denoise_ready = stored
                     geometry_ready = color_ready = blocks_ready = True
@@ -425,6 +455,7 @@ class GpuBackend:
                 if self._closed or generation != self._generation or self.settings.engine == "cpu":
                     raise CancelledError()
                 self._device = device
+                self._footprints, self._qualification_key = footprints, key
                 self._geometry_ready = geometry_ready
                 self._color_ready = color_ready
                 self._source_ready, self._source_reasons = source_ready, source_reasons
@@ -446,6 +477,14 @@ class GpuBackend:
                 logger.info("GPU 内核 compiler=%s compile_ms=%s first_submission_ms=%s fxc_ms=%s reason=%s",
                     compiler, info.get("kernel_compilation_ms"), info.get("kernel_first_submission_ms"),
                     info.get("fxc_compilation_ms"), info.get("compiler_reason"))
+            # 整卡显存计数器打开要几百毫秒，放在设备就绪之后；打开前闲置缓冲按读不到整卡占用处理
+            from .system_profile import AdapterMemoryCounter
+            card = AdapterMemoryCounter.open(candidate["luid"]) if candidate["kind"] == "DiscreteGpu" else None
+            with self._condition:
+                if generation == self._generation and not self._closed:
+                    self._card, card = card, self._card
+            if card is not None:
+                card.close()
         except Exception as reason:
             with self._condition:
                 if generation == self._generation and not self._closed:
@@ -557,7 +596,7 @@ class GpuBackend:
             pixels = width * height
             peak = max(pixels * 32, largest * (96 if formal else 64), working_memory(graph, steps))
             peak += out_w * out_h * (32 if formal else 8)
-            tool_peak, tool_cost = self.routes.estimate(requirements, graph, steps)
+            tool_peak, tool_cost, models, one_model, keep = self.routes.estimate(requirements, graph, steps)
             # wgpu 建资源前要求预算里还容得下一整块（128 MiB）：最后一块可能只用上一点，按整块留
             peak = max(peak, tool_peak) + DEVICE_BLOCK_BYTES
             info = self._device.info()
@@ -573,43 +612,26 @@ class GpuBackend:
                 return self._strips(source, graph, order, spec, "target_limit", strips)
             if status.tier == "B" and estimate > 500:
                 return CPU_BACKEND_IDENTITY, "submission_limit"
-            if peak > self._budget(info, info["process_usage"]):
-                return self._strips(source, graph, order, spec, "target_budget", strips)
+            need = peak + models
             budget = self._budget(info)
-            if peak > budget:
-                # 进程的显存占用里有一部分不在缓存账上：分配器申请的块里还空着的部分，新缓冲照样能用，按自己的算。
-                # 仍不够时先让设备回收，再放掉原尺寸下按槽位保留的帧内结果（它们建在首帧的大量临时缓冲之间，
-                # 最容易钉住块；下次用到时重建），仍不够才清空整个驻留缓存，那样源图和各节点结果都要重来
-                budget = self._reserved_budget()
-            if peak > budget:
-                self._device.trim()
-                budget = self._reserved_budget()
-                if peak > budget:
-                    selected = self._strips(source, graph, order, spec, "target_budget", strips)
-                    if selected[1] == "gpu_strips":
-                        return selected
-                    with self._cache.lock:
-                        partial = [key for key, value in self._cache.items()
-                                   if getattr(value, "partial", False) and value.carrier.nbytes > RETAINED_BYTES]
-                        for key in partial:
-                            self._cache.pop(key)
-                    if partial:
-                        self._device.trim()
-                        budget = self._reserved_budget()
-                        logger.debug("GPU 预算不足，放掉帧内保留结果 target=%s working_bytes=%s budget_bytes=%s entries=%s",
-                                     target.size, peak, budget, len(partial))
-            if peak > budget and self._cache:
-                info = self._device.info()
-                logger.debug("GPU 预算不足，清空驻留缓存 target=%s working_bytes=%s budget_bytes=%s process_usage=%s "
-                             "allocated_bytes=%s cache_bytes=%s", target.size, peak, budget, info["process_usage"],
-                             info["allocated_bytes"], self._cache.nbytes)
-                self._cache.clear()
-                self._device.trim()
-                budget = self._reserved_budget()
-            if peak > budget:
-                logger.debug("GPU 预算不足 target=%s working_bytes=%s budget_bytes=%s", target.size, peak, budget)
-                return CPU_BACKEND_IDENTITY, "target_budget"
-            return status.identity, "gpu_stage"
+            if need <= budget:
+                return _Selection(status.identity, "gpu_stage", peak=peak, models=models, one_model=one_model, keep=keep)
+            reserved = self._device.reserved_bytes()
+            evictable_other = self.routes.evictable_bytes(keep)
+            evictable_all = self.routes.evictable_bytes()
+            if peak > self._budget(info, info["process_usage"], freed_models=evictable_all):
+                return self._strips(source, graph, order, spec, "target_budget", strips)
+            if need <= self._budget(info, reserved, freed_models=evictable_other):
+                return _Selection(status.identity, "gpu_stage", peak=peak, models=models, one_model=one_model, keep=keep)
+            selected = self._strips(source, graph, order, spec, "target_budget", strips)
+            if selected[1] == "gpu_strips":
+                return selected
+            if one_model > 0 and peak + one_model <= self._budget(info, reserved, freed_models=evictable_all):
+                return _Selection(status.identity, "gpu_stage_serial", peak=peak, models=models,
+                                  one_model=one_model, keep=keep)
+            logger.debug("GPU 预算不足 target=%s working_bytes=%s model_bytes=%s budget_bytes=%s",
+                         target.size, peak, models, self._budget(info, reserved, freed_models=evictable_all))
+            return CPU_BACKEND_IDENTITY, "target_budget"
 
     def output(self, source, cancelled, resize=None):
         from ..core.image_resize import plan_resize
@@ -666,30 +688,75 @@ class GpuBackend:
         strip = getattr(self._local, "strip", None)
         return None if strip is None else (*strip[1], 0, strip[0])
 
-    def keeps_masks(self, nbytes):
-        """分条时各蒙版的整幅权重合计 nbytes 字节，放得进显存缓存额度的一半时跨帧保留。"""
+    def keeps_masks(self, nbytes, key):
+        """分条时蒙版 key 的整幅权重（nbytes 字节）是否跨帧保留。这一帧里按先问到的先算，
+        保留的合计放得进显存缓存额度的一半就保留；同一帧里同一个蒙版再问，答案不变。"""
         frame = getattr(self._local, "frame", None)
-        return frame is not None and nbytes <= self.settings.cache_bytes(frame.budget) // 2
+        if frame is None:
+            return False
+        decided = frame.scratch.setdefault("strip.masks.kept", {})
+        decision = decided.get(key)
+        if decision is None:
+            kept = sum(size for size, keep in decided.values() if keep) + nbytes
+            decision = decided[key] = nbytes, kept <= self.settings.cache_bytes(frame.budget) // 2
+        return decision[1]
 
-    def mask_rows(self, source, key, compute, cancelled):
+    def mask_settled(self, key, match):
+        """槽位 key 的蒙版定义是否已经不变：保留着同一定义的那张，或者上一帧就是这个定义。
+        定义刚变时（拖羽化、拖形状时每帧都变）这一帧不保留，旧的那张放掉，免得每帧新建、打包一张整幅的；
+        停下后的下一帧起再保留。"""
+        with self._cache.lock:
+            entry = self._cache.get(key)
+            if entry is not None and entry.key == match:
+                return True
+            if entry is not None:
+                self._cache.pop(key)
+            previous = self._mask_seen.pop(key, None)
+            self._mask_seen[key] = match
+            while len(self._mask_seen) > MASK_SEEN:
+                self._mask_seen.popitem(last=False)
+            return previous == match
+
+    def prepare_mask(self, key, size, match, cancelled):
+        """分条前先给要保留的蒙版占上整幅那张的显存，之后各条按剩下的显存定行数。"""
+        self._mask_entry(self._local.frame, key, size, match, cancelled)
+
+    def _mask_entry(self, frame, key, size, match, cancelled):
+        """这一帧里蒙版 key 的整幅那张：先找这一帧的，再找跨帧保留的；没有或定义（match）不同时新建一张。"""
+        with self._hold(frame):
+            entry = frame.masks.get(key)
+            if entry is None or entry.key != match:
+                entry = self._cache.recent(key, match)
+                if entry is None:
+                    # 同一槽位换了定义时旧的那张先放掉，免得新旧两张同时占着显存
+                    self._cache.pop(key, None)
+        if entry is None:
+            width, height = size
+            entry = _MaskRows(self._run(frame, lambda: frame.device.empty(-(-width // 4), height, cancelled)), key=match)
+        frame.masks[key] = entry
+        return entry
+
+    def mask_rows(self, source, key, compute, cancelled, *, rows=None, match=None):
         """分条时一个蒙版这一条的权重。整幅一张跨帧保留，这一条的行算过就直接用，没算过就现算、写进去。
-        返回整幅那张，按整幅行号取用；这一帧提交成功后才记下新写好的行。"""
-        full_w, full_h, _, top = self.strip_frame()
+        返回整幅那张，按整幅行号取用；这一帧提交成功后才记下新写好的行。
+        rows：(整幅宽, 整幅高, 这一条的起始行)，不给时取 strip_frame()。match：按槽位存时蒙版的定义。
+        compute 返回这一条的权重，RenderSource 或 GpuArtifact 都可以。"""
+        if rows is None:
+            full_w, full_h, _, top = self.strip_frame()
+        else:
+            full_w, full_h, top = rows
         count = source.pixels.shape[0]
         width = -(-full_w // 4)
         artifact = source.gpu_image
         frame = self._local.frame
-        with self._hold(frame):
-            entry = frame.masks.get(key) or self._cache.recent(key)
-        if entry is None:
-            entry = _MaskRows(self._run(frame, lambda: frame.device.empty(width, full_h, cancelled)))
+        entry = self._mask_entry(frame, key, (full_w, full_h), match, cancelled)
         if not any(first <= top and top + count <= last for first, last in entry.rows):
-            weight = compute().gpu_image.resident.carrier
+            weight = compute()
+            weight = getattr(weight, "gpu_image", weight).resident.carrier
             target = entry.carrier
             self._run(frame, lambda: frame.device.color_op(frame.device.view(weight, 0, 0, width, count), weight, weight,
                                                            weight, 22, [], [], cancelled, None, (target, top)))
-            entry = _MaskRows(target, _merged(entry.rows, (top, top + count)))
-        frame.masks[key] = entry
+            entry = frame.masks[key] = _MaskRows(target, _merged(entry.rows, (top, top + count)), match)
         return GpuArtifact(GpuResident(entry.carrier, artifact.backend_identity, None, ("gpu.mask.rows", key)),
                            self, artifact.family, artifact.source_path)
 
@@ -733,13 +800,51 @@ class GpuBackend:
                     self._device.trim()
                     self._release_scratch()
 
-    def _budget(self, info, reserved=0):
+    def _budget(self, info, reserved=0, *, freed_models=0):
         accounted = max(info["allocated_bytes"], reserved) + self._model_bytes
         dynamic = max(0, info["process_budget"] * 9 // 10 - max(0, info["process_usage"] - accounted))
-        return max(0, min(self._status.budget_bytes, dynamic) - self._model_bytes)
+        return max(0, min(self._status.budget_bytes, dynamic) - max(0, self._model_bytes - freed_models))
 
     def _reserved_budget(self):
         return self._budget(self._device.info(), self._device.reserved_bytes())
+
+    def _adjust_model_bytes(self, delta):
+        with self._condition:
+            self._model_bytes = max(0, self._model_bytes + delta)
+
+    def _card_pressure(self, info):
+        used = self._card.used() if self._card is not None else None
+        return used, info["process_budget"] * 9 // 10
+
+    def _reclaim(self, satisfied, keep=(), *, allow_partial=True, allow_cache=True):
+        """按代价由低到高释放显存，任一级满足 satisfied() 即停：
+        闲置缓冲 → 闲置 AI 会话 → 帧内保留结果 → 驻留缓存。"""
+        if satisfied():
+            return True
+        self._device.trim()
+        if satisfied():
+            return True
+        if self._model_bytes:
+            self.routes.make_room(satisfied, keep)
+            if satisfied():
+                return True
+        if allow_partial:
+            with self._cache.lock:
+                partial = [key for key, value in self._cache.items()
+                           if getattr(value, "partial", False) and value.carrier.nbytes > RETAINED_BYTES]
+                for key in partial:
+                    self._cache.pop(key)
+            if partial:
+                self._device.trim()
+                if satisfied():
+                    return True
+        if allow_cache and (self._cache or self._scratch_holds):
+            self._cache.clear()
+            self._release_scratch()
+            self._device.trim()
+            if satisfied():
+                return True
+        return False
 
     def model_device(self):
         from .system_profile import detect_profile
@@ -753,7 +858,9 @@ class GpuBackend:
     def create_device_model(self, path, spec, runtime_path, directml_path, cancelled):
         import hashlib
         from .device_model_session import DeviceModelSession, DeviceTensorSession
+        from .model_tensor_metadata import input_dimension_names
         from ..core.contracts.gpu import DeviceTensorModelSpec
+        started = perf_counter()
         execution = current_execution.get()
         priority = execution.priority if execution is not None else self.compute.scheduling()[0]
         with self.compute.borrow(cancelled, priority=priority, threads=1):
@@ -764,7 +871,12 @@ class GpuBackend:
                         raise CancelledError()
                     digest.update(chunk)
             identity = digest.hexdigest(), str(runtime_path), self._path(str(runtime_path)), self._path(str(directml_path))
-        memory = path.stat().st_size * 4 + spec.tensor_bytes
+            try:
+                dimensions = list(input_dimension_names(path))
+            except (OSError, ValueError):
+                dimensions = []
+        footprint = self.model_footprint(path, spec.input_size)
+        memory = footprint + spec.tensor_bytes
         with self.borrow(cancelled, priority=priority):
             if self._device is None or self.snapshot().state != "ready":
                 raise GpuExecutionError("model_device", "GPU model device is unavailable")
@@ -772,17 +884,16 @@ class GpuBackend:
                 raise GpuExecutionError("device_changed", "GPU model request belongs to a retired device")
             device = self._device
             budget = self._budget(device.info())
-            self._cache.clear()
-            device.trim()
-            self._release_scratch()
-            if device.info()["allocated_bytes"]+memory > budget or self._status.tier == "B" and self._host_available() < memory*2:
-                self.routes.trim_models()
-                device.trim()
-                budget = self._budget(device.info())
+            if not (device.info()["allocated_bytes"] + memory <= budget
+                    and (self._status.tier != "B" or self._host_available() >= memory * 2)):
+                self._reclaim(lambda: (device.info()["allocated_bytes"] + memory <= self._reserved_budget()
+                                       and (self._status.tier != "B" or self._host_available() >= memory * 2)))
+                budget = self._reserved_budget()
             if device.info()["allocated_bytes"] + memory > budget:
                 raise GpuExecutionError("memory_pressure", "GPU model exceeds device budget")
             device.configure(budget, self._idle_limit(budget))
             held = None
+            before = self._model_usage()
             try:
                 if self._status.tier == "B":
                     held = self.resources.try_hold_memory(memory)
@@ -790,21 +901,28 @@ class GpuBackend:
                     if isinstance(spec, DeviceTensorModelSpec):
                         model = device.create_tensor_model(str(runtime_path), str(directml_path), str(path), spec.input_size,
                             [list(shape) for shape in spec.output_shapes], spec.channels, spec.layout == "nchw",
-                            spec.input_colorspace == "srgb" and spec.source_colorspace == "linear_srgb", spec.scale, spec.bias)
+                            spec.input_colorspace == "srgb" and spec.source_colorspace == "linear_srgb", spec.scale, spec.bias,
+                            input_dimensions=dimensions)
                     else:
                         model = device.create_model(str(runtime_path), str(directml_path), str(path), spec.input_size,
                             spec.output_size, spec.channels, spec.layout == "nchw",
                             spec.input_colorspace == "srgb" and spec.source_colorspace == "linear_srgb",
-                            spec.output_colorspace == "srgb" and spec.destination_colorspace == "linear_srgb", spec.scale, spec.bias)
+                            spec.output_colorspace == "srgb" and spec.destination_colorspace == "linear_srgb", spec.scale, spec.bias,
+                            input_dimensions=dimensions)
                 if cancelled():
                     model.close()
                     raise CancelledError()
                 session_type = DeviceTensorSession if isinstance(spec, DeviceTensorModelSpec) else DeviceModelSession
                 result = session_type(self, model, spec, identity, held)
-                result._budget_bytes = path.stat().st_size * 4
-                self._model_bytes += result._budget_bytes
-                self._device_models.add(result)
+                result._weights, result._footprint = max(0, self._model_usage() - before), self._footprint_key(path, spec.input_size)
+                result._budget_bytes = footprint
+                with self._condition:
+                    self._model_bytes += result._budget_bytes
+                    self._device_models.add(result)
                 held = None
+                timer = getattr(self._local, "session_timer", None)
+                if timer is not None:
+                    timer.append(perf_counter() - started)
                 return result
             except CancelledError:
                 raise
@@ -819,9 +937,66 @@ class GpuBackend:
 
     def release_device_model(self, session):
         with self._condition:
-            self._model_bytes -= session._budget_bytes
+            self._model_bytes = max(0, self._model_bytes - session._budget_bytes)
             session._budget_bytes = 0
             self._device_models.discard(session)
+
+    @staticmethod
+    def _footprint_key(path, input_size):
+        return f"{os.path.basename(path)}:{os.stat(path).st_size}:{input_size[0]}x{input_size[1]}"
+
+    def model_footprint(self, path, input_size):
+        """一个模型会话建好并推理过后常驻的显存：权重加 DirectML 留着的显存池。没量过时按文件大小×5 + 1 GiB 估。"""
+        try:
+            key, size = self._footprint_key(path, input_size), os.stat(path).st_size
+        except OSError:
+            return 0
+        with self._condition:
+            return self._footprints.get(key, size * 5 + 1024 * MIB)
+
+    def _model_usage(self):
+        """进程显存里不归 wgpu 管的部分，主要是 DirectML 的权重和显存池。"""
+        return self._device.info()["process_usage"] - self._device.reserved_bytes()
+
+    def measure_model(self, session, run):
+        """会话第一次推理前后各读一次，量出 DirectML 留下的显存池，连同权重记成它的占用，并存盘给下次用。"""
+        if session._footprint is None:
+            return run()
+        before = self._model_usage()
+        result = run()
+        footprint = session._weights + max(0, self._model_usage() - before)
+        save = None
+        with self._condition:
+            key, session._footprint = session._footprint, None
+            if session._budget_bytes:
+                self._model_bytes = max(0, self._model_bytes + footprint - session._budget_bytes)
+                session._budget_bytes = footprint
+            if self._footprints.get(key) != footprint:
+                self._footprints[key] = footprint
+                save = self._qualification_key, dict(self._footprints)
+        if save is not None:
+            from .gpu_qualification import store_footprints
+            store_footprints(*save)
+        logger.debug("GPU 模型会话显存 model=%s weights_bytes=%s footprint_bytes=%s", key, session._weights, footprint)
+        return result
+
+    def _relieve(self):
+        """跑完后整卡已用显存仍过线时，从最久没用的闲置会话放起，放到线下为止。"""
+        if not self._model_bytes:
+            return
+        from .gpu_color import DEVICE_BLOCK_BYTES
+        info = self._device.info()
+        used, line = self._card_pressure(info)
+        external = max(0, used - info["process_usage"]) if used is not None else 0
+
+        def below():
+            now = self._device.info()
+            return now["process_usage"] + external <= now["process_budget"] * 9 // 10 - DEVICE_BLOCK_BYTES
+
+        if not below():
+            self.routes.make_room(below)
+            logger.debug("GPU 显存过线，放掉最久没用的模型会话 line_bytes=%s card_used=%s process_usage=%s model_bytes=%s",
+                         line - DEVICE_BLOCK_BYTES, used, self._device.info()["process_usage"], self._model_bytes)
 
     @contextmanager
     def model_operation(self, device, cancelled=lambda: False, *, memory_bytes=0, priority=0):
@@ -838,14 +1013,14 @@ class GpuBackend:
                         self._release_scratch()
                     if self._device.info()["allocated_bytes"] + memory_bytes > budget:
                         raise GpuExecutionError("memory_pressure", "GPU model exceeds device budget")
-                    self._model_bytes += memory_bytes
+                    self._adjust_model_bytes(memory_bytes)
                     registered = True
                     self._device.configure(max(0, budget - memory_bytes), 0)
                 with self.host_memory(memory_bytes if charge and self._status.tier == "B" else 0, cancelled):
                     yield
             finally:
                 if registered:
-                    self._model_bytes -= memory_bytes
+                    self._adjust_model_bytes(-memory_bytes)
 
     def _native_call(self, operation, prepare=lambda: None):
         for attempt in range(2):
@@ -870,7 +1045,22 @@ class GpuBackend:
                 self._device.configure(budget, self._idle_limit(budget))
 
     def _idle_limit(self, budget):
-        return 0 if self._status.tier == "B" or self.settings.cache == "off" else min(64 * MIB, budget // 16)
+        """释放的缓冲留多少给下一帧复用。最多留预算的 1/4（驻留缓存设得更小时按缓存大小）。
+        整卡已用（含其他程序）去掉这些闲置，再给下一帧留出同样的 1/4，剩下的才能留：
+        整卡超过系统给本进程预算的九成就开始换页，一帧慢几倍。读不到整卡占用时只留 64 MiB 以内。
+        某一段第一次出现或估算要的显存比上次多（切到完整预览、开美颜、换更大的图）时，下一帧要的远不止 1/4，
+        到下一次准入之前也只留 64 MiB 以内：多留的闲置会把整卡顶过线，系统把一块常驻的整幅缓冲挪进共享内存，
+        之后每帧来回搬。"""
+        device = self._device
+        if self._status.tier == "B" or device is None:
+            return 0
+        limit = min(budget // 4, self.settings.cache_bytes(budget))
+        info = device.info()
+        used, line = self._card_pressure(info)
+        if used is None:
+            return min(64 * MIB, budget // 16, limit)
+        value = max(0, min(limit, line - (used - info["idle_bytes"]) - budget // 4))
+        return min(value, 64 * MIB) if self._growing else value
 
     def _failed_reason(self, family):
         failure = self._failed.get(family)
@@ -949,7 +1139,7 @@ class GpuBackend:
                     self._condition.notify_all()
 
     @contextmanager
-    def frame(self, identity, cancelled, family=None):
+    def frame(self, identity, cancelled, family=None, *, admission=None):
         current = getattr(self._local, "frame", None)
         if current is not None:
             if current.identity != identity:
@@ -959,12 +1149,31 @@ class GpuBackend:
             return
         context = current_execution.get()
         priority = getattr(cancelled, "priority", context.priority if context is not None else self.compute.scheduling()[0])
+        selected_reason = admission[1] if admission is not None else ""
         with self.borrow(cancelled, priority=priority):
             try:
                 if self.snapshot().identity != identity:
                     raise GpuExecutionError("device_changed", "GPU selection changed", family)
                 device = self._device
                 budget = self._budget(device.info())
+                if isinstance(admission, _Selection) and admission.peak > 0:
+                    key = context.stage_id if context is not None else None
+                    previous = self._stage_peaks.get(key)
+                    if len(self._stage_peaks) >= 256:
+                        self._stage_peaks.clear()
+                    self._stage_peaks[key] = admission.peak
+                    self._growing = previous is None or admission.peak > previous
+                    need = admission.peak + (admission.one_model if selected_reason == "gpu_stage_serial" else admission.models)
+                    keep = () if selected_reason == "gpu_stage_serial" else admission.keep
+                    if need > budget:
+                        ok = self._reclaim(lambda: need <= self._reserved_budget(), keep)
+                        if not ok and selected_reason == "gpu_stage" and admission.one_model > 0:
+                            selected_reason = "gpu_stage_serial"
+                            serial_need = admission.peak + admission.one_model
+                            ok = self._reclaim(lambda: serial_need <= self._reserved_budget())
+                        if not ok:
+                            raise GpuExecutionError("target_budget", "GPU stage admission changed", family)
+                        budget = self._reserved_budget()
                 self._trim(budget)
                 device.configure(budget, self._idle_limit(budget), 500 if self._status.tier == "B" else 0)
             except (CancelledError, InterruptedError):
@@ -973,7 +1182,7 @@ class GpuBackend:
                 if family is None:
                     raise
                 self.failed(reason, family)
-        frame = _Frame(identity, device, budget, cancelled, priority, family)
+        frame = _Frame(identity, device, budget, cancelled, priority, family, selected_reason)
         self._local.frame = frame
         try:
             yield frame
@@ -985,8 +1194,11 @@ class GpuBackend:
                     self._cache[key] = resident
                 for key, entry in frame.masks.items():
                     self._cache[key] = entry
+                self._relieve()
                 if frame.stable or frame.masks:
+                    budget = self._budget(device.info())
                     self._trim(budget)
+                    device.configure(budget, self._idle_limit(budget), 500 if self._status.tier == "B" else 0)
         except BaseException:
             frame.scratch.clear()
             device.discard()
@@ -1390,7 +1602,10 @@ class GpuBackend:
             self._generation += 1
             self._tasks.clear()
             self._cache.clear()
+            card, self._card = self._card, None
             self._status = GpuStatus(state="disabled", reason="closed", generation=self._generation)
             self._condition.notify_all()
+        if card is not None:
+            card.close()
 
 

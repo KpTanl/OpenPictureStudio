@@ -78,6 +78,10 @@ class InferenceBackend:
         directory = Path(onnxruntime.__file__).resolve().parent / "capi"
         return directory / "onnxruntime.dll", directory / "DirectML.dll"
 
+    def device_runtime_ready(self):
+        """模型能不能上显卡：当前推理运行库带 DirectML（装了 GPU 运行环境并已启用）。"""
+        return all(Path(path).is_file() for path in self.device_runtime_paths())
+
     def device_runtime_identity(self):
         return (self._preference, self.image_compute_preference,
                 tuple(self.gpu._path(str(path)) for path in self.device_runtime_paths()))

@@ -2,6 +2,22 @@ from pathlib import Path
 
 
 def tensor_metadata(path):
+    """(输入形状, 各输出形状)；没有写定的维度记为 0。"""
+    incoming, _, outputs = _tensors(path)
+    return incoming, outputs
+
+
+def shape_fits(shape, expected):
+    """形状与期望一致；模型里没写定的维度（0）不限。"""
+    return len(shape) == len(expected) and all(size in (0, value) for size, value in zip(shape, expected))
+
+
+def input_dimension_names(path):
+    """输入四个维度在模型里的名字，写定尺寸的维度为空串；用来在建会话时把可变维度固定下来。"""
+    return _tensors(path)[1]
+
+
+def _tensors(path):
     def varint(stream, end):
         value = 0
         for shift in range(0, 70, 7):
@@ -33,11 +49,13 @@ def tensor_metadata(path):
         result = []
         for number, kind, value in fields(stream, end):
             if number == 1 and kind == 2:
-                dimension = 0
+                dimension, name = 0, ""
                 for field, wire, item in fields(stream, value):
                     if field == 1 and wire == 0:
                         dimension = item
-                result.append(dimension)
+                    elif field == 2 and wire == 2:
+                        name = stream.read(item - stream.tell()).decode("utf-8", "replace")
+                result.append((dimension, name))
         return tuple(result)
 
     def tensor(stream, end):
@@ -74,4 +92,5 @@ def tensor_metadata(path):
                             raise ValueError("模型外部权重未登记")
     if len(inputs) != 1 or not 1 <= len(outputs) <= 32:
         raise ValueError("模型输入输出数量无效")
-    return inputs[0], tuple(outputs)
+    sizes = lambda dimensions: tuple(size for size, _ in dimensions)
+    return sizes(inputs[0]), tuple(name for _, name in inputs[0]), tuple(map(sizes, outputs))

@@ -22,10 +22,13 @@ impl State {
         self.image_check(image)?;
         self.image_check(other)?;
         if width == 0 || height == 0 || width.div_ceil(8) > self.limits.max_compute_workgroups_per_dimension as usize
-            || height.div_ceil(8) > self.limits.max_compute_workgroups_per_dimension as usize || args.len() > 20 || mode > 15 {
+            || height.div_ceil(8) > self.limits.max_compute_workgroups_per_dimension as usize || args.len() > 20 || mode > 16 {
             return Err(error("target_limit", "Invalid GPU operation target"));
         }
         if matches!(mode,4|6|14|15) && (other.width != width || other.height != height) {
+            return Err(error("target_limit", "GPU auxiliary image size mismatch"));
+        }
+        if mode == 16 && (other.width != width.div_ceil(4) || other.height != height) {
             return Err(error("target_limit", "GPU auxiliary image size mismatch"));
         }
         if mode == 14 && (args.len() != 2 || args.iter().any(|v| !v.is_finite() || *v < 0.0 || v.fract() != 0.0)

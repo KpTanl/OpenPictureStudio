@@ -5,6 +5,7 @@ import ctypes
 import logging
 import os
 import sys
+import threading
 from uuid import UUID
 
 from ..core.contracts.inference import GraphicsAdapter, MemoryStatus, SystemProfile
@@ -220,6 +221,82 @@ def _adapters():
     finally:
         _method(factory, 2)(factory)
     return tuple(found.values())
+
+
+class _CounterValue(ctypes.Structure):
+    _fields_ = [("status", ctypes.c_uint32), ("value", ctypes.c_longlong)]
+
+
+class _CounterItem(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_wchar_p), ("value", _CounterValue)]
+
+
+_PDH_FMT_LARGE, _PDH_MORE_DATA = 0x400, 0x800007D2
+
+
+class AdapterMemoryCounter:
+    """读一张显卡此刻整卡的专用显存占用（含其他程序），来自系统性能计数器。
+    打开要几百毫秒，放在后台做；之后每次读取不到 0.1 ms，读不到时返回 None。"""
+
+    def __init__(self, pdh, query, counter):
+        self._pdh, self._query, self._counter = pdh, query, counter
+        self._lock = threading.Lock()
+
+    @classmethod
+    def open(cls, luid):
+        if sys.platform != "win32" or len(luid) != 16:
+            return None
+        try:
+            pdh = ctypes.WinDLL("pdh")
+            pdh.PdhOpenQueryW.argtypes = [ctypes.c_wchar_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p)]
+            pdh.PdhAddEnglishCounterW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_size_t,
+                                                  ctypes.POINTER(ctypes.c_void_p)]
+            pdh.PdhCollectQueryData.argtypes = [ctypes.c_void_p]
+            pdh.PdhGetFormattedCounterArrayW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
+                                                         ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p]
+            pdh.PdhCloseQuery.argtypes = [ctypes.c_void_p]
+            for function in (pdh.PdhOpenQueryW, pdh.PdhAddEnglishCounterW, pdh.PdhCollectQueryData,
+                             pdh.PdhGetFormattedCounterArrayW, pdh.PdhCloseQuery):
+                function.restype = ctypes.c_uint32
+            query, counter = ctypes.c_void_p(), ctypes.c_void_p()
+            if pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)):
+                return None
+            path = rf"\GPU Adapter Memory(luid_0x{luid[:8]}_0x{luid[8:]}_phys_*)\Dedicated Usage"
+            result = cls(pdh, query, counter)
+            if pdh.PdhAddEnglishCounterW(query, path, 0, ctypes.byref(counter)) or result.used() is None:
+                result.close()
+                return None
+            return result
+        except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
+            logger.debug("显卡显存计数器打开失败 luid=%s", luid, exc_info=True)
+            return None
+
+    def used(self):
+        with self._lock:
+            try:
+                if self._query is None or self._pdh.PdhCollectQueryData(self._query):
+                    return None
+                size, count = ctypes.c_uint32(), ctypes.c_uint32()
+                if self._pdh.PdhGetFormattedCounterArrayW(self._counter, _PDH_FMT_LARGE, ctypes.byref(size),
+                                                          ctypes.byref(count), None) != _PDH_MORE_DATA:
+                    return None
+                buffer = ctypes.create_string_buffer(size.value)
+                if self._pdh.PdhGetFormattedCounterArrayW(self._counter, _PDH_FMT_LARGE, ctypes.byref(size),
+                                                          ctypes.byref(count), buffer):
+                    return None
+            except (OSError, ValueError, ctypes.ArgumentError):
+                return None
+            items = ctypes.cast(buffer, ctypes.POINTER(_CounterItem))
+            values = [items[index].value for index in range(count.value)]
+            if not values or any(value.status > 1 for value in values):
+                return None
+            return sum(value.value for value in values)
+
+    def close(self):
+        with self._lock:
+            if self._query is not None:
+                self._pdh.PdhCloseQuery(self._query)
+                self._query = None
 
 
 def detect_profile():

@@ -3,6 +3,7 @@ from dataclasses import replace
 from ..core.contracts.gpu import DeviceModelSpec, GpuExecutionError
 from .gpu_geometry import GpuGeometry
 from .gpu_legacy_ops import GpuLegacyOps
+from .model_tensor_metadata import shape_fits
 
 
 class GpuDenoise:
@@ -77,8 +78,7 @@ class GpuDenoise:
     def ai(self, source, image):
         ops = self.ops
         incoming, outputs = self.layout
-        if (incoming[:2] not in ((1, 3), (0, 3)) or len(outputs) != 1
-                or outputs[0][:2] not in ((1, 3), (0, 3))):
+        if not shape_fits(incoming[:2], (1, 3)) or len(outputs) != 1 or not shape_fits(outputs[0][:2], (1, 3)):
             raise GpuExecutionError("model_layout", "Legacy denoise requires an RGB image model")
         fixed_h, fixed_w = incoming[2:]
         tile, overlap, stride = self.tile_spec(self.layout)

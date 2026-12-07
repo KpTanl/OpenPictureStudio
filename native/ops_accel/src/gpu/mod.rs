@@ -24,7 +24,7 @@ mod ort;
 pub use ort::{GpuModel, GpuTensor};
 
 pyo3::create_exception!(ops_accel, GpuError, pyo3::exceptions::PyRuntimeError);
-pub const REVISION: &str = "wgpu27-dx12-strips-7";
+pub const REVISION: &str = "wgpu27-dx12-strips-10";
 const PENDING: u64 = u64::MAX;
 const PASS_LIMIT: u32 = 512;
 const TRANSIENT_LIMIT: u64 = 64 << 20;
@@ -87,9 +87,8 @@ fn error(code: &str, message: impl ToString) -> PyErr {
 fn instance(compiler: wgpu::Dx12Compiler) -> wgpu::Instance {
     let mut options = wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12,
-        memory_budget_thresholds: wgpu::MemoryBudgetThresholds {
-            for_resource_creation: Some(90), for_device_loss: Some(98),
-        },
+        // 进程显存里也算着 DirectML 自己申请的部分；超出预算时系统换页，设备仍可用，所以只在建资源时拦，不按占用判设备丢失
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds { for_resource_creation: Some(90), for_device_loss: None },
         ..Default::default()
     };
     options.backend_options.dx12.shader_compiler = compiler;
@@ -120,6 +119,17 @@ fn dxgi(adapter: &wgpu::Adapter) -> (String, u64, u64, u64) {
 
 #[cfg(not(windows))]
 fn dxgi(_: &wgpu::Adapter) -> (String, u64, u64, u64) { (String::new(), 0, 0, 0) }
+
+/// D3D12 自己记的移除原因：wgpu 判设备丢失时，底层设备可能仍完好（S_OK）。
+#[cfg(windows)]
+fn removal(device: &wgpu::Device) -> impl Fn() -> String + Send + 'static {
+    let raw = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }.map(|hal| hal.raw_device().clone());
+    move || raw.as_ref().map_or(String::new(), |raw| match unsafe { raw.GetDeviceRemovedReason() } {
+        Ok(()) => " d3d12=S_OK".to_owned(), Err(code) => format!(" d3d12={:#010x}", code.code().0) })
+}
+
+#[cfg(not(windows))]
+fn removal(_: &wgpu::Device) -> impl Fn() -> String + Send + 'static { String::new }
 
 fn adapter_record<'py>(py: Python<'py>, index: usize, adapter: &wgpu::Adapter) -> PyResult<Bound<'py, PyDict>> {
     let info = adapter.get_info();
@@ -189,6 +199,7 @@ struct State {
     io: Mutex<Io>,
     pool: Mutex<Pool>,
     lost: Arc<AtomicBool>,
+    lost_reason: Arc<Mutex<String>>,
     failure: Arc<Mutex<Option<(String, String)>>>,
     completed: AtomicU64,
     submission_ms: AtomicU64,
@@ -251,12 +262,18 @@ impl State {
         self.check()?;
         self.flush(&mut io, cancelled.as_ref().map(|value| Python::with_gil(|py| value.clone_ref(py))))?;
         let storage = self.allocate((width * height * 16) as u64)?;
-        {
+        let evicted = {
             let mut pool = self.pool.lock().unwrap();
-            if pool.total() + storage.size > pool.limit { pool.idle.clear(); }
-            if pool.total() + storage.size > pool.limit { return Err(error("memory_pressure", "GPU upload staging exceeds budget")); }
+            let evicted = if pool.total() + storage.size > pool.limit { std::mem::take(&mut pool.idle) } else { Vec::new() };
+            if pool.total() + storage.size > pool.limit {
+                drop(pool);
+                drop(evicted);
+                return Err(error("memory_pressure", "GPU upload staging exceeds budget"));
+            }
             pool.transient = storage.size;
-        }
+            evicted
+        };
+        drop(evicted);
         let result = (|| {
             self.queue.write_buffer(storage.buffer.as_ref().unwrap(), 0, bytemuck::cast_slice(data));
             let event = self.wait(self.queue.submit([]), cancelled)?;
@@ -268,7 +285,9 @@ impl State {
     }
 
     fn check(&self) -> PyResult<()> {
-        if self.lost.load(Ordering::Acquire) { return Err(error("device_lost", "GPU device is unavailable")); }
+        if self.lost.load(Ordering::Acquire) {
+            return Err(error("device_lost", format!("GPU device is unavailable {}", self.lost_reason.lock().unwrap()).trim_end().to_owned()));
+        }
         if let Some((code, message)) = self.failure.lock().unwrap().take() { return Err(error(&code, message)); }
         Ok(())
     }
@@ -279,16 +298,31 @@ impl State {
         if size > self.limits.max_buffer_size || size > self.limits.max_storage_buffer_binding_size as u64 {
             return Err(error("target_limit", "GPU buffer exceeds adapter limits"));
         }
-        let mut pool = self.pool.lock().unwrap();
-        let candidate = pool.idle.iter().enumerate().filter(|(_, entry)| entry.0 == size).map(|(index, _)| index).next();
-        let buffer = if let Some(index) = candidate { pool.idle.swap_remove(index).1 } else {
-            if pool.total() + size > pool.limit { pool.idle.clear(); }
-            if pool.total() + size > pool.limit { return Err(error("memory_pressure", "GPU working set exceeds budget")); }
-            self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ops-storage"), size, usage: STORAGE, mapped_at_creation: false })
+        let (reused, evicted) = {
+            let mut pool = self.pool.lock().unwrap();
+            let candidate = pool.idle.iter().enumerate().filter(|(_, entry)| entry.0 == size).map(|(index, _)| index).next();
+            let (reused, evicted) = if let Some(index) = candidate {
+                (Some(pool.idle.swap_remove(index).1), Vec::new())
+            } else {
+                let evicted = if pool.total() + size > pool.limit { std::mem::take(&mut pool.idle) } else { Vec::new() };
+                if pool.total() + size > pool.limit {
+                    drop(pool);
+                    drop(evicted);
+                    return Err(error("memory_pressure", "GPU working set exceeds budget"));
+                }
+                (None, evicted)
+            };
+            pool.active += size;
+            (reused, evicted)
         };
+        drop(evicted);
+        let buffer = match reused {
+            Some(buffer) => buffer,
+            None => self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ops-storage"), size, usage: STORAGE, mapped_at_creation: false }),
+        };
+        let allocation = Arc::new(Allocation { buffer: Some(buffer), size, state: self.clone() });
         self.check()?;
-        pool.active += size;
-        Ok(Arc::new(Allocation { buffer: Some(buffer), size, state: self.clone() }))
+        Ok(allocation)
     }
 
     fn uniform(&self, label: &str, data: &[u8]) -> PyResult<wgpu::Buffer> {
@@ -306,12 +340,18 @@ impl State {
     fn data(&self, label: &str, data: &[f32]) -> PyResult<wgpu::Buffer> {
         self.check()?;
         let size = (data.len().max(1) * 4) as u64;
-        {
+        let evicted = {
             let mut pool = self.pool.lock().unwrap();
-            if pool.total() + size > pool.limit { pool.idle.clear(); }
-            if pool.total() + size > pool.limit { return Err(error("memory_pressure", "GPU metadata exceeds budget")); }
+            let evicted = if pool.total() + size > pool.limit { std::mem::take(&mut pool.idle) } else { Vec::new() };
+            if pool.total() + size > pool.limit {
+                drop(pool);
+                drop(evicted);
+                return Err(error("memory_pressure", "GPU metadata exceeds budget"));
+            }
             pool.transient += size;
-        }
+            evicted
+        };
+        drop(evicted);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: STORAGE,
             mapped_at_creation: false });
         self.check()?;
@@ -468,19 +508,29 @@ impl State {
 
     fn read(&self, io: &mut Io, source: &wgpu::Buffer, size: u64) -> PyResult<wgpu::Buffer> {
         if io.size < size {
-            let mut pool = self.pool.lock().unwrap();
-            let additional = size - io.size;
-            if pool.total() + additional > pool.limit { pool.idle.clear(); }
-            if pool.total() + additional > pool.limit { return Err(error("memory_pressure", "GPU readback exceeds budget")); }
+            let evicted = {
+                let mut pool = self.pool.lock().unwrap();
+                let additional = size - io.size;
+                let evicted = if pool.total() + additional > pool.limit { std::mem::take(&mut pool.idle) } else { Vec::new() };
+                if pool.total() + additional > pool.limit {
+                    drop(pool);
+                    drop(evicted);
+                    return Err(error("memory_pressure", "GPU readback exceeds budget"));
+                }
+                pool.staging = size;
+                evicted
+            };
+            drop(evicted);
             io.staging = None;
-            pool.staging = 0;
             io.size = 0;
             let staging = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ops-readback"), size,
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-            self.check()?;
+            if let Err(reason) = self.check() {
+                self.pool.lock().unwrap().staging = 0;
+                return Err(reason);
+            }
             io.staging = Some(staging);
             io.size = size;
-            pool.staging = size;
         }
         let staging = io.staging.as_ref().unwrap().clone();
         self.encoder(io)?.copy_buffer_to_buffer(source, 0, &staging, 0, size);
@@ -538,7 +588,13 @@ impl GpuDevice {
                 if pending.is_none() { *pending = Some((code.to_owned(), reason.to_string())); }
             }));
             let failed = lost.clone();
-            device.set_device_lost_callback(move |_, _| { failed.store(true, Ordering::Release); });
+            let lost_reason = Arc::new(Mutex::new(String::new()));
+            let reason = lost_reason.clone();
+            let removed = removal(&device);
+            device.set_device_lost_callback(move |kind, message| {
+                *reason.lock().unwrap() = format!("{kind:?} {message}{}", removed());
+                failed.store(true, Ordering::Release);
+            });
             device.push_error_scope(wgpu::ErrorFilter::Internal);
             device.push_error_scope(wgpu::ErrorFilter::Validation);
             let mut pipelines: HashMap<_, _> = SHADERS.iter().map(|(name, _)| (*name, OnceLock::new())).collect();
@@ -572,7 +628,7 @@ impl GpuDevice {
                 optional_failures, shader_compiler,
                 first_submission_ms: Mutex::new(HashMap::new()), pending_kernels: Mutex::new(Vec::new()),
                 timing: Mutex::new(None), io: Mutex::new(Io::default()),
-                pool: Mutex::new(Pool { limit: budget, idle_limit: budget / 8, ..Default::default() }), lost, failure,
+                pool: Mutex::new(Pool { limit: budget, idle_limit: budget / 8, ..Default::default() }), lost, lost_reason, failure,
                 completed: AtomicU64::new(0), submission_ms: AtomicU64::new(0),
                 uploaded: AtomicU64::new(0), downloaded: AtomicU64::new(0), generation });
             state.check()?;
@@ -627,6 +683,7 @@ impl GpuDevice {
         record.set_item("generation", self.state.generation)?;
         record.set_item("revision", REVISION)?;
         record.set_item("lost", self.state.lost.load(Ordering::Acquire))?;
+        record.set_item("lost_reason", self.state.lost_reason.lock().unwrap().clone())?;
         record.set_item("max_buffer_size", self.state.limits.max_buffer_size)?;
         record.set_item("max_binding_size", self.state.limits.max_storage_buffer_binding_size)?;
         record.set_item("max_workgroups", self.state.limits.max_compute_workgroups_per_dimension)?;
@@ -646,10 +703,17 @@ impl GpuDevice {
     #[pyo3(signature = (budget, idle_limit, submission_ms=0))]
     fn configure(&self, budget: u64, idle_limit: u64, submission_ms: u64) {
         self.state.submission_ms.store(submission_ms, Ordering::Relaxed);
-        let mut pool = self.state.pool.lock().unwrap();
-        pool.limit = budget;
-        pool.idle_limit = idle_limit.min(budget);
-        while !pool.idle.is_empty() && (pool.idle_bytes() > pool.idle_limit || pool.total() > budget) { pool.idle.pop(); }
+        let evicted = {
+            let mut pool = self.state.pool.lock().unwrap();
+            pool.limit = budget;
+            pool.idle_limit = idle_limit.min(budget);
+            let mut evicted = Vec::new();
+            while !pool.idle.is_empty() && (pool.idle_bytes() > pool.idle_limit || pool.total() > budget) {
+                if let Some((_, buffer)) = pool.idle.pop() { evicted.push(buffer); }
+            }
+            evicted
+        };
+        drop(evicted);
     }
 
     #[pyo3(signature = (cancelled=None))]
@@ -676,10 +740,12 @@ impl GpuDevice {
             let mut io = self.state.io.lock().unwrap();
             io.staging = None;
             io.size = 0;
-            let mut pool = self.state.pool.lock().unwrap();
-            pool.idle.clear();
-            pool.staging = 0;
-            drop(pool);
+            let evicted = {
+                let mut pool = self.state.pool.lock().unwrap();
+                pool.staging = 0;
+                std::mem::take(&mut pool.idle)
+            };
+            drop(evicted);
             let _ = self.state.device.poll(wgpu::PollType::Poll);
         });
     }
@@ -689,10 +755,14 @@ impl GpuDevice {
             let mut io = self.state.io.lock().unwrap();
             self.state.discard(&mut io);
             self.state.lost.store(true, Ordering::Release);
-            self.state.pool.lock().unwrap().idle.clear();
+            let evicted = {
+                let mut pool = self.state.pool.lock().unwrap();
+                pool.staging = 0;
+                std::mem::take(&mut pool.idle)
+            };
+            drop(evicted);
             io.staging = None;
             io.size = 0;
-            self.state.pool.lock().unwrap().staging = 0;
             self.state.device.destroy();
         });
     }
@@ -949,21 +1019,21 @@ impl GpuDevice {
     }
 
     #[cfg(windows)]
-    #[pyo3(signature = (runtime_path, directml_path, model_path, input_size, output_size, channels=3, nchw=true, input_srgb=false, output_srgb=false, scale=1.0, bias=0.0))]
+    #[pyo3(signature = (runtime_path, directml_path, model_path, input_size, output_size, channels=3, nchw=true, input_srgb=false, output_srgb=false, scale=1.0, bias=0.0, input_dimensions=Vec::new()))]
     fn create_model(&self, py: Python<'_>, runtime_path: &str, directml_path: &str, model_path: &str,
         input_size: (usize,usize), output_size: (usize,usize), channels: u32, nchw: bool,
-        input_srgb: bool, output_srgb: bool, scale: f32, bias: f32) -> PyResult<GpuModel> {
+        input_srgb: bool, output_srgb: bool, scale: f32, bias: f32, input_dimensions: Vec<String>) -> PyResult<GpuModel> {
         self.ort_model(py, runtime_path, directml_path, model_path, input_size, output_size,
-            channels, nchw, input_srgb, output_srgb, scale, bias, None)
+            channels, nchw, input_srgb, output_srgb, scale, bias, None, input_dimensions)
     }
 
     #[cfg(windows)]
-    #[pyo3(signature = (runtime_path, directml_path, model_path, input_size, output_shapes, channels=3, nchw=false, input_srgb=false, scale=1.0, bias=0.0))]
+    #[pyo3(signature = (runtime_path, directml_path, model_path, input_size, output_shapes, channels=3, nchw=false, input_srgb=false, scale=1.0, bias=0.0, input_dimensions=Vec::new()))]
     fn create_tensor_model(&self, py: Python<'_>, runtime_path: &str, directml_path: &str, model_path: &str,
         input_size: (usize,usize), output_shapes: Vec<Vec<usize>>, channels: u32, nchw: bool,
-        input_srgb: bool, scale: f32, bias: f32) -> PyResult<GpuModel> {
+        input_srgb: bool, scale: f32, bias: f32, input_dimensions: Vec<String>) -> PyResult<GpuModel> {
         self.ort_model(py, runtime_path, directml_path, model_path, input_size, (1,1),
-            channels, nchw, input_srgb, false, scale, bias, Some(output_shapes))
+            channels, nchw, input_srgb, false, scale, bias, Some(output_shapes), input_dimensions)
     }
 
     #[cfg(windows)]
@@ -977,5 +1047,13 @@ impl GpuDevice {
     #[pyo3(signature = (tensors, cancelled=None))]
     fn pack_tensors(&self,py:Python<'_>,tensors:Vec<PyRef<'_,GpuTensor>>,cancelled:Option<Py<PyAny>>)->PyResult<GpuTensor> {
         self.join_tensors(py,tensors,cancelled)
+    }
+
+    /// 同一块显存按一行四通道像素来读，给逐像素的图像算子用。
+    #[cfg(windows)]
+    fn tensor_image(&self,tensor:&GpuTensor)->PyResult<GpuImage> {
+        if !Arc::ptr_eq(&tensor.storage.state,&self.state) { return Err(error("device_changed","GPU tensor belongs to another device")); }
+        let width=(tensor.storage.size as usize).div_ceil(16);
+        Ok(GpuImage{storage:tensor.storage.clone(),width,height:1,generation:self.state.generation,ticket:done(tensor.event),stride:width,offset:0})
     }
 }

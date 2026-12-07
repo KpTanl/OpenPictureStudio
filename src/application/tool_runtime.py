@@ -405,6 +405,17 @@ class ToolRuntime:
         with self._ai_model_prepare_lock:
             return self._prepare_denoise_ai_model()
 
+    def _denoise_model_path(self, snapshots=None):
+        """AI 降噪用的模型文件：旧位置有文件就用它；没有时用模型页装好的 NAFNet SIDD，和画质增强共用一份。"""
+        from ..core.denoiser import is_ai_model_available
+        from .tool_modules import DENOISE_MODEL_ID
+        if is_ai_model_available(str(self._ai_model_path)) or self.models is None:
+            return self._ai_model_path
+        snapshots = self.models.list() if snapshots is None else snapshots
+        snapshot = next((item for item in snapshots
+                         if item.descriptor.key.model_id == DENOISE_MODEL_ID and item.usable), None)
+        return Path(snapshot.paths[0][1]) if snapshot is not None else self._ai_model_path
+
     def _prepare_denoise_ai_model(self):
         with self._lock:
             if self._closed:
@@ -412,7 +423,7 @@ class ToolRuntime:
         from ..core.denoiser import is_ai_model_available
         from ..core.tools.denoise import DENOISE_PARAMETERS, execute as execute_denoise
         from .tool_modules import DENOISE_RESOURCE_FEATURES, denoise_required_resources
-        path = self._ai_model_path
+        path = self._denoise_model_path()
         if not is_ai_model_available(str(path)):
             return None
         try:
@@ -466,8 +477,8 @@ class ToolRuntime:
             bindings = dict(self._bindings)
             paths = dict(self._resources)
             denoise_reference = self._ai_model_reference
-            denoise_path = str(self._ai_model_path)
         model_snapshots = self.models.list() if self.models is not None else ()
+        denoise_path = str(self._denoise_model_path(model_snapshots))
         by_token = {snapshot.descriptor.key.token: snapshot for snapshot in model_snapshots}
         by_digest = {file.digest: (snapshot, file) for snapshot in model_snapshots
                      for file in snapshot.descriptor.files}
@@ -506,8 +517,12 @@ class ToolRuntime:
                     digest = next((file.digest for snapshot in model_snapshots
                         for file in snapshot.descriptor.files
                         if dict(snapshot.paths).get(file.name) == denoise_path), "")
-                required = (enrich(RequiredResource("ai", "denoise_model",
-                    digest=digest, path=denoise_path, runtime="onnxruntime")),)
+                from ..core.denoiser import is_ai_model_available
+                from .tool_modules import DENOISE_MODEL_ID
+                token = "" if is_ai_model_available(denoise_path) else next((snapshot.descriptor.key.token
+                    for snapshot in model_snapshots if snapshot.descriptor.key.model_id == DENOISE_MODEL_ID), "")
+                required = (enrich(RequiredResource("ai", "denoise_model", model_token=token,
+                    digest="" if token else digest, path="" if token else denoise_path, runtime="onnxruntime")),)
             result.append(ToolResourceSnapshot(descriptor.tool_id, descriptor.tool_id not in disabled,
                 definition.can_disable, descriptor.implementation_id, descriptor.implementation_version,
                 definition.resource_features or (ResourceFeature("basic"),), required))
@@ -1246,7 +1261,8 @@ class ToolRuntime:
         with self._lock:
             yield not self._closed and snapshot.generation == self._generation
 
-    def snapshot(self, *, require_resource_versions=False, is_cancelled=lambda: False, allow_model_gaps=False):
+    def snapshot(self, *, require_resource_versions=False, is_cancelled=lambda: False, allow_model_gaps=False,
+                 remember=False):
         if is_cancelled():
             raise CancelledError()
         with self._lock:
@@ -1270,7 +1286,7 @@ class ToolRuntime:
         model_paths = {file.digest: dict(snapshot.paths)[file.name]
                        for snapshot in self.models.list() if snapshot.usable
                        for file in snapshot.descriptor.files if file.name in dict(snapshot.paths)} if self.models else {}
-        registry = NodeRegistry()
+        registry = NodeRegistry(remember=remember)
 
         def inspect_reference(reference, settings, *, check_legacy=False, cancelled=None):
             cancelled = cancelled or dependency_cancellation.get() or is_cancelled
@@ -1628,15 +1644,26 @@ class ToolRuntime:
                                                   is_cancelled=is_cancelled)
         return result
 
-    def inspect_with_generation(self, workflow, *, require_resource_versions=False, is_cancelled=lambda: False):
+    def inspect_with_generation(self, workflow, *, require_resource_versions=False, is_cancelled=lambda: False,
+                                snapshot=None):
+        """snapshot 是本次预览共用的快照；要核对资源版本、或者快照已经过期时另取一份。"""
         self._prepare_modules(workflow)
-        snapshot = self.snapshot(require_resource_versions=require_resource_versions, is_cancelled=is_cancelled)
+        if snapshot is None or require_resource_versions or not self.is_current(snapshot.generation):
+            snapshot = self.snapshot(require_resource_versions=require_resource_versions, is_cancelled=is_cancelled)
+        elif is_cancelled():
+            raise CancelledError()
         result = inspect_workflow(workflow, snapshot.registry)
         return snapshot.generation, result
 
     def validate(self, workflow, *, allow_model_gaps=False):
         self._prepare_modules(workflow)
         return validate(workflow, self.snapshot(allow_model_gaps=allow_model_gaps).registry)
+
+    def preview_snapshot(self, workflow):
+        """一次预览从头到尾共用的快照：先按这次的工作流绑定受管模块；内容相同的工作流在这次预览里只检查一次，
+        下一次预览重新取快照、重新检查。"""
+        self._prepare_modules(workflow)
+        return self.snapshot(remember=True)
 
     def _prepare_modules(self, workflow):
         from .tool_modules import managed_module

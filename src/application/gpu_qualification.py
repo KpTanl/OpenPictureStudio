@@ -2,6 +2,8 @@ from dataclasses import replace
 import json
 import logging
 import os
+import tempfile
+from threading import Lock
 import numpy as np
 
 from ..core.contracts.gpu import DevicePixels, GpuArtifact, GpuResident
@@ -181,15 +183,74 @@ def stored_qualification(key):
         return None
 
 
+def _write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(value, ensure_ascii=False)
+    temporary = None
+    try:
+        descriptor, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
 def store_qualification(key, qualification, source_inputs, denoise):
     try:
-        path = _qualification_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps({"key": key, "qualification": qualification,
-                                         "source_inputs": [list(item) for item in source_inputs],
-                                         "denoise": denoise}, ensure_ascii=False),
-                             encoding="utf-8")
-        os.replace(temporary, path)
+        _write(_qualification_path(), {"key": key, "qualification": qualification,
+                                       "source_inputs": [list(item) for item in source_inputs], "denoise": denoise})
     except (OSError, ValueError) as error:
         logger.info("GPU 自检结果未存盘 reason=%s", error)
+
+
+def _routes_path():
+    from .storage_paths import data_root
+    return data_root() / "gpu" / "tool_routes.json"
+
+
+def _stored_routes(key, field):
+    try:
+        value = json.loads(_routes_path().read_text(encoding="utf-8"))
+        return dict(value.get(field, {})) if value["key"] == key else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def stored_footprints(key):
+    """同一显卡、驱动与版本上量到的模型会话显存（字节），键是模型文件名、大小和输入尺寸；没有时为空。"""
+    try:
+        return {str(name): int(size) for name, size in _stored_routes(key, "models").items()}
+    except (ValueError, TypeError):
+        return {}
+
+
+def stored_routes(key):
+    """同一显卡、驱动与版本上 AI 工具显卡路线的验收记录：{路线键: 记录}；没有时为空。"""
+    return {str(name): record for name, record in _stored_routes(key, "routes").items() if isinstance(record, dict)}
+
+
+_routes_lock = Lock()
+
+
+def _store_routes(key, field, update):
+    with _routes_lock:
+        value = {"key": key, "models": _stored_routes(key, "models"), "routes": _stored_routes(key, "routes")}
+        value[field] = update(value[field])
+        try:
+            _write(_routes_path(), value)
+        except (OSError, ValueError) as error:
+            logger.info("GPU 路线记录未存盘 field=%s reason=%s", field, error)
+
+
+def store_footprints(key, footprints):
+    _store_routes(key, "models", lambda _: footprints)
+
+
+def store_route(key, route, record):
+    _store_routes(key, "routes", lambda routes: {**routes, route: record})

@@ -5,6 +5,7 @@ from ..core.tools.id_photo import photo_bounds, sheet_positions, SHEET_SIZE, SHE
 from ..core.photo_engine import srgb_to_linear
 from .gpu_geometry import GpuGeometry
 from .gpu_legacy_ops import GpuLegacyOps
+from .model_tensor_metadata import shape_fits
 
 
 class GpuSegmentation:
@@ -14,14 +15,16 @@ class GpuSegmentation:
 
     def mask(self, source):
         incoming, outputs = self.layout
-        if (incoming not in ((1, 3, 320, 320), (0, 3, 320, 320))
-                or any(shape != (1, 1, 320, 320) for shape in outputs)):
+        if not shape_fits(incoming, (1, 3, 320, 320)) or not all(shape_fits(shape, (1, 1, 320, 320)) for shape in outputs):
             raise GpuExecutionError("model_layout", "Unsupported segmentation tensor layout")
         ops = self.ops
         image = ops.resize_u8(ops.encoded(source), (320, 320))
         image = ops.run(image, 5, auxiliary=ops.reduce(image))
-        spec = DeviceTensorModelSpec((320, 320), outputs, layout="nchw", input_colorspace="srgb", source_colorspace="srgb")
-        tensors = self.model("model", spec).run(DeviceTensorInput(image, "srgb"), image.resident.identity, self.cancelled)
+        spec = DeviceTensorModelSpec((320, 320), ((1, 1, 320, 320),) * len(outputs), layout="nchw",
+                                     input_colorspace="srgb", source_colorspace="srgb")
+        packed = self.model("model", spec).run(DeviceTensorInput(image, "srgb"), image.resident.identity, self.cancelled)
+        tensors = self.backend.operate(packed, "model.image", (), packed.resident.carrier.size,
+                                       lambda device, abort: device.tensor_image(packed.resident.carrier), self.cancelled, view=True)
         mask = ops.run(tensors, 6, size=(320, 320))
         summary = ops.finite(mask)
         mask = ops.run(mask, 7, auxiliary=summary)

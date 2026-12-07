@@ -231,7 +231,8 @@ class _Step:
             return 0, self.rotation[-1]
         return top + self.offset[1], bottom + self.offset[1]
 
-    def run(self, backend, source, top, bottom, cancelled, source_top=None, coefficients=None):
+    def run(self, backend, source, top, bottom, cancelled, source_top=None, coefficients=None, mask_slot=None):
+        """mask_slot：形状、套索蒙版跨帧保留时的槽位，不保留时为 None。"""
         width, count = self.size[0], bottom - top
         if self.kind == "color":
             from .gpu_color import FilterInput, GpuColor
@@ -260,23 +261,49 @@ class _Step:
             if self.kind == "crop":
                 return source
             primitives = self.shape
-            mask = backend.operate(source.gpu_image, "shape.mask", ("strip", primitives), (width, count),
-                lambda device, abort: device.shape_mask(width, count, primitives, abort, rows=(top, self.size[1])), cancelled)
-            return geometry.updated(source, geometry.op(source, "shape.alpha", ("strip", primitives), 4, [],
-                                                        (width, count), cancelled, mask), alpha=True)
+
+            def compute():
+                return backend.operate(source.gpu_image, "shape.mask", ("strip", primitives), (width, count),
+                    lambda device, abort: device.shape_mask(width, count, primitives, abort, rows=(top, self.size[1])),
+                    cancelled)
+            return self._masked(backend, geometry, source, "shape.alpha", compute, top, count, mask_slot, cancelled)
         regions, invert, radius = self.shape
-        rows = min(self.size[1], count + 2 * self.halo)
-        first = max(0, min(top - self.halo, self.size[1] - rows))
-        last = first + rows
-        mask = backend.operate(source.gpu_image, "lasso.mask", ("strip", self.shape, first, last), (width, last - first),
-            lambda device, abort: device.lasso_mask(width, last - first, regions, invert, radius, abort,
-                                                    rows=(first, self.size[1])), cancelled)
-        if (first, last) != (top, bottom):
-            whole = mask
-            mask = backend.operate(whole, "view", ("strip.mask", top - first, count), (width, count),
-                lambda device, abort: device.view(whole.resident.carrier, 0, top - first, width, count), cancelled, view=True)
-        return geometry.updated(source, geometry.op(source, "lasso.alpha", ("strip", self.shape), 4, [],
-                                                    (width, count), cancelled, mask), alpha=True)
+
+        def compute():
+            rows = min(self.size[1], count + 2 * self.halo)
+            first = max(0, min(top - self.halo, self.size[1] - rows))
+            last = first + rows
+            mask = backend.operate(source.gpu_image, "lasso.mask", ("strip", self.shape, first, last),
+                (width, last - first), lambda device, abort: device.lasso_mask(width, last - first, regions, invert,
+                                                                               radius, abort, rows=(first, self.size[1])),
+                cancelled)
+            if (first, last) == (top, bottom):
+                return mask
+            return backend.operate(mask, "view", ("strip.mask", top - first, count), (width, count),
+                lambda device, abort: device.view(mask.resident.carrier, 0, top - first, width, count), cancelled,
+                view=True)
+        return self._masked(backend, geometry, source, "lasso.alpha", compute, top, count, mask_slot, cancelled)
+
+    def _masked(self, backend, geometry, source, name, compute, top, count, slot, cancelled):
+        """乘上形状或套索蒙版。保留时整幅一张跨帧留着、按行取用，只改上游调色时蒙版不再重算；
+        四个像素存成一组，乘法与不保留时逐位相同。"""
+        width = self.size[0]
+        if slot is None:
+            mask, mode = compute(), 4
+        else:
+            packed = -(-width // 4)
+            whole = backend.mask_rows(source, slot, compute, cancelled, rows=(width, self.size[1], top),
+                                      match=self.mask_definition)
+            mask = backend.operate(whole, "view", ("strip.mask.rows", top, count), (packed, count),
+                lambda device, abort: device.view(whole.resident.carrier, 0, top, packed, count), cancelled, view=True)
+            mode = 16
+        return geometry.updated(source, geometry.op(source, name, ("strip", self.shape), mode, [], (width, count),
+                                                    cancelled, mask), alpha=True)
+
+    @property
+    def mask_definition(self):
+        """形状、套索蒙版由这几项决定，与上游的调色无关。"""
+        return self.kind, self.size, self.shape
 
 
 @dataclass(frozen=True)
@@ -481,12 +508,45 @@ class StripPlan:
         return rows
 
     def _prepare(self, frame, cancelled):
-        """各步调色要的引导滤波系数先算好、旋转共用的行块先留出显存，再按剩下的显存定每条多少行。"""
+        """各蒙版按链上顺序定下是否保留，保留的先占上显存；再算各步调色要的引导滤波系数、
+        留出旋转共用的行块；之后才按剩下的显存定每条多少行。"""
+        for index, step in enumerate(self.steps):
+            if step.kind == "color":
+                self._color_masks(frame, step, cancelled)
+            elif step.kind in ("shape", "lasso"):
+                self._mask_slot(frame, index, step, cancelled)
         for index, step in enumerate(self.steps):
             if step.kind == "color":
                 self._coefficients(frame, index, step, cancelled)
             elif step.kind == "rotate_crop":
                 self._window(frame, index, step, cancelled)
+
+    def _color_masks(self, frame, step, cancelled):
+        """一步调色用到的局部蒙版：放得进额度的先占上整幅那张的显存。键与调色时取用的相同。"""
+        from .gpu_color import strip_mask_key, strip_masks
+        width, height = step.size
+        for mask in strip_masks(step.settings):
+            key = strip_mask_key(self.backend, self.metadata.source_path, mask, step.orig, step.size, self.identity)
+            if self.backend.keeps_masks(-(-width // 4) * 16 * height, key):
+                self.backend.prepare_mask(key, step.size, None, cancelled)
+
+    def _mask_slot(self, frame, index, step, cancelled):
+        """第 index 步形状或套索蒙版跨帧保留的槽位；放不进显存缓存额度、或定义刚变时为 None，这一帧逐条现算。
+        槽位按这张图里第几个同类的步骤分，前面加减调色节点不影响；保留时先占上整幅那张的显存。
+        定义刚变的那个照样占着额度，拖动时排在后面的蒙版保不保留不跟着变。"""
+        scratch = "strip.mask.slot", id(step)
+        if scratch in frame.scratch:
+            return frame.scratch[scratch]
+        ordinal = sum(item.kind == step.kind for item in self.steps[:index])
+        slot = self.metadata.source_path, "strip.mask", step.kind, ordinal, self.identity
+        width, height = step.size
+        if (self.backend.keeps_masks(-(-width // 4) * 16 * height, slot)
+                and self.backend.mask_settled(slot, step.mask_definition)):
+            self.backend.prepare_mask(slot, step.size, step.mask_definition, cancelled)
+        else:
+            slot = None
+        frame.scratch[scratch] = slot
+        return slot
 
     def _window(self, frame, index, step, cancelled):
         """第 index 步旋转裁剪共用的旋转前行块。够用时留下一行输出块跨过的全部源图行，各块只算一次；
@@ -668,12 +728,13 @@ class StripPlan:
         if step.kind == "beauty":
             return self._beauty(frame, count - 1, step, top, bottom, cancelled)
         coefficients = self._coefficients(frame, count - 1, step, cancelled) if step.kind == "color" else None
+        mask_slot = self._mask_slot(frame, count - 1, step, cancelled) if step.kind in ("shape", "lasso") else None
         source_top, source_bottom = step.rows(top, bottom)
         source = self._run_steps(frame, count - 1, source_top, source_bottom, cancelled)
         if cancelled():
             raise CancelledError()
         with self.backend.strip_rows(source_top, step.size):
-            return step.run(self.backend, source, top, bottom, cancelled, source_top, coefficients)
+            return step.run(self.backend, source, top, bottom, cancelled, source_top, coefficients, mask_slot)
 
     def _beauty(self, frame, prefix_count, step, top, bottom, cancelled):
         slot = "strip.beauty", id(step)

@@ -291,16 +291,23 @@ class ExecutionCoordinator:
                         if source.patches:
                             with self.preparation(cancelled):
                                 source = transfers.enter_context(self.materialized(source, cancelled))
+                        admission = None
                         if graph is not None:
-                            selected, reason = self.gpu.select(source, graph, target,
+                            admission = self.gpu.select(source, graph, target,
                                 (requirement,) if requirement is not None else (),
                                 tuple(node.node_id for node in graph.nodes),
                                 workflow_identity=context.workflow_identity)
+                            selected, reason = admission
                             from .gpu_strips import is_strip
                             if selected != stage.backend_identity or reason == "gpu_strips" and not is_strip(source):
                                 from ..core.contracts.gpu import GpuExecutionError
                                 raise GpuExecutionError(reason, "GPU stage admission changed")
-                        transfers.enter_context(self.gpu.frame(stage.backend_identity, cancelled))
+                            active = replace(active, selection_reason=reason)
+                            current_execution.set(active)
+                        frame = transfers.enter_context(self.gpu.frame(stage.backend_identity, cancelled, admission=admission))
+                        if frame.selection_reason and frame.selection_reason != active.selection_reason:
+                            active = replace(active, selection_reason=frame.selection_reason)
+                            current_execution.set(active)
                         if source.gpu_image is None:
                             logger.debug("执行交接 request=%s stage=%s direction=cpu_to_gpu input=%s", context.request_id, stage.node_id, identity)
                         source = self.begin(source, active)

@@ -84,8 +84,8 @@ static void message(char* buffer, size_t capacity, const char* text) {
 
 extern "C" int ops_ort_open_tensors(const OrtApiBase* base, IDMLDevice* device, ID3D12CommandQueue* queue,
     const wchar_t* path, ID3D12Resource* input, ID3D12Resource* const* output_resources,
-    const int64_t* input_shape, const int64_t* const* output_shapes, const size_t* output_ranks,
-    size_t input_bytes, const size_t* output_bytes, size_t output_count,
+    const int64_t* input_shape, const char* const* input_dimensions, const int64_t* const* output_shapes,
+    const size_t* output_ranks, size_t input_bytes, const size_t* output_bytes, size_t output_count,
     OpsOrt** result, char* error, size_t error_capacity) noexcept {
     try {
         auto bridge = std::make_unique<OpsOrt>();
@@ -113,10 +113,9 @@ extern "C" int ops_ort_open_tensors(const OrtApiBase* base, IDMLDevice* device, 
             bridge->check(api->SetIntraOpNumThreads(options, 1));
             bridge->check(api->SetInterOpNumThreads(options, 1));
             bridge->check(api->AddSessionConfigEntry(options, "session.disable_cpu_ep_fallback", "1"));
-            for (size_t axis = 0; axis < 4; ++axis) {
-                std::string dimension = "ops_input_" + std::to_string(axis);
-                bridge->check(api->AddFreeDimensionOverrideByName(options, dimension.c_str(), input_shape[axis]));
-            }
+            for (size_t axis = 0; input_dimensions && axis < 4; ++axis)
+                if (input_dimensions[axis] && *input_dimensions[axis])
+                    bridge->check(api->AddFreeDimensionOverrideByName(options, input_dimensions[axis], input_shape[axis]));
             bridge->check(bridge->dml->SessionOptionsAppendExecutionProvider_DML1(options, device, queue));
             bridge->check(api->CreateSession(bridge->env, path, options, &bridge->session));
         } catch (...) { api->ReleaseSessionOptions(options); throw; }
@@ -161,7 +160,7 @@ extern "C" int ops_ort_open(const OrtApiBase* base, IDMLDevice* device, ID3D12Co
     const int64_t* input_shape, const int64_t* output_shape, size_t input_bytes, size_t output_bytes,
     OpsOrt** result, char* error, size_t capacity) noexcept {
     const size_t rank = 4;
-    return ops_ort_open_tensors(base, device, queue, path, input, &output, input_shape, &output_shape,
+    return ops_ort_open_tensors(base, device, queue, path, input, &output, input_shape, nullptr, &output_shape,
         &rank, input_bytes, &output_bytes, 1, result, error, capacity);
 }
 

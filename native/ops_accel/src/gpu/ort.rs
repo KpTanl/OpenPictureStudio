@@ -10,7 +10,8 @@ extern "C" {
     fn ops_ort_run(model:usize,error:*mut i8,capacity:usize)->i32;
     fn ops_ort_close(model:usize);
     fn ops_ort_open_tensors(base:*const c_void,device:*mut c_void,queue:*mut c_void,path:*const u16,input:*mut c_void,
-        outputs:*const *mut c_void,input_shape:*const i64,output_shapes:*const *const i64,output_ranks:*const usize,
+        outputs:*const *mut c_void,input_shape:*const i64,input_dimensions:*const *const i8,
+        output_shapes:*const *const i64,output_ranks:*const usize,
         input_bytes:usize,output_bytes:*const usize,output_count:usize,result:*mut usize,error:*mut i8,capacity:usize)->i32;
 }
 
@@ -78,12 +79,15 @@ impl GpuTensor {
 impl GpuDevice {
     pub(super) fn ort_model(&self,py:Python<'_>,runtime_path:&str,directml_path:&str,model_path:&str,
         input_size:(usize,usize),output_size:(usize,usize),channels:u32,nchw:bool,
-        input_srgb:bool,output_srgb:bool,scale:f32,bias:f32,tensor_shapes:Option<Vec<Vec<usize>>>)->PyResult<GpuModel> {
+        input_srgb:bool,output_srgb:bool,scale:f32,bias:f32,tensor_shapes:Option<Vec<Vec<usize>>>,
+        input_dimensions:Vec<String>)->PyResult<GpuModel> {
         if !(3..=4).contains(&channels) || !scale.is_finite() || !bias.is_finite()
             || [input_size.0,input_size.1,output_size.0,output_size.1].iter().any(|v|*v==0||*v>32768)
-            || !std::path::Path::new(model_path).is_absolute() {
+            || !std::path::Path::new(model_path).is_absolute() || !matches!(input_dimensions.len(),0|4) {
             return Err(error("model_layout","Unsupported GPU model specification"));
         }
+        let dimensions:Vec<std::ffi::CString>=input_dimensions.into_iter().map(std::ffi::CString::new).collect::<Result<_,_>>()
+            .map_err(|_|error("model_layout","Invalid GPU model dimension name"))?;
         let input_bytes=(input_size.0*input_size.1*channels as usize*4) as u64;
         let shape=|size:(usize,usize)| if nchw { vec![1,channels as i64,size.1 as i64,size.0 as i64] }
             else { vec![1,size.1 as i64,size.0 as i64,channels as i64] };
@@ -125,8 +129,10 @@ impl GpuDevice {
             let shape_pointers:Vec<_>=shapes.iter().map(|v|v.as_ptr()).collect();
             let ranks:Vec<_>=shapes.iter().map(|v|v.len()).collect();
             let sizes:Vec<_>=output_bytes.iter().map(|v|*v as usize).collect();
+            let dimension_pointers:Vec<*const i8>=dimensions.iter().map(|v|v.as_ptr()).collect();
             let status=ops_ort_open_tensors(get_base(),dml.as_raw(),queue.as_raw(),wide.as_ptr(),input.as_raw(),pointers.as_ptr(),
-                shape(input_size).as_ptr(),shape_pointers.as_ptr(),ranks.as_ptr(),input_bytes as usize,sizes.as_ptr(),output.len(),
+                shape(input_size).as_ptr(),if dimension_pointers.is_empty() {std::ptr::null()} else {dimension_pointers.as_ptr()},
+                shape_pointers.as_ptr(),ranks.as_ptr(),input_bytes as usize,sizes.as_ptr(),output.len(),
                 &mut handle,message.as_mut_ptr(),message.len());
             let waited=self.state.wait(self.state.queue.submit([]),None);
             if let Err(reason)=waited { if status==0 { ops_ort_close(handle); } return Err(reason); }

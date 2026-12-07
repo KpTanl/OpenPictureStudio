@@ -2631,12 +2631,13 @@ class MainWindow(BaseWindow):
         profile = self._runtime_service.profile()
         if profile is None:
             self._runtime_service.refresh_profile()
-        studio, gpu, capabilities = self.studio_workspace, None, None
+        studio, gpu, capabilities, tools = self.studio_workspace, None, None, ()
         if studio is not None:
+            from ..application.gpu_tool_status import ai_tool_states
             backend = studio.core.tools.execution.gpu
-            gpu, capabilities = backend.snapshot(), backend.capabilities()
+            gpu, capabilities, tools = backend.snapshot(), backend.capabilities(), ai_tool_states(studio.core.tools)
         return ComputeStatus(gpu, capabilities, profile, self._image_sources.compute.snapshot(),
-                             studio.displayed_engine() if self._is_studio_active() else None)
+                             studio.displayed_engine() if self._is_studio_active() else None, tools)
 
     def _manage_storage(self, dialog, key):
         if key in ("models", "runtimes"):

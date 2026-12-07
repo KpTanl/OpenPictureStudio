@@ -419,6 +419,10 @@ QLabel#settingRowMessage {{
     color: {t["text_caption"]};
 }}
 
+QLabel#settingRowValue {{
+    color: {t["text_secondary"]};
+}}
+
 QLabel#settingRowTitle:disabled,
 QLabel#settingRowDescription:disabled {{
     color: {t["text_disabled"]};

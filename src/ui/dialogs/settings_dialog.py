@@ -77,13 +77,15 @@ class SettingsValues:
 @dataclass(frozen=True)
 class ComputeStatus:
     """图像处理此刻用的设备：GPU 状态与能力（编辑功能还没准备好时为空）、本机配置、图像计算的线程占用，
-    以及编辑画布上这一帧由哪种设备算出（"gpu" 或 "cpu"，不在编辑时为空）。"""
+    编辑画布上这一帧由哪种设备算出（"gpu" 或 "cpu"，不在编辑时为空），
+    以及四个 AI 工具各自的状态（见 application.gpu_tool_status.ai_tool_states，显卡不可用时为空）。"""
 
     gpu: object = None
     capabilities: Optional[dict] = None
     profile: object = None
     threads: object = None
     engine: Optional[str] = None
+    ai_tools: tuple = ()
 
 
 class ShortcutEdit(QPushButton):
@@ -619,6 +621,10 @@ class SettingsDialog(BaseDialog):
         self.gpu_cache_limit_row = self.compute_section.add_row(SettingRow(self.compute_section))
         self.gpu_cache_limit = self._number((64, 65536), self._gpu_timer)
         self.gpu_cache_limit_row.add_control(self.gpu_cache_limit)
+        self.ai_section = page.add(SettingSection(page))
+        self.ai_cpu_row = self.ai_section.add_row(SettingRow(self.ai_section))
+        self.ai_runtime_button = self._button(self.ai_cpu_row, lambda: self.show_runtime(""))
+        self._ai_rows: dict[str, tuple[SettingRow, QLabel, AppleButton]] = {}
         self.memory_section = page.add(SettingSection(page))
         self.memory_usage_row = self.memory_section.add_row(SettingRow(self.memory_section))
         self.memory_usage = self._number(MemorySettings.USAGE_RANGE, self._memory_timer)
@@ -733,6 +739,8 @@ class SettingsDialog(BaseDialog):
             "recomputed less. Automatic keeps up to 2 GiB and Custom uses the limit below; neither exceeds half "
             "of the graphics memory budget."))
         self.gpu_cache_limit_row.set_text(self._tr("settings.compute.limit", "Cache limit (MiB)"))
+        self.ai_section.set_title(self._tr("settings.compute.status.ai_tools", "AI tools"))
+        self.ai_runtime_button.setText(self._tr("settings.compute.ai.manage_runtime", "Manage runtimes"))
         for control, options in ((self.compute_engine, self.IMAGE_ENGINES), (self.gpu_cache_mode, self.GPU_CACHE_MODES)):
             for index, (_, key, fallback) in enumerate(options):
                 control.setItemText(index, self._tr(key, fallback))
@@ -1026,13 +1034,17 @@ class SettingsDialog(BaseDialog):
         status = self._compute_status() if self._compute_status is not None else None
         gpu = status.gpu if status is not None else None
         ready = gpu is not None and gpu.state == "ready"
+        tools = status.ai_tools if status is not None else ()
         self.gpu_status_row.setVisible(status is not None)
+        self.ai_section.setVisible(bool(tools))
         self.cpu_status_row.setVisible(status is not None)
         self.frame_engine_row.setVisible(status is not None and status.engine is not None)
         self.gpu_memory_row.setVisible(ready)
         if status is None:
             return
         self.gpu_status_row.set_text(self._tr("settings.compute.status.gpu", "GPU"), "\n".join(self._gpu_lines(status)))
+        if tools:
+            self._project_ai_tools(tools)
         self.cpu_status_row.set_text(self._tr("settings.compute.status.cpu", "CPU"), "\n".join(self._cpu_lines(status)))
         if status.engine is not None:
             self.frame_engine_row.set_text(self._tr("settings.compute.status.frame", "Current editing view"),
@@ -1047,6 +1059,32 @@ class SettingsDialog(BaseDialog):
                 "settings.compute.status.traffic", "Since the GPU became ready: {upload} uploaded, {readback} read "
                 "back, {submissions} batches of work", upload=_size(gpu.uploaded_bytes), readback=_size(gpu.readback_bytes),
                 submissions=gpu.submissions))
+
+    def _project_ai_tools(self, tools) -> None:
+        """每个 AI 工具一行，右边写此刻用显卡还是 CPU，缺模型的一行换成安装按钮；
+        选了仅 CPU 或缺 GPU 运行环境时四个工具情况相同，只留一行说明。"""
+        shared = tools[0][1] if tools[0][1] in ("cpu", "runtime") else ""
+        self.ai_cpu_row.setVisible(bool(shared))
+        for row, _, _ in self._ai_rows.values():
+            row.setVisible(not shared)
+        if shared:
+            self.ai_cpu_row.set_text(self._tr("settings.compute.ai.all_cpu"), self._tr("settings.compute.ai." + shared))
+            self.ai_runtime_button.setVisible(shared == "runtime")
+            return
+        for tool, state, done, total in tools:
+            if tool not in self._ai_rows:
+                row = self.ai_section.add_row(SettingRow(self.ai_section))
+                value = QLabel(row)
+                value.setObjectName("settingRowValue")
+                row.add_control(value)
+                self._ai_rows[tool] = row, value, self._button(row, lambda _checked=False, tool=tool: self.show_tool(tool))
+            row, value, button = self._ai_rows[tool]
+            row.set_text(self._tr("settings.compute.ai.denoise" if tool == "denoise" else "settings.compute.feature." + tool),
+                         "" if state == "gpu" else self._tr("settings.compute.ai." + state, done=done, total=total))
+            value.setText(self._tr("settings.compute.ai.on_gpu" if state == "gpu" else "settings.compute.ai.on_cpu"))
+            value.setVisible(state != "model")
+            button.setText(self._tr("settings.compute.ai.install"))
+            button.setVisible(state == "model")
 
     def _gpu_lines(self, status) -> list[str]:
         gpu, profile = status.gpu, status.profile
@@ -1072,11 +1110,10 @@ class SettingsDialog(BaseDialog):
         features = [name for name, passed in (
             ("source", bool(capabilities.get("source_inputs"))), ("geometry", capabilities.get("geometry")),
             ("color", capabilities.get("color")), ("face", bool(capabilities.get("face_analysis")))) if passed]
-        tools = {route["reference"].tool_id for route in capabilities.get("tools", ())
-                 if route["ready"] and route["reference"].tool_id != "denoise"}
+        if any(route["ready"] and route["reference"].tool_id == "beauty" for route in capabilities.get("tools", ())):
+            features.append("beauty")
         if capabilities.get("denoise"):
-            tools.add("denoise")
-        features +=[tool for tool in ("beauty", "denoise", "bg_remove", "ai_enhance", "id_photo") if tool in tools]
+            features.append("denoise")
         if features:
             lines.append(self._tr("settings.compute.status.features", features=self._tr(
                 "settings.compute.status.separator").join(self._tr("settings.compute.feature." + name)

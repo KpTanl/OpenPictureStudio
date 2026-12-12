@@ -96,6 +96,21 @@ Exécutez le script ci-dessous dans une console PowerShell standard pour récup�
 
 </details>
 
+## Mettre à jour depuis le programme
+
+La version installée recherche une nouvelle version au plus une fois toutes les 24 heures. Vous pouvez désactiver cette option dans **Paramètres → Général**. Pour chercher tout de suite, cliquez sur **Rechercher une mise à jour** dans **Paramètres → À propos**. S’il y a une nouvelle version, cliquez à côté sur **Télécharger la mise à jour**.
+
+1. Quand une nouvelle version existe, **Nouvelle version** et son numéro apparaissent dans la barre supérieure. Cliquez dessus, puis sur **Télécharger**. Le téléchargement se fait en arrière-plan pendant que vous travaillez.
+2. Une fois le téléchargement terminé, le bouton devient **Redémarrer et mettre à jour**. Cliquez dessus : le programme se ferme, demande quoi faire des modifications non enregistrées comme d’habitude, puis se rouvre après l’installation. Vous pouvez aussi attendre : le bouton sera encore là au prochain démarrage.
+
+Vos paramètres, dossiers de données, modèles IA et projets sont conservés. Si le programme est installé pour tous les utilisateurs, Windows demande une autorisation d’administrateur.
+
+L’installateur provient des GitHub Releases de ce dépôt. Son SHA256 est vérifié avant l’installation et le fichier est supprimé s’il ne correspond pas. Si une mise à jour ne se termine pas, cliquez de nouveau sur **Redémarrer et mettre à jour** pour ouvrir l’assistant d’installation, où vous pouvez choisir le mode de mise à jour.
+
+La recherche et le téléchargement se connectent uniquement à GitHub et n’envoient que la version de l’application et les en-têtes HTTP standards.
+
+> **Version 0.17.2 et antérieures :** ces versions ouvrent seulement la page de téléchargement. Pour passer à la 0.18.0, téléchargez et lancez l’installateur vous-même une fois. Ensuite, les mises à jour se font depuis le programme.
+
 ## Mise à niveau par-dessus et réparation
 
 Les nouvelles versions s’installent directement par-dessus l’installation existante sans désinstallation préalable. Vos paramètres, dossiers de données personnalisés, modèles IA et projets `.opsproj` sont conservés.
@@ -111,8 +126,8 @@ flowchart TD
     P -->|"Fenêtre principale fermée et plug-ins actifs > 15 s"| K["Bouton Terminer les processus en arrière-plan avec confirmation"]
     P -->|"Toutes les instances fermées"| U
     K --> U
-    U -->|"Mise à jour standard"| W1["Écrit uniquement les fichiers ajoutés ou modifiés"]
-    U -->|"Réparation"| W2["Vérifie tous les fichiers et remplace les éléments absents ou altérés"]
+    U -->|"Mise à jour incrémentielle"| W1["Écrit uniquement les fichiers modifiés ou manquants ; la plus rapide"]
+    U -->|"Mise à jour complète"| W2["Réécrit tous les fichiers du programme"]
     F --> D["Installation terminée et données utilisateur conservées"]
     W1 --> D
     W2 --> D
@@ -126,14 +141,10 @@ Si une instance issue du dossier cible est active, l’assistant s’arrête sur
 
 | Mode | Cas d’usage | Vérification et écriture |
 | --- | --- | --- |
-| **Mise à jour standard** | Mise à niveau courante | Ignore les fichiers inchangés pour accélérer la mise à jour ; demande confirmation si un fichier du programme a été modifié à la main |
-| **Réparation** | Réparation de même version, installation interrompue ou fichier endommagé | Vérifie chaque fichier du manifeste d’installation et remplace les fichiers manquants, corrompus ou modifiés |
+| **Mise à jour incrémentielle** | Mise à niveau courante | Ignore les fichiers inchangés et n’écrit que les fichiers modifiés ou manquants ; demande d’abord si un fichier du programme a été altéré |
+| **Mise à jour complète** | Installation incomplète, fichiers endommagés ou réinstallation complète | Réécrit tous les fichiers du programme et remplace ceux qui ont été altérés |
 
 > **Premières versions de test :** Les anciennes versions bêta dépourvues de manifeste d’installation nécessitent de sauvegarder vos données puis de désinstaller manuellement l’ancienne version si le programme est encore présent. Si l’ancien dossier d’installation a été supprimé ou est totalement vide, vous pouvez réinstaller directement. En cas de conflit de dossier, suivez les indications de l’assistant.
-
-## Recherche de mises à jour
-
-La version installée recherche automatiquement les nouvelles versions au plus une fois toutes les 24 heures. Vous pouvez désactiver cette option dans **Paramètres → Général**, ou la lancer manuellement depuis **À propos**. Lorsqu’une version est trouvée, OPS ouvre la page de téléchargement sans jamais installer en arrière-plan. La requête n’envoie à GitHub que la version de l’application et les en-têtes HTTP standards.
 
 ## Composants d’interface et licence
 

@@ -123,9 +123,9 @@ The installer is currently unsigned; if Windows SmartScreen prompts, verify the 
 
 ### Upgrades and Version Checks
 
-Run the new installer directly over your existing installation to upgrade in place. If OPS is running, the wizard pauses on the close page—click **Close program and continue** to trigger normal exit and save prompts while preserving settings, custom folders, models, and projects. See [Installation and Upgrades](open-docs/installation.en.md) for the difference between **Standard update** and **Repair**.
+Run the new installer directly over your existing installation to upgrade in place. If OPS is running, the wizard pauses on the close page—click **Close program and continue** to trigger normal exit and save prompts while preserving settings, custom folders, models, and projects. See [Installation and Upgrades](open-docs/installation.en.md) for the difference between **Incremental update** and **Full update**.
 
-Installed builds automatically check for releases at most once every 24 hours (configurable in **Settings → General** or **About**), opening the download page for manual download. Checks transmit the app version and standard HTTP metadata to GitHub.
+Starting with 0.18.0, installed builds can update from inside the program: click **New version** in the top bar to download it, then click **Restart and update**. They check for releases at most once every 24 hours. You can turn this off in **Settings → General** or check manually in **Settings → About**. Checks and downloads connect only to GitHub and send the app version and standard HTTP metadata.
 
 ### Quick Start
 
@@ -296,7 +296,7 @@ View usage, clear caches, and change data locations in **Settings → Storage** 
 <details>
 <summary><strong>Are new versions installed automatically?</strong></summary>
 
-No. Update checks notify you and open the release download page for manual download and installation; the PowerShell script in the [installation guide](open-docs/installation.en.md) also runs only when you invoke it.
+No. New versions only show a reminder in the top bar. Nothing is downloaded until you click **Download**, and nothing is installed until you click **Restart and update**. The PowerShell script in the [installation guide](open-docs/installation.en.md) also runs only when you invoke it.
 
 </details>
 

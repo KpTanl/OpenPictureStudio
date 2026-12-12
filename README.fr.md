@@ -123,9 +123,9 @@ L’installateur n’est pas signé numériquement ; en cas d’alerte SmartScre
 
 ### Mises à niveau et recherche de versions
 
-Lancez le nouvel installateur directement par-dessus votre installation existante. Si OPS est ouvert, l’assistant propose **Fermer le programme et continuer** afin de déclencher les invites d’enregistrement normales tout en conservant paramètres, dossiers, modèles et projets. La différence entre **Mise à jour standard** et **Réparation** est détaillée dans [Installation et mises à niveau](open-docs/installation.fr.md).
+Lancez le nouvel installateur directement par-dessus votre installation existante. Si OPS est ouvert, l’assistant propose **Fermer le programme et continuer** afin de déclencher les invites d’enregistrement normales tout en conservant paramètres, dossiers, modèles et projets. La différence entre **Mise à jour incrémentielle** et **Mise à jour complète** est détaillée dans [Installation et mises à niveau](open-docs/installation.fr.md).
 
-La version installée vérifie les mises à jour au maximum toutes les 24 heures (réglable dans **Paramètres → Général** ou **À propos**) et ouvre la page de téléchargement sans installation automatique en arrière-plan.
+À partir de la 0.18.0, la version installée se met à jour depuis le programme : cliquez sur **Nouvelle version** dans la barre supérieure pour la télécharger, puis sur **Redémarrer et mettre à jour**. Elle recherche les nouvelles versions au plus une fois toutes les 24 heures. Vous pouvez désactiver cette option dans **Paramètres → Général** ou chercher manuellement dans **Paramètres → À propos**. La recherche et le téléchargement se connectent uniquement à GitHub et n’envoient que la version de l’application et les en-têtes HTTP standards.
 
 ### Prise en main rapide
 
@@ -296,7 +296,7 @@ Consultez l’occupation, videz les caches et déplacez les données dans **Para
 <details>
 <summary><strong>Les mises à jour s’installent-elles automatiquement ?</strong></summary>
 
-Non. Le contrôle signale les nouvelles versions et ouvre la page de téléchargement pour une installation manuelle ; le script PowerShell du [guide d’installation](open-docs/installation.fr.md) ne s’exécute qu’à votre initiative.
+Non. Une nouvelle version est seulement signalée dans la barre supérieure. Rien n’est téléchargé tant que vous ne cliquez pas sur **Télécharger**, et rien n’est installé tant que vous ne cliquez pas sur **Redémarrer et mettre à jour**. Le script PowerShell du [guide d’installation](open-docs/installation.fr.md) ne s’exécute qu’à votre initiative.
 
 </details>
 

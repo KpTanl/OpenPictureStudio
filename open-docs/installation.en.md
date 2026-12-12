@@ -96,6 +96,21 @@ Run the script below in a regular PowerShell window to fetch the latest release 
 
 </details>
 
+## Updating from Inside the Program
+
+Installed builds check for a new version at most once every 24 hours. You can turn this off in **Settings → General**. To check right away, click **Check for updates** in **Settings → About**. If there is a new version, click **Download update** next to it.
+
+1. When there is a new version, **New version** and its number appear in the top bar. Click it, then click **Download**. The download runs in the background while you keep editing.
+2. When the download is done, the button changes to **Restart and update**. Click it: the program closes, asks about unsaved edits as usual, and reopens once installed. You can also wait. The button is still there the next time you start the program.
+
+Your settings, data folders, AI models, and projects are kept. If the program is installed for all users, Windows asks for administrator permission.
+
+The installer comes from this repository's GitHub Releases. Its SHA256 is checked before installing, and the file is deleted if it does not match. If an update does not finish, click **Restart and update** again to open the setup wizard, where you can choose the update mode.
+
+Checking and downloading connect only to GitHub and send the app version and standard HTTP headers.
+
+> **0.17.2 and earlier:** These versions only open the download page. To move to 0.18.0, download and run the installer yourself once. After that, you can update from inside the program.
+
 ## Upgrading in Place and Repairing
 
 New releases install directly over an existing installation without uninstalling first. All settings, custom data directories, AI models, and `.opsproj` projects are preserved.
@@ -111,8 +126,8 @@ flowchart TD
     P -->|"Main window closed; only plugin processes remain > 15 s"| K["Show End background processes button with confirmation"]
     P -->|"All instances exited"| U
     K --> U
-    U -->|"Standard update"| W1["Write only new or changed files for faster upgrades"]
-    U -->|"Repair"| W2["Verify all files and replace missing or modified items"]
+    U -->|"Incremental update"| W1["Write only changed or missing files; fastest"]
+    U -->|"Full update"| W2["Rewrite every program file"]
     F --> D["Finish setup and preserve user data"]
     W1 --> D
     W2 --> D
@@ -126,14 +141,10 @@ When an instance from the target directory is running, the wizard stops on the c
 
 | Mode | When to Use | Verification & Write Behavior |
 | --- | --- | --- |
-| **Standard update** | Routine upgrades | Skips unchanged files and writes only modified or missing files; prompts if a program file was manually altered |
-| **Repair** | Same-version repairs, interrupted installs, or damaged files | Verifies every file listed in the install manifest and replaces missing, corrupted, or altered files |
+| **Incremental update** | Routine upgrades | Skips unchanged files and writes only changed or missing ones; asks first if a program file has been modified |
+| **Full update** | Incomplete installations, damaged files, or a thorough reinstall | Rewrites every program file and replaces any that were modified |
 
 > **Early beta builds:** Older beta builds without an install manifest require backing up your data and manually uninstalling first if the original program files are still present. If the old install folder has been deleted or is completely empty, you can install directly. Follow the wizard prompts if a directory conflict is reported.
-
-## Version Update Checks
-
-Installed builds check for new releases automatically at most once every 24 hours. You can disable this in **Settings → General** or check manually in **About**. When an update is found, OPS opens the download page for you to download and install manually. The request sends only the app version and standard HTTP headers to GitHub.
 
 ## UI Components and Licensing
 

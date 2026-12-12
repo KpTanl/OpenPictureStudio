@@ -32,7 +32,7 @@ En mode d’aperçu **Automatique**, le canevas s’adapte aux pixels physiques 
 
 - Les PNG 16 bits et les RAW d’appareil photo occupent environ le double par pixel par rapport au 8 bits, divisant de moitié les limites sur image entière ; la limite par côté est de 32768 px.
 - Au-delà du budget sur image entière, les flux composés d’outils compatibles avec le découpage (couleur, ombres/hautes lumières/texture/clarté/voile, masques locaux, recadrage et rotation, formes/lasso, beauté et débruitage classique qualifié) basculent automatiquement sur les bandes GPU.
-- En présence de nœuds non pris en charge par bandes (débruitage IA, amélioration IA, détourage, photo d’identité ou plug-in), l’exécution complète bascule automatiquement sur le chemin CPU.
+- Si l’image dépasse le budget plein cadre et que le traitement contient un nœud sans prise en charge des bandes (débruitage IA, amélioration IA, détourage, photo d’identité ou plug-ins), le CPU effectue tout le calcul. Dans la limite du budget, ces quatre outils IA passent par le GPU une fois l’environnement DirectML installé.
 
 ### Mémoire système et protection
 

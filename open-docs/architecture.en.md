@@ -62,7 +62,7 @@ GPU acceleration spans two coordinated paths: **built-in wgpu / D3D12 image comp
 | Crop, rotation, shape crop & lasso | Supported | Supported | GPU; rotated crops share upstream row blocks per output band |
 | Portrait beauty (grouped patches by influence bounds) | Supported | Supported | GPU; disjoint face groups compose independently |
 | Classic denoise (process version 3) | Supported | Supported | GPU if startup self-check matches CPU; otherwise logs, notifies once, and falls back to CPU |
-| AI denoise, AI enhancement, cutout & ID photo | Implemented, pending qualification | Not supported | CPU chain (optionally accelerated with DirectML runtime) |
+| AI denoise, AI enhancement, cutout & ID photo | Supported (requires the DirectML runtime) | Not supported | Checked against CPU results on first use, then GPU; CPU when the runtime is missing, results differ, or strips are needed |
 | Trusted `image/1` image plugins | — | — | Executed in CPU subprocesses per contract |
 
 > **Note:** At startup, only core source, color, and display shaders compile eagerly; remaining shaders compile sequentially on a background thread or on demand. Qualification results are cached by adapter, driver, shader compiler, app version, and native revision to speed up subsequent launches. CPU renders initial frames until the GPU is ready, then upgrades idle views automatically.

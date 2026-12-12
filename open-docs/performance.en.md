@@ -32,7 +32,7 @@ In **Automatic** preview mode, canvas rendering scales to physical display pixel
 
 - 16-bit PNGs and camera RAW files require roughly twice the per-pixel memory of 8-bit images, halving full-frame limits accordingly; the per-side limit is 32768 px.
 - When full-size processing exceeds single-card full-frame limits, workflows composed of strip-capable tools (color grading, shadows/highlights/texture/clarity/dehaze, local masks, crop & rotation, shapes/lasso, portrait beauty, and qualified classic denoise) automatically switch to GPU strips.
-- Workflows containing non-strip nodes (AI denoise, AI enhancement, cutout, ID photo, or plugins) fall back seamlessly to the complete CPU path when full-frame VRAM is exceeded.
+- When the image exceeds the full-frame budget and the workflow contains a node without strip support (AI denoise, AI enhancement, cutout, ID photo, or plugins), the CPU handles the whole calculation. Within the budget, these four AI tools run on the GPU once the DirectML runtime is installed.
 
 ### System Memory Policy
 

@@ -62,7 +62,7 @@ L’accélération GPU repose sur deux voies coordonnées : le **calcul d’imag
 | Recadrage, rotation, forme et lasso | Pris en charge | Pris en charge | GPU ; la rotation partage les blocs de lignes en amont par bande |
 | Retouche de portrait (correctifs groupés par zone d’influence) | Pris en charge | Pris en charge | GPU ; les groupes disjoints s’appliquent indépendamment |
 | Réduction du bruit classique (version de traitement 3) | Pris en charge | Pris en charge | GPU si l’autotest correspond au CPU ; sinon journalise, avertit une fois et bascule sur CPU |
-| Débruitage IA, amélioration IA, détourage et photo d’identité | Implémenté, qualification en attente | Non pris en charge | Chaîne CPU (avec accélération DirectML facultative) |
+| Débruitage IA, amélioration IA, détourage et photo d’identité | Pris en charge (environnement DirectML requis) | Non pris en charge | Comparaison avec le CPU à la première utilisation, puis GPU ; CPU si l’environnement manque, si les résultats diffèrent ou si des bandes sont nécessaires |
 | Plug-ins d’image de confiance `image/1` | — | — | Sous-processus CPU selon le contrat |
 
 > **Remarque :** Au démarrage, seuls les shaders essentiels (source, couleur, affichage) sont compilés immédiatement ; les autres sont compilés en arrière-plan ou à la demande. Les résultats de qualification sont enregistrés par carte, pilote, compilateur de shaders, version de l’application et révision native. Le CPU assure l’affichage initial jusqu’à ce que le GPU soit prêt, puis met automatiquement à jour la vue au repos.

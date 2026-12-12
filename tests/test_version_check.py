@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from src.application import version_check
+from src.application import github_release, version_check
 from src.application.version_check import UpdateState, VersionCheckService
 from src.ui.services import version_check_runner
 from src.ui.services.version_check_runner import VersionCheckRunner
@@ -82,13 +82,13 @@ class Redirect:
 ])
 def test_latest_release_redirect_is_read_from_the_public_repository(monkeypatch, location, expected):
     opener = type("Opener", (), {"open": lambda self, request, timeout: Redirect(location)})()
-    monkeypatch.setattr(version_check, "build_opener", lambda *handlers: opener)
-    assert version_check.DOWNLOAD_URL == "https://github.com/KpTanl/OpenPictureStudio/releases/latest"
+    monkeypatch.setattr(github_release, "build_opener", lambda *handlers: opener)
+    assert github_release.DOWNLOAD_URL == "https://github.com/KpTanl/OpenPictureStudio/releases/latest"
     if expected.startswith("update.error."):
         with pytest.raises(ValueError, match=expected.replace(".", r"\.")):
-            version_check.query_version(lambda: False)
+            github_release.query_version(lambda: False)
     else:
-        assert version_check.query_version(lambda: False) == expected
+        assert github_release.query_version(lambda: False) == expected
 
 
 def test_cancelled_automatic_check_never_queries(tmp_path, monkeypatch):

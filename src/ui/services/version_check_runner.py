@@ -10,9 +10,9 @@ from PySide6.QtCore import QObject, QSettings, QTimer, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
 from ...utils.app_info import APP_NAME
+from ...application.github_release import DOWNLOAD_URL, newer
 from ...application.storage_paths import bootstrap_root
-from ...application.version_check import (CHECK_INTERVAL, DOWNLOAD_URL, QUIET_SECONDS, UpdateState,
-                                           VersionCheckService, newer)
+from ...application.version_check import CHECK_INTERVAL, QUIET_SECONDS, UpdateState, VersionCheckService
 
 logger = logging.getLogger(__name__)
 FIRST_CHECK_DELAY_MS = 30000

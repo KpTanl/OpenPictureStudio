@@ -22,7 +22,7 @@ from ...application.image_display_settings import ImageDisplaySettings
 from ...application.image_compute_settings import ImageComputeSettings
 from ...application.memory_settings import GIB, MemorySettings, MemoryState
 from ...application.studio_preload import StudioPreloadSettings
-from ...application.version_check import newer
+from ...application.github_release import newer
 from ...core.contracts.image_display import CanvasBackground, NonRawDisplayMode, RawDisplayMode
 from ..base_window import STARTUP_LAST, STARTUP_MAXIMIZED, STARTUP_SIZES, BaseDialog
 from .about_page import AboutPage

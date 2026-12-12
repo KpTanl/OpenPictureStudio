@@ -2,34 +2,16 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-import http.client
 import logging
 import math
-import re
-import ssl
 import time
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from ..utils.app_info import APP_VERSION
+from .github_release import is_version, newer, query_version, version_parts
 from .storage_paths import file_lock
 
 logger = logging.getLogger(__name__)
-DOWNLOAD_URL = "https://github.com/KpTanl/OpenPictureStudio/releases/latest"
 CHECK_INTERVAL = 24 * 60 * 60
 QUIET_SECONDS = 7 * 24 * 60 * 60  # 「7 天内不再提醒更新」
-_VERSION = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
-
-
-def version_parts(value):
-    if not isinstance(value, str) or not _VERSION.fullmatch(value):
-        raise ValueError("update.error.version")
-    return tuple(int(part) for part in value.split("."))
-
-
-def newer(value, current=APP_VERSION):
-    return version_parts(value) > version_parts(current)
 
 
 @dataclass(frozen=True)
@@ -53,52 +35,6 @@ class UpdateState:
 
     def quiet(self, now=None):
         return (time.time() if now is None else now) < self.quiet_until
-
-
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def query_version(is_cancelled):
-    if is_cancelled():
-        raise InterruptedError
-    request = Request(DOWNLOAD_URL, headers={"User-Agent": f"OpenPictureStudio/{APP_VERSION}"})
-    response = None
-    try:
-        try:
-            response = build_opener(_NoRedirect()).open(request, timeout=10)
-        except HTTPError as error:
-            response = error
-        if is_cancelled():
-            raise InterruptedError
-        if response.code == 404:
-            raise ValueError("update.error.unavailable")
-        if response.code != 302:
-            raise ValueError("update.error.response")
-        location = response.headers.get("Location", "")
-        if len(location) > 512:
-            raise ValueError("update.error.response")
-        url = urlsplit(location)
-        prefix = "/KpTanl/OpenPictureStudio/releases/tag/v"
-        if (url.scheme != "https" or url.netloc != "github.com" or url.query or url.fragment
-                or not url.path.startswith(prefix)):
-            raise ValueError("update.error.response")
-        version = url.path[len(prefix):]
-        version_parts(version)
-        return version
-    except URLError as error:
-        reason = "certificate" if isinstance(error.reason, ssl.SSLError) else "network"
-        raise ValueError(f"update.error.{reason}") from error
-    except ValueError as error:
-        if str(error).startswith("update.error."):
-            raise
-        raise ValueError("update.error.response") from error
-    except (OSError, http.client.HTTPException) as error:
-        raise ValueError("update.error.network") from error
-    finally:
-        if response is not None:
-            response.close()
 
 
 class VersionCheckService:
@@ -165,7 +101,7 @@ class VersionCheckService:
     def save(self, values, is_cancelled):
         """保存提醒偏好：enabled、skipped_version（空串表示不跳过）、quiet_until_utc（0 表示不静默）。"""
         checks = {"enabled": lambda value: type(value) is bool,
-                  "skipped_version": lambda value: value == "" or _VERSION.fullmatch(str(value)) is not None,
+                  "skipped_version": lambda value: value == "" or is_version(value),
                   "quiet_until_utc": lambda value: type(value) in (int, float) and math.isfinite(value) and value >= 0}
         if not values or any(key not in checks or not checks[key](value) for key, value in values.items()):
             raise ValueError("update.error.settings")

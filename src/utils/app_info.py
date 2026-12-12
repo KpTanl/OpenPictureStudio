@@ -1,2 +1,2 @@
-APP_VERSION = "0.17.2"
+APP_VERSION = "0.18.0"
 APP_NAME = "OpenPictureStudio"

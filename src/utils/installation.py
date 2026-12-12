@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 from .app_info import APP_NAME
 
@@ -14,6 +15,7 @@ APPLICATION_MUTEX = "Global\\OpenPictureStudioApp"
 MAINTENANCE_MUTEX = "Global\\OpenPictureStudioMaintenance"
 ADMISSION_MUTEX = "Global\\OpenPictureStudioAdmission"
 PENDING_NAME = ".install-pending.txt"
+AFTER_UPDATE = "--after-update"
 _handles = []
 
 
@@ -86,6 +88,13 @@ def _maintenance_active(kernel):
     return False
 
 
+def _await_maintenance(kernel):
+    """安装程序重新打开程序时自己还在收尾：最多等 30 秒，等它退出。"""
+    deadline = time.monotonic() + 30
+    while _maintenance_active(kernel) and time.monotonic() < deadline:
+        time.sleep(0.25)
+
+
 @contextmanager
 def _admission(kernel, name):
     handle = _create_mutex(kernel, name)
@@ -131,6 +140,9 @@ def guard_startup():
     handles = []
     try:
         kernel = _kernel()
+        if AFTER_UPDATE in sys.argv:
+            sys.argv.remove(AFTER_UPDATE)
+            _await_maintenance(kernel)
         with _admission(kernel, ADMISSION_MUTEX):
             if _maintenance_active(kernel):
                 raise RuntimeError("update.startup.maintenance")

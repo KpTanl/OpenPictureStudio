@@ -70,21 +70,21 @@ en.OpsManifestVersion=The installed version and manifest do not match.
 zh_CN.OpsManifestVersion=已安装的版本与安装清单不一致。
 fr.OpsManifestVersion=La version installée et le manifeste ne correspondent pas.
 
-en.OpsManifestUseRepair=The installation manifest is missing or damaged. Run the installer for the installed version and choose Repair.
-zh_CN.OpsManifestUseRepair=安装清单缺失或损坏。请运行与已安装版本相同的安装包，并选择查漏安装。
-fr.OpsManifestUseRepair=Le manifeste d'installation est absent ou endommagé. Exécutez le programme d'installation de la version installée et choisissez Réparation.
+en.OpsManifestUseRepair=The installation manifest is missing or damaged. Run the installer for the installed version and choose Full update.
+zh_CN.OpsManifestUseRepair=安装清单缺失或损坏。请运行与已安装版本相同的安装包，并选择全面覆盖更新。
+fr.OpsManifestUseRepair=Le manifeste d'installation est absent ou endommagé. Exécutez le programme d'installation de la version installée et choisissez Mise à jour complète.
 
-en.OpsManifestMissing=This installation has no manifest. Run the installer for the installed version and choose Repair. For an older beta, back up your data and uninstall it manually. Directory: %1
-zh_CN.OpsManifestMissing=这个安装没有安装清单。请运行与已安装版本相同的安装包，并选择查漏安装。如果是早期测试版，请备份资料后手动卸载。目录：%1
-fr.OpsManifestMissing=Cette installation n'a pas de manifeste. Exécutez le programme d'installation de la version installée et choisissez Réparation. Pour une ancienne bêta, sauvegardez vos données et désinstallez-la manuellement. Dossier : %1
+en.OpsManifestMissing=This installation has no manifest. Run the installer for the installed version and choose Full update. For an older beta, back up your data and uninstall it manually. Directory: %1
+zh_CN.OpsManifestMissing=这个安装没有安装清单。请运行与已安装版本相同的安装包，并选择全面覆盖更新。如果是早期测试版，请备份资料后手动卸载。目录：%1
+fr.OpsManifestMissing=Cette installation n'a pas de manifeste. Exécutez le programme d'installation de la version installée et choisissez Mise à jour complète. Pour une ancienne bêta, sauvegardez vos données et désinstallez-la manuellement. Dossier : %1
 
 en.OpsManifestReadNew=Cannot read the new installation manifest.
 zh_CN.OpsManifestReadNew=无法读取新的安装清单。
 fr.OpsManifestReadNew=Impossible de lire le nouveau manifeste d'installation.
 
-en.OpsRepairNeedsSameVersion=The installation manifest is missing or damaged. Run the installer for version %1 and choose Repair.
-zh_CN.OpsRepairNeedsSameVersion=安装清单缺失或损坏。请运行 %1 版本的安装包，并选择查漏安装。
-fr.OpsRepairNeedsSameVersion=Le manifeste d'installation est absent ou endommagé. Exécutez le programme d'installation de la version %1 et choisissez Réparation.
+en.OpsRepairNeedsSameVersion=The installation manifest is missing or damaged. Run the installer for version %1 and choose Full update.
+zh_CN.OpsRepairNeedsSameVersion=安装清单缺失或损坏。请运行 %1 版本的安装包，并选择全面覆盖更新。
+fr.OpsRepairNeedsSameVersion=Le manifeste d'installation est absent ou endommagé. Exécutez le programme d'installation de la version %1 et choisissez Mise à jour complète.
 
 en.OpsTwoModes=Two installation modes share this directory. Back up your data and separate the installations first.
 zh_CN.OpsTwoModes=两种安装模式共用了这个目录。请先备份资料并分开这两个安装。
@@ -114,13 +114,13 @@ en.OpsUnknownFile=Back up and move this unrecognized file before continuing: %1
 zh_CN.OpsUnknownFile=发现无法识别的文件。请备份并移走后继续：%1
 fr.OpsUnknownFile=Sauvegardez et déplacez ce fichier non reconnu avant de continuer : %1
 
-en.OpsModifiedFile=This program file has been modified. Back it up and move it before continuing, or choose Repair in the installer: %1
-zh_CN.OpsModifiedFile=这个程序文件已被改动。请备份并移走后继续，或在安装程序中选择查漏安装：%1
-fr.OpsModifiedFile=Ce fichier du programme a été modifié. Sauvegardez-le et déplacez-le avant de continuer, ou choisissez Réparation dans le programme d'installation : %1
+en.OpsModifiedFile=This program file has been modified. Back it up and move it before continuing, or choose Full update in the installer: %1
+zh_CN.OpsModifiedFile=这个程序文件已被改动。请备份并移走后继续，或在安装程序中选择全面覆盖更新：%1
+fr.OpsModifiedFile=Ce fichier du programme a été modifié. Sauvegardez-le et déplacez-le avant de continuer, ou choisissez Mise à jour complète dans le programme d'installation : %1
 
-en.OpsAskRepair=%1 program file(s) are damaged or modified, for example:%n%2%n%nSwitch to Repair and replace them?
-zh_CN.OpsAskRepair=发现 %1 个程序文件已损坏或被改动，例如：%n%2%n%n是否改用查漏安装替换这些文件？
-fr.OpsAskRepair=%1 fichier(s) du programme sont endommagés ou modifiés, par exemple :%n%2%n%nPasser en mode Réparation pour les remplacer ?
+en.OpsAskRepair=%1 program file(s) are damaged or modified, for example:%n%2%n%nSwitch to Full update and replace them?
+zh_CN.OpsAskRepair=发现 %1 个程序文件已损坏或被改动，例如：%n%2%n%n是否改用全面覆盖更新替换这些文件？
+fr.OpsAskRepair=%1 fichier(s) du programme sont endommagés ou modifiés, par exemple :%n%2%n%nPasser à la Mise à jour complète pour les remplacer ?
 
 en.OpsRepairDeclined=Installation stopped. No program files have been changed.
 zh_CN.OpsRepairDeclined=已停止安装。程序文件没有改动。
@@ -210,13 +210,13 @@ en.OpsReadyUpgrade=Update: %1 -> %2
 zh_CN.OpsReadyUpgrade=升级：%1 -> %2
 fr.OpsReadyUpgrade=Mise à jour : %1 -> %2
 
-en.OpsReadyStandard=Method: Standard update
-zh_CN.OpsReadyStandard=覆盖方式：标准覆盖
-fr.OpsReadyStandard=Mode : Mise à jour standard
+en.OpsReadyStandard=Method: Incremental update
+zh_CN.OpsReadyStandard=覆盖方式：增量更新
+fr.OpsReadyStandard=Mode : Mise à jour incrémentielle
 
-en.OpsReadyThorough=Method: Repair
-zh_CN.OpsReadyThorough=覆盖方式：查漏安装
-fr.OpsReadyThorough=Mode : Réparation
+en.OpsReadyThorough=Method: Full update
+zh_CN.OpsReadyThorough=覆盖方式：全面覆盖更新
+fr.OpsReadyThorough=Mode : Mise à jour complète
 
 en.OpsVersionMismatch=The installer and program versions do not match.
 zh_CN.OpsVersionMismatch=安装程序与程序文件的版本不一致。
@@ -290,13 +290,13 @@ en.OpsModePrompt=OpenPictureStudio is already installed.
 zh_CN.OpsModePrompt=已安装 OpenPictureStudio。
 fr.OpsModePrompt=OpenPictureStudio est déjà installé.
 
-en.OpsModeStandard=Standard update: writes only new, changed, or missing files. Asks first if a program file has been modified.
-zh_CN.OpsModeStandard=标准覆盖：只写入有变化或缺失的文件。发现程序文件被改动时先询问。
-fr.OpsModeStandard=Mise à jour standard : écrit uniquement les fichiers nouveaux, modifiés ou manquants. Demande d'abord si un fichier du programme a été altéré.
+en.OpsModeStandard=Incremental update: writes only changed or missing files, so it is the fastest. Asks first if a program file has been modified.
+zh_CN.OpsModeStandard=增量更新：只写入有变化或缺失的文件，最快。发现程序文件被改过时先询问。
+fr.OpsModeStandard=Mise à jour incrémentielle : écrit uniquement les fichiers modifiés ou manquants, c'est la plus rapide. Demande d'abord si un fichier du programme a été altéré.
 
-en.OpsModeRepair=Repair: for an incomplete program. Checks each program file and replaces missing, damaged, or modified files. Program files changed by hand will be replaced.
-zh_CN.OpsModeRepair=查漏安装：程序不完整时使用。逐个核对并替换缺失、损坏或被改动的程序文件。手动改过的程序文件会被替换。
-fr.OpsModeRepair=Réparation : pour un programme incomplet. Vérifie chaque fichier du programme et remplace ceux qui sont manquants, endommagés ou modifiés. Les fichiers du programme modifiés à la main seront remplacés.
+en.OpsModeRepair=Full update: rewrites every program file and replaces any that were modified. Use it when the installation is incomplete, files are damaged, or you want a thorough reinstall.
+zh_CN.OpsModeRepair=全面覆盖更新：重写全部程序文件，被改过的也一律替换。适合安装不完整、文件受损或想彻底重装时使用。
+fr.OpsModeRepair=Mise à jour complète : réécrit tous les fichiers du programme et remplace ceux qui ont été altérés. À utiliser si l'installation est incomplète, si des fichiers sont endommagés ou pour tout réinstaller.
 
 en.OpsCloseTitle=Close OpenPictureStudio
 zh_CN.OpsCloseTitle=关闭 OpenPictureStudio

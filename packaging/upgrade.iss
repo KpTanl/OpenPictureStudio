@@ -5,6 +5,8 @@ const
   PendingName = '.install-pending.txt';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2C4B7A-1D3E-4C9A-9B6F-A0B1C2D3E4F5}_is1';
   MaxAppPath = 140;
+  UpdateExitPolls = 120;
+  HashBlockBytes = 1048576;
 
 type
   TProgramFile = record
@@ -15,17 +17,19 @@ type
     SizeHigh, SizeLow, TimeHigh, TimeLow: LongWord;
   end;
   TProgramFiles = array of TProgramFile;
+  TDigest = array[0..31] of Byte;
 
 var
   OldFiles, NewFiles: TProgramFiles;
   OldLines, NewLines: TArrayOfString;
-  OldVersion, NewManifestHash, RegisteredVersion, PreflightVersion, Uninstaller, ConfirmedDowngrade, FirstMismatch: String;
+  OldVersion, RecoveryTarget, SetupHash, RegisteredVersion, PreflightVersion, Uninstaller, ConfirmedDowngrade, FirstMismatch: String;
   MaintenanceHandle: THandle;
-  Repairing, Prepared, Completed, LegacyRegistrationOnly, RepairSelected, BaselineFromPackage, RebuildUninstallLog: Boolean;
+  Repairing, Prepared, Completed, LegacyRegistrationOnly, RepairSelected, BaselineFromPackage, RebuildUninstallLog, ReopenProgram: Boolean;
   VerificationPage: TOutputProgressWizardPage;
   ModePage: TInputOptionWizardPage;
   Verifying, VerificationCancelled, CollectMismatches: Boolean;
-  Verified: array of Boolean;
+  Kept: array of THandle;
+  HashBlock: AnsiString;
   FilesSeen, FirstRoundFiles, Mismatches: Integer;
 
 function CreateMutexEx(Attributes: LongWord; Name: String; Flags, Access: LongWord): THandle;
@@ -44,6 +48,18 @@ function GetFileAttributes(Name: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
 function PathIsDirectoryEmpty(Name: String): BOOL;
   external 'PathIsDirectoryEmptyW@shlwapi.dll stdcall';
+function CreateFile(Name: String; Access, Share, Security, Disposition, Flags: LongWord; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function ReadFile(Handle: THandle; Buffer: AnsiString; Size: LongWord; var Count: LongWord; Overlapped: LongWord): BOOL;
+  external 'ReadFile@kernel32.dll stdcall';
+function BCryptCreateHash(Algorithm: LongWord; var Hash: THandle; State, StateSize, Secret, SecretSize, Flags: LongWord): LongWord;
+  external 'BCryptCreateHash@bcrypt.dll stdcall';
+function BCryptHashData(Hash: THandle; Data: AnsiString; Size, Flags: LongWord): LongWord;
+  external 'BCryptHashData@bcrypt.dll stdcall';
+function BCryptFinishHash(Hash: THandle; var Digest: TDigest; Size, Flags: LongWord): LongWord;
+  external 'BCryptFinishHash@bcrypt.dll stdcall';
+function BCryptDestroyHash(Hash: THandle): LongWord;
+  external 'BCryptDestroyHash@bcrypt.dll stdcall';
 
 procedure Fail(Name: String);
 begin
@@ -53,6 +69,48 @@ end;
 procedure FailWith(Name, Value: String);
 begin
   RaiseException(FmtMessage(CustomMessage(Name), [Value]));
+end;
+
+{ No one can write, replace or delete the file while this handle is open. }
+function OpenForHash(Name: String): THandle;
+begin
+  Result := CreateFile(Name, $80000000, 1, 0, 3, $08000000, 0);
+  if Result = THandle(-1) then FailWith('OpsInspect', Name);
+end;
+
+{ SHA-256 from Windows. Setup reads the whole program folder, and GetSHA256OfFile takes about four times as long. }
+function HandleHash(Handle: THandle; Name: String): String;
+var Hash: THandle; Count: LongWord; Digest: TDigest; I: Integer;
+begin
+  Result := '';
+  if HashBlock = '' then SetLength(HashBlock, HashBlockBytes);
+  if BCryptCreateHash($41, Hash, 0, 0, 0, 0, 0) <> 0 then FailWith('OpsInspect', Name);
+  try
+    repeat
+      if not ReadFile(Handle, HashBlock, HashBlockBytes, Count, 0) then FailWith('OpsInspect', Name);
+      if BCryptHashData(Hash, HashBlock, Count, 0) <> 0 then FailWith('OpsInspect', Name);
+    until Count = 0;
+    if BCryptFinishHash(Hash, Digest, 32, 0) <> 0 then FailWith('OpsInspect', Name);
+  finally
+    BCryptDestroyHash(Hash);
+  end;
+  for I := 0 to 31 do Result := Result + Lowercase(Format('%.2x', [Digest[I]]));
+end;
+
+function FileHash(Name: String): String;
+var Handle: THandle;
+begin
+  Handle := OpenForHash(Name);
+  try Result := HandleHash(Handle, Name); finally CloseHandle(Handle); end;
+end;
+
+procedure ReleaseKept;
+var I: Integer;
+begin
+  for I := 0 to GetArrayLength(Kept) - 1 do begin
+    if Kept[I] <> 0 then CloseHandle(Kept[I]);
+    Kept[I] := 0;
+  end;
 end;
 
 function SharedMutex(Name: String; Exclusive: Boolean): THandle;
@@ -121,6 +179,26 @@ begin
     if GetArrayLength(LocalProcesses) > 0 then Fail('OpsRunning');
   finally
     ReleaseMutex(Gate); CloseHandle(Gate);
+  end;
+end;
+
+function SwitchGiven(Name: String): Boolean;
+var I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then Result := True;
+end;
+
+{ The program starts this installer and then closes itself, so it may still be saving when Setup gets here. }
+procedure WaitForProgram;
+var Polls: Integer;
+begin
+  Stage('waiting for the program to close');
+  Polls := 0;
+  while ProgramRunning and (Polls < UpdateExitPolls) do begin
+    Sleep(PollMilliseconds);
+    Polls := Polls + 1;
   end;
 end;
 
@@ -306,7 +384,7 @@ var I: Integer; Mode: String;
 begin
   Mode := 'user'; if IsAdminInstallMode then Mode := 'machine64';
   SetArrayLength(Result, GetArrayLength(OldLines) + 5);
-  Result[0] := 'OPS-PENDING' + #9 + '1'; Result[1] := 'target' + #9 + NewManifestHash;
+  Result[0] := 'OPS-PENDING' + #9 + '1'; Result[1] := RecoveryTarget + #9 + SetupHash;
   Result[2] := 'mode' + #9 + Mode; Result[3] := 'root' + #9 + NormalPath(ExpandConstant('{app}'));
   Result[4] := 'phase' + #9 + 'installing';
   for I := 0 to GetArrayLength(OldLines) - 1 do Result[I + 5] := OldLines[I];
@@ -388,14 +466,14 @@ begin
   Entry.TimeHigh := Item.LastWriteTime.dwHighDateTime; Entry.TimeLow := Item.LastWriteTime.dwLowDateTime;
 end;
 
-{ Nothing runs between the rounds and the maintenance marker is held, so Standard compares what the file system
+{ The files Standard keeps have been open since the first round, so it compares what the file system
   already reports. Repair hashes again because it is about to trust what the first round found. }
 procedure Recheck(var Entry: TProgramFile; var Item: TFindRec; Name: String);
 begin
   if not Entry.Seen then FailWith('OpsTreeChanged', Name);
   if RepairSelected then begin
     ShowInstallFile(Name);
-    if CompareText(GetSHA256OfFile(AddBackslash(ExpandConstant('{app}')) + Name), Entry.Actual) <> 0 then
+    if CompareText(FileHash(AddBackslash(ExpandConstant('{app}')) + Name), Entry.Actual) <> 0 then
       FailWith('OpsTreeChanged', Name);
   end else if (Entry.SizeHigh <> Item.SizeHigh) or (Entry.SizeLow <> Item.SizeLow)
       or (Entry.TimeHigh <> Item.LastWriteTime.dwHighDateTime) or (Entry.TimeLow <> Item.LastWriteTime.dwLowDateTime) then
@@ -403,7 +481,7 @@ begin
 end;
 
 procedure CheckFile(Name: String; var Item: TFindRec; Rechecking: Boolean);
-var Hash: String; OldIndex, NewIndex, Total: Integer; Known: Boolean;
+var Hash, Path: String; Handle: THandle; OldIndex, NewIndex, Total: Integer; Known: Boolean;
 begin
   if Verifying then begin
     Total := GetArrayLength(NewFiles);
@@ -422,7 +500,16 @@ begin
     Exit;
   end;
   Known := False;
-  Hash := GetSHA256OfFile(AddBackslash(ExpandConstant('{app}')) + Name);
+  Path := AddBackslash(ExpandConstant('{app}')) + Name;
+  Handle := OpenForHash(Path);
+  try
+    Hash := HandleHash(Handle, Path);
+    { A file that is already right stays open until the installation finishes. }
+    if (NewIndex >= 0) and (OldIndex >= 0) and (Uninstaller <> '') and not RebuildUninstallLog then
+      if CompareText(Hash, NewFiles[NewIndex].Hash) = 0 then begin Kept[NewIndex] := Handle; Handle := 0; end;
+  finally
+    if Handle <> 0 then CloseHandle(Handle);
+  end;
   if OldIndex >= 0 then Known := CompareText(Hash, OldFiles[OldIndex].Hash) = 0;
   if Repairing and (NewIndex >= 0) then Known := Known or (CompareText(Hash, NewFiles[NewIndex].Hash) = 0);
   if not Known and not RepairSelected then begin
@@ -430,11 +517,8 @@ begin
     if Mismatches = 0 then FirstMismatch := Name;
     Mismatches := Mismatches + 1;
   end;
-  if NewIndex >= 0 then begin
-    Verified[NewIndex] := (Uninstaller <> '') and not RebuildUninstallLog and (OldIndex >= 0)
-        and (CompareText(Hash, NewFiles[NewIndex].Hash) = 0);
-    Remember(NewFiles[NewIndex], Item, Hash);
-  end else Remember(OldFiles[OldIndex], Item, Hash);
+  if NewIndex >= 0 then Remember(NewFiles[NewIndex], Item, Hash)
+  else Remember(OldFiles[OldIndex], Item, Hash);
 end;
 
 procedure WalkTree(Relative: String; Rechecking: Boolean);
@@ -512,7 +596,8 @@ begin
     CheckPlain(ExpandConstant('{app}\') + PendingName);
     if not LoadStringsFromFile(ExpandConstant('{app}\') + PendingName, Lines) then Fail('OpsRecoveryRead');
     if GetArrayLength(Lines) < 5 then Fail('OpsRecoveryDamaged');
-    if (Lines[0] <> 'OPS-PENDING' + #9 + '1') or (Lines[1] <> 'target' + #9 + NewManifestHash)
+    if (Lines[0] <> 'OPS-PENDING' + #9 + '1')
+        or ((Lines[1] <> RecoveryTarget) and (Lines[1] <> RecoveryTarget + #9 + SetupHash))
         or (Lines[2] <> 'mode' + #9 + Mode) or (CompareText(Lines[3], 'root' + #9 + NormalPath(ExpandConstant('{app}'))) <> 0)
         or (Lines[4] <> 'phase' + #9 + 'installing') then
       Fail('OpsRecoveryMismatch');
@@ -669,7 +754,7 @@ begin
   Name := ExpandConstant(CurrentFileName);
   Delete(Name, 1, Length(AddBackslash(ExpandConstant('{app}'))));
   Index := FindProgramFile(NewFiles, Name);
-  if Index >= 0 then Result := not Verified[Index];
+  if Index >= 0 then Result := Kept[Index] = 0;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfoInfo, MemoTypeInfoInfo, MemoComponentsInfoInfo, MemoGroupInfoInfo, MemoTasksInfoInfo: String): String;
@@ -702,9 +787,11 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Version, Failure: String;
 begin
-  Result := ''; Prepared := False;
+  Result := ''; Prepared := False; ReopenProgram := False;
   try
+    if SwitchGiven('/OPSUPDATE') then WaitForProgram;
     CheckApplication;
+    ReopenProgram := SwitchGiven('/OPSUPDATE') and not FileExists(ExpandConstant('{app}\') + PendingName);
     ReadIdentity;
     if (RegisteredVersion = '') and (Length(ExpandConstant('{app}')) > MaxAppPath) then
       FailWith('OpsPathTooLong', IntToStr(MaxAppPath));
@@ -712,15 +799,16 @@ begin
     CheckStorage;
     Stage('reading the new manifest');
     ExtractTemporaryFile(ManifestName);
-    NewManifestHash := GetSHA256OfFile(ExpandConstant('{tmp}\') + ManifestName);
+    RecoveryTarget := 'target' + #9 + FileHash(ExpandConstant('{tmp}\') + ManifestName) + #9 + '{#AppVersion}';
+    SetupHash := FileHash(ExpandConstant('{srcexe}'));
     if not LoadStringsFromFile(ExpandConstant('{tmp}\') + ManifestName, NewLines) then Fail('OpsManifestReadNew');
     ReadManifest(NewLines, NewFiles, Version);
     if Version <> '{#AppVersion}' then Fail('OpsVersionMismatch');
     ReadBaseline;
+    ReopenProgram := SwitchGiven('/OPSUPDATE');
     RebuildUninstallLog := (Uninstaller <> '') and not UninstallLogUsable;
     if (RegisteredVersion = '') and not Repairing then RepairSelected := False;
-    SetArrayLength(Verified, 0);
-    SetArrayLength(Verified, GetArrayLength(NewFiles));
+    SetArrayLength(Kept, GetArrayLength(NewFiles));
     FilesSeen := 0; Mismatches := 0; FirstMismatch := '';
     CollectMismatches := (RegisteredVersion <> '') or Repairing;
     VerificationCancelled := False; Verifying := True;
@@ -734,6 +822,8 @@ begin
     FirstRoundFiles := FilesSeen;
     Stage('checked ' + IntToStr(FilesSeen) + ' files, ' + IntToStr(Mismatches) + ' differ');
     if Mismatches > 0 then ConfirmRepair;
+    { Full update writes every file again, so nothing counts as already in place. }
+    if RepairSelected then ReleaseKept;
     if (RegisteredVersion <> '') and (CompareVersions(RegisteredVersion, '{#AppVersion}') > 0) then begin
       if WizardSilent then Fail('OpsSilentDowngrade');
       if ConfirmedDowngrade <> RegisteredVersion then begin
@@ -744,15 +834,18 @@ begin
     end;
     PreflightVersion := RegisteredVersion;
     Prepared := True;
-  except Result := GetExceptionMessage; end;
+  except
+    Result := GetExceptionMessage;
+    ReleaseKept;
+  end;
 end;
 
 function SkippedFiles: Integer;
 var I: Integer;
 begin
   Result := 0;
-  for I := 0 to GetArrayLength(Verified) - 1 do
-    if Verified[I] then Result := Result + 1;
+  for I := 0 to GetArrayLength(Kept) - 1 do
+    if Kept[I] <> 0 then Result := Result + 1;
 end;
 
 procedure BeforeFileCopy;
@@ -791,10 +884,11 @@ var I, Index: Integer; Name: String;
 begin
   Stage('verifying new files');
   ShowInstallStatus(CustomMessage('OpsVerifyingNew'));
-  for I := 0 to GetArrayLength(NewFiles) - 1 do begin
+  { The kept files have been open since they were hashed, so they are still what the manifest says. }
+  for I := 0 to GetArrayLength(NewFiles) - 1 do if Kept[I] = 0 then begin
     ShowInstallFile(NewFiles[I].Name);
     Name := ExpandConstant('{app}\') + NewFiles[I].Name; CheckPlain(Name);
-    if not FileExists(Name) or (CompareText(GetSHA256OfFile(Name), NewFiles[I].Hash) <> 0) then
+    if not FileExists(Name) or (CompareText(FileHash(Name), NewFiles[I].Hash) <> 0) then
       FailWith('OpsVerificationFailed', NewFiles[I].Name);
   end;
   Stage('removing old files');
@@ -803,7 +897,7 @@ begin
     Name := ExpandConstant('{app}\') + OldFiles[I].Name;
     if (Index < 0) and FileExists(Name) then begin
       CheckPlain(Name);
-      if not RepairSelected and (CompareText(GetSHA256OfFile(Name), OldFiles[I].Hash) <> 0) then FailWith('OpsOldFileChanged', Name);
+      if not RepairSelected and (CompareText(FileHash(Name), OldFiles[I].Hash) <> 0) then FailWith('OpsOldFileChanged', Name);
       if not DeleteFile(Name) then FailWith('OpsRemoveOld', Name);
       Name := ExtractFileDir(Name);
       while NormalPath(Name) <> NormalPath(ExpandConstant('{app}')) do begin
@@ -815,6 +909,7 @@ begin
   AtomicLines(ExpandConstant('{app}\') + ManifestName, NewLines);
   if not DeleteFile(ExpandConstant('{app}\') + PendingName) then Fail('OpsFinishFailed');
   Completed := True;
+  ReleaseKept;
   Stage('finished');
 end;
 
@@ -829,21 +924,13 @@ begin
   end;
 end;
 
-function RepairRequested: Boolean;
-var I: Integer;
-begin
-  Result := False;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/REPAIR') = 0 then Result := True;
-end;
-
 procedure InitializeWizard;
 begin
   VerificationPage := CreateOutputProgressPage(CustomMessage('OpsVerificationTitle'), CustomMessage('OpsVerificationDescription'));
   ModePage := CreateInputOptionPage(wpSelectTasks, CustomMessage('OpsModeTitle'), CustomMessage('OpsModeDescription'), CustomMessage('OpsModePrompt'), True, False);
   ModePage.Add(CustomMessage('OpsModeStandard'));
   ModePage.Add(CustomMessage('OpsModeRepair'));
-  RepairSelected := RepairRequested;
+  RepairSelected := SwitchGiven('/REPAIR');
   ModePage.Values[0] := not RepairSelected;
   ModePage.Values[1] := RepairSelected;
   CreateRunningPage(ModePage.ID);
@@ -898,8 +985,11 @@ begin
 end;
 
 procedure DeinitializeSetup;
+var ResultCode: Integer;
 begin
   StopPolling;
+  if ReopenProgram and not ExecAsOriginalUser(ProgramPath, '--after-update', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Log('The program could not be reopened: ' + SysErrorMessage(ResultCode));
 end;
 
 function InitializeUninstall: Boolean;

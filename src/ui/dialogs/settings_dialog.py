@@ -437,7 +437,7 @@ class SettingsDialog(BaseDialog):
         self._model_target = (model, capability) if model or capability else None
         self._runtime_target = ""
         # 运行环境页里要求重启：窗口关闭后由打开它的一方执行
-        self.restart_pending = False
+        self.exit_step = None  # 关闭后程序要接着做的事，见 MainWindow.request_exit
         self._preload_timer = QTimer(self)
         self._preload_timer.setSingleShot(True)
         self._preload_timer.setInterval(_APPLY_DELAY_MS)
@@ -940,7 +940,11 @@ class SettingsDialog(BaseDialog):
         self._runtime_target = ""
 
     def _restart(self) -> None:
-        self.restart_pending = True
+        self.close_then_exit("restart")
+
+    def close_then_exit(self, step) -> None:
+        """照常关闭设置，没保存的先保存；真正关闭以后程序才退出。"""
+        self.exit_step = step
         self.done(0)
 
     def show_page_error(self, page: str, text: str) -> None:

@@ -574,7 +574,7 @@ def test_main_window_merges_tools_models_and_about_into_settings(window_factory,
     assert "tool_manager" not in names and "preferences" in names and "about" in names
     assert win.studio_workspace is None
     seen, restarts = {}, []
-    monkeypatch.setattr(win, "request_restart", lambda: restarts.append(True))
+    monkeypatch.setattr(win, "request_exit", restarts.append)
 
     def session(dialog):
         dialog.show()
@@ -627,7 +627,7 @@ def test_main_window_merges_tools_models_and_about_into_settings(window_factory,
     # 运行环境页要求重启：窗口关闭后才执行
     seen["restart"] = True
     win.window_actions.action("preferences").trigger()
-    wait_until(lambda: restarts == [True], "设置窗口关闭后执行重启")
+    wait_until(lambda: restarts == ["restart"], "设置窗口关闭后执行重启")
 
 
 def test_main_window_routes_about_missing_resources_and_model_install_to_settings(window_factory, monkeypatch):

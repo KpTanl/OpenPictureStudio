@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, QSettings, QTimer, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
 from ...utils.app_info import APP_NAME
-from ...application.github_release import DOWNLOAD_URL, newer
+from ...application.github_release import DOWNLOAD_URL, newer, release_page
 from ...application.storage_paths import bootstrap_root
 from ...application.version_check import CHECK_INTERVAL, QUIET_SECONDS, UpdateState, VersionCheckService
 
@@ -203,8 +203,9 @@ class VersionCheckRunner(QObject):
         self.state = replace(self.state, notification=False)
         self.changed.emit(self.state)
 
-    def open_download(self):
-        if not QDesktopServices.openUrl(QUrl(DOWNLOAD_URL)):
+    def open_page(self, version=""):
+        """在浏览器里打开这个版本的发布页；不给版本时打开最新版的。"""
+        if not QDesktopServices.openUrl(QUrl(release_page(version) if version else DOWNLOAD_URL)):
             self.failed.emit("update.error.browser")
 
     def shutdown(self):

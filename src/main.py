@@ -128,7 +128,12 @@ def main():
         # 进入事件循环，等待用户交互
         exit_code = app.exec()
         storage_session.close()
-        if app.property("ops_restart"):
+        after_exit = app.property("ops_after_exit")
+        if after_exit not in (None, "restart"):
+            from .application.update_install import launch
+            if launch(after_exit):
+                return exit_code
+        if after_exit is not None:
             from PySide6.QtCore import QProcess
             QProcess.startDetached(sys.executable, sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
         return exit_code

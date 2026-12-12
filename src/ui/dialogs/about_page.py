@@ -14,9 +14,12 @@ from ..themed_mixin import ThemedI18nMixin
 from ...utils.app_info import APP_NAME, APP_VERSION
 from ...utils.resource_paths import resolve_app_icon_path
 from ...application.version_check import UpdateState
+from ..services.update_install_runner import InstallState, update_action
 from ..widgets.apple_button import AppleButton
 
 _LOGO_SIZE = 64
+_ACTION_TEXTS = {"page": "update.download", "download": "update.get", "cancel": "update.downloading",
+                 "install": "update.restart"}
 
 
 class _LogoLabel(QLabel):
@@ -31,7 +34,7 @@ class _LogoLabel(QLabel):
 
 class AboutPage(QWidget, ThemedI18nMixin):
     check_requested = Signal()
-    download_requested = Signal()
+    update_requested = Signal()  # 点更新按钮：要做的事由按钮此刻的文字决定
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -68,7 +71,7 @@ class AboutPage(QWidget, ThemedI18nMixin):
         self._license.setObjectName("settingRowDescription")
         self._license.setWordWrap(True)
         layout.addWidget(self._license)
-        self._update_state = UpdateState()
+        self._update_state, self._install_state = UpdateState(), InstallState()
         self._source = QLabel(self)
         self._source.setWordWrap(True)
         self._source.setObjectName("settingRowDescription")
@@ -89,7 +92,7 @@ class AboutPage(QWidget, ThemedI18nMixin):
         actions.addWidget(self._check)
         self._download = AppleButton(parent=self)
         self._download.setAutoDefault(False)
-        self._download.clicked.connect(self.download_requested.emit)
+        self._download.clicked.connect(self.update_requested.emit)
         actions.addWidget(self._download)
         actions.addStretch(1)
         layout.addLayout(actions)
@@ -99,23 +102,37 @@ class AboutPage(QWidget, ThemedI18nMixin):
         self._update_state = state
         self._project_update()
 
+    def set_install_state(self, state):
+        self._install_state = state
+        self._project_update()
+
     def _project_update(self):
-        state = self._update_state
+        state, install = self._update_state, self._install_state
         status = "checking" if state.busy else state.status
         if state.cached and state.status == "idle":
             status = "cached"
         text = self._tr("update.status." + status, version=state.version)
+        action = update_action(state, install)
         if state.error:
             text = self._tr(state.error)
-        if state.warning:
-            text += "\n" + self._tr(state.warning)
+        if action == "install":
+            hint = self._tr("update.restart_hint", version=install.version)
+            if state.error or state.busy:
+                text += "\n" + hint
+            elif install.version != state.version:
+                text = hint
+        for problem in (state.warning, install.error):
+            if problem:
+                text += "\n" + self._tr(problem)
         self._update_status.setText(text)
         self._update_time.setVisible(bool(state.checked_at))
         if state.checked_at:
             self._update_time.setText(self._tr("update.last_checked", time=datetime.fromtimestamp(
                 state.checked_at).strftime("%Y-%m-%d %H:%M")))
         self._check.setEnabled(not state.busy)
-        self._download.setVisible(bool(state.version) or state.error == "update.error.unavailable")
+        self._download.setText(self._tr(_ACTION_TEXTS[action], percent=install.percent))
+        self._download.setEnabled(install.status not in ("looking", "verifying"))
+        self._download.setVisible(action != "page" or bool(state.version) or state.error == "update.error.unavailable")
 
     def version_text(self) -> str:
         return self._version.text()
@@ -131,5 +148,4 @@ class AboutPage(QWidget, ThemedI18nMixin):
         self._license.setText(self._tr("about.license", "Original code is licensed under the MIT License. Third-party licenses and source information are available in the installation folder."))
         self._source.setText(self._tr("update.source"))
         self._check.setText(self._tr("update.check"))
-        self._download.setText(self._tr("update.download"))
         self._project_update()

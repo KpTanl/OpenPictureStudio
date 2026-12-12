@@ -10,6 +10,7 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QRunnable, Signal, Slot, QThreadPool, QTimer, QSettings, QPropertyAnimation
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QScrollArea,
@@ -37,6 +38,7 @@ from .dialogs.enhancement_dialog import EnhancementDialog
 from .dialogs.wallpaper_dialog import WallpaperDialog
 from .services import ApplyService
 from .services.transform_save import PendingImage, TransformSaveRequest, TransformSaveWorker
+from .services.update_install_runner import UpdateInstallRunner, update_action
 from .shortcut_manager import ShortcutManager
 from .theme import ThemeManager, get_theme_manager
 from .window_actions import WindowActions
@@ -153,6 +155,7 @@ class MainWindow(BaseWindow):
 
         self._closing = False
         self._version_runner = None
+        self._install_runner = None
         self._cache_exit_pending = False
         self._caches_closed_for_exit = False
         self._cache_close_worker = None
@@ -405,10 +408,17 @@ class MainWindow(BaseWindow):
         from .services.version_check_runner import VersionCheckRunner
         self._version_runner = VersionCheckRunner(self)
         self._version_runner.changed.connect(self._on_update_state)
-        self._version_runner.failed.connect(lambda key: self.show_toast(self._tr(key), 6000))
-        self.top_bar.update_requested.connect(self._version_runner.open_download)
-        self.top_bar.update_dismissed.connect(self._version_runner.dismiss)
+        self._version_runner.failed.connect(self._show_update_notice)
         self.destroyed.connect(self._version_runner.shutdown)
+        self._install_runner = UpdateInstallRunner(self)
+        self._install_runner.changed.connect(self._on_update_state)
+        self._install_runner.found.connect(self._confirm_download)
+        self._install_runner.verified.connect(self._leave_for_update)
+        self._install_runner.notice.connect(self._show_update_notice)
+        self._version_runner.changed.connect(self._install_runner.follow)
+        self.destroyed.connect(self._install_runner.shutdown)
+        self.top_bar.update_requested.connect(self._on_update_requested)
+        self.top_bar.update_dismissed.connect(self._dismiss_update)
         self._sync_window_notices()
         self._sync_update_notice()
 
@@ -639,16 +649,76 @@ class MainWindow(BaseWindow):
         self._notices.setVisible(any(not bar.isHidden() for bar in (self._notice_viewer_load, self._notice_draft)))
 
     def _sync_update_notice(self) -> None:
-        """查到可提醒的新版本时，顶栏「照片信息」左边出现「新版本 {版本}」。"""
-        state = self._version_runner.state if self._version_runner is not None else None
-        if state is None or not state.notification:
-            self.top_bar.set_update("")
+        """顶栏「照片信息」左边的更新按钮：「新版本 {版本}」、下载进度或「重启并更新」。"""
+        if self._install_runner is None:
+            return
+        check, install = self._version_runner.state, self._install_runner.state
+        action, version = update_action(check, install), install.version or check.version
+        if action == "cancel":
+            self.top_bar.set_update(self._tr("update.downloading", percent=install.percent), f"{install.percent}%",
+                                    self._tr("update.downloading_hint"), closable=False)
+        elif action == "install":
+            self.top_bar.set_update("" if install.hidden else self._tr("update.restart"), version,
+                                    self._tr("update.restart_hint", version=version))
         else:
-            self.top_bar.set_update(self._tr("update.available", version=state.version), state.version)
+            self.top_bar.set_update(self._tr("update.available", version=version) if check.notification else "",
+                                    version, self._tr("update.get_hint" if action == "download"
+                                                      else "update.download_hint"))
 
-    def _on_update_state(self, state):
+    def _on_update_state(self, _state):
         if not self._closing:
             self._sync_update_notice()
+
+    def _show_update_notice(self, key, version=""):
+        self.show_toast(self._tr(key, version=version), 6000)
+
+    def _on_update_requested(self):
+        """点了顶栏或关于页的更新按钮：做按钮上写的那件事。"""
+        runner, check = self._install_runner, self._version_runner.state
+        if runner.state.status in ("looking", "verifying"):
+            return
+        action = update_action(check, runner.state)
+        if action == "page":
+            self._version_runner.open_page()
+        elif action == "download":
+            runner.look_up(check.version)
+        elif action == "install":
+            runner.verify()
+        else:
+            installer = runner.state.installer
+            choice = ask_choice(
+                self._settings_dialog or self, self._tr("update.cancel.title"), self._tr("update.cancel.message"),
+                (DialogButton("stop", self._tr("update.cancel.stop")),
+                 DialogButton("keep", self._tr("update.cancel.keep"), "primary")), default="keep", escape="keep")
+            if choice == "stop":
+                runner.cancel(installer)
+
+    def _confirm_download(self, installer):
+        version, choice = installer.version, "notes"
+        while choice == "notes":
+            choice = ask_choice(
+                self._settings_dialog or self, self._tr("update.confirm.title", version=version),
+                self._tr("update.confirm.message", size=round(installer.size / 1024 ** 2)),
+                (DialogButton("notes", self._tr("update.confirm.notes"), "text"),
+                 DialogButton("cancel", self._tr("common.cancel", "Cancel")),
+                 DialogButton("download", self._tr("update.confirm.download"), "primary")),
+                default="download", escape="cancel")
+            if choice == "notes":
+                self._version_runner.open_page(version)
+        if choice == "download":
+            if self._version_runner.state.skipping():
+                self._version_runner.set_skipped(False)
+            self._install_runner.download(installer)
+
+    def _dismiss_update(self):
+        runner = self._install_runner if self._install_runner.state.status == "ready" else self._version_runner
+        runner.dismiss()
+
+    def _leave_for_update(self, installer):
+        if self._settings_dialog is not None:
+            self._settings_dialog.close_then_exit(installer)
+        else:
+            QTimer.singleShot(0, self, lambda: self.request_exit(installer))
 
     def _setup_actions(self):
         """创建动作表。动作登记在窗口上，快捷键不依赖菜单或按钮是否存在。"""
@@ -2294,15 +2364,18 @@ class MainWindow(BaseWindow):
             self.deactivate_tool()
         self._update_menu_actions()
 
-    def request_restart(self):
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance()
-        app.setProperty("ops_restart", True)
+    def request_exit(self, step):
+        """正常关闭程序，退出后由 main() 接着做：step 是 "restart"（重新打开）或要启动的安装包。
+
+        用户取消关闭时由 _cancel_exit 撤销。
+        """
+        if step != "restart" and self._install_runner.state.installer != step:
+            return
+        QApplication.instance().setProperty("ops_after_exit", step)
         self.close()
 
     def _cancel_exit(self):
-        from PySide6.QtWidgets import QApplication
-        QApplication.instance().setProperty("ops_restart", False)
+        QApplication.instance().setProperty("ops_after_exit", None)
         self._projects_saved_for_exit = False
 
     def _cleanup_temp_paths(self) -> None:
@@ -2354,7 +2427,7 @@ class MainWindow(BaseWindow):
             event.ignore()
             return
         if self.studio_workspace is not None and self.studio_workspace._commit_busy:
-            self._projects_saved_for_exit = False
+            self._cancel_exit()
             event.ignore()
             return
         studio = getattr(self, "studio_workspace", None)
@@ -2511,6 +2584,8 @@ class MainWindow(BaseWindow):
         self._closing = True
         if self._version_runner is not None:
             self._version_runner.shutdown()
+        if self._install_runner is not None:
+            self._install_runner.shutdown()
         self._studio_loading_snapshot = None
         if self._studio_init_worker is not None:
             self._studio_init_worker.cancel()
@@ -2612,20 +2687,23 @@ class MainWindow(BaseWindow):
         dialog.update_skip_edited.connect(self._version_runner.set_skipped)
         dialog.update_quiet_edited.connect(self._version_runner.set_quiet)
         dialog.about_page.check_requested.connect(lambda: self._version_runner.check(manual=True))
-        dialog.about_page.download_requested.connect(self._version_runner.open_download)
+        dialog.about_page.update_requested.connect(self._on_update_requested)
         dialog.set_update_state(self._version_runner.state)
+        dialog.about_page.set_install_state(self._install_runner.state)
         self._version_runner.changed.connect(dialog.set_update_state)
+        self._install_runner.changed.connect(dialog.about_page.set_install_state)
         previous, self._settings_dialog = self._settings_dialog, dialog
         try:
             dialog.exec()
         finally:
             self._version_runner.changed.disconnect(dialog.set_update_state)
+            self._install_runner.changed.disconnect(dialog.about_page.set_install_state)
             self._settings_dialog = previous
-        restart = dialog.restart_pending
+        step = dialog.exit_step
         dialog.deleteLater()
         storage_runner.deleteLater()
-        if restart:
-            QTimer.singleShot(0, self, self.request_restart)
+        if step is not None:
+            QTimer.singleShot(0, self, lambda: self.request_exit(step))
 
     def _compute_status(self):
         profile = self._runtime_service.profile()

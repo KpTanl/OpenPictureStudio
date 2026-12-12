@@ -22,8 +22,11 @@ env:
   PYO3_PYTHON: ${{ github.workspace }}/.venv/Scripts/python.exe
 
 jobs:
-  # dev 和 main 都是快进合并：同一提交在 claude/* 手动运行或之前的推送中已全部通过，就不再重跑。
-  # Release 取这个提交那次完整运行打出的安装包。
+  # 推送只跑和上次通过的提交相比真正受影响的部分：
+  # - 同一提交已经全部通过：都不跑；
+  # - 只改了版本号、文档、官网或打包脚本：只重新打包；
+  # - 没动 native：沿用那次编好的原生模块。
+  # PR 和手动运行总是完整跑。Release 取这个提交自己打出的安装包。
   gate:
     name: Reuse earlier result
     if: github.repository == 'KpTanl/OpenPictureStudio'
@@ -31,29 +34,89 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      code: ${{ steps.decide.outputs.code }}
+      native-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Skip a push whose commit already passed CI
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare with commits that already passed CI
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           run=true
+          code=true
+          native_run=""
+          native_artifact=""
+          api="repos/$GITHUB_REPOSITORY/actions"
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" \
+            passed=$(gh api "$api/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" \
               --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | .html_url][0] // empty') || passed=""
             if [ -n "$passed" ]; then
               run=false
+              code=false
               echo "::notice::$GITHUB_SHA already passed CI in $passed"
+            else
+              runs=$(gh api "$api/workflows/ci.yml/runs?status=success&per_page=50" \
+                --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"') || runs=""
+              while read -r id sha; do
+                git merge-base --is-ancestor "$sha" "$GITHUB_SHA" 2>/dev/null || continue
+                artifact=$(gh api "$api/runs/$id/artifacts?per_page=100" \
+                  --jq '[.artifacts[] | select((.expired | not) and (.name | startswith("native-module-"))) | .id] | max // empty') || artifact=""
+                [ -n "$artifact" ] || continue
+                if [ -z "$(git diff --name-only "$sha" "$GITHUB_SHA" -- native .github/actions .github/workflows/ci.yml requirements-build.lock.txt)" ]; then
+                  native_run=$id
+                  native_artifact=$artifact
+                  echo "::notice::Native module unchanged since $sha; taking it from run $id"
+                fi
+                changed=$(git diff --name-only -I'^APP_VERSION = ' "$sha" "$GITHUB_SHA" -- . \
+                  ':!*.md' ':!site' ':!packaging' ':!build.ps1' ':!.github/workflows/pages.yml')
+                if [ -z "$changed" ]; then
+                  code=false
+                  echo "::notice::Program code unchanged since $sha; only packaging runs"
+                else
+                  printf 'Changed since %s:\n%s\n' "$sha" "$changed"
+                fi
+                break
+              done <<< "$runs"
             fi
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          {
+            echo "run=$run"
+            echo "code=$code"
+            echo "native-run=$native_run"
+            echo "native-artifact=$native_artifact"
+          } >> "$GITHUB_OUTPUT"
+      - name: Download native module
+        id: download
+        if: steps.decide.outputs.native-artifact != ''
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ steps.decide.outputs.native-artifact }}
+          run-id: ${{ steps.decide.outputs.native-run }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: native-module
+      - name: Keep native module for this run
+        id: upload
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-module-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native-module/ops_accel.pyd
+          if-no-files-found: error
+          retention-days: 7
 
   check:
     name: Checks and Python compilation
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -69,7 +132,7 @@ jobs:
   native:
     name: Native build
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.native-id == ''
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -103,7 +166,7 @@ jobs:
   native-check:
     name: Native checks
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.native-id == ''
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -126,7 +189,8 @@ jobs:
 
   test:
     name: Tests
-    needs: [check, native]
+    needs: [gate, check, native]
+    if: ${{ !cancelled() && needs.check.result == 'success' && (needs.native.result == 'success' || needs.gate.outputs.native-id != '') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -135,7 +199,7 @@ jobs:
       - name: Download native module
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          artifact-ids: ${{ needs.native.outputs.artifact-id }}
+          artifact-ids: ${{ needs.native.outputs.artifact-id || needs.gate.outputs.native-id }}
           merge-multiple: true
           path: .
       - name: Cache test assets
@@ -160,8 +224,8 @@ jobs:
 
   package:
     name: Package and checksums
-    if: github.event_name != 'pull_request'
-    needs: [check, native]
+    needs: [gate, check, native]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.run == 'true' && (needs.check.result == 'success' || needs.gate.outputs.code == 'false') && (needs.native.result == 'success' || needs.gate.outputs.native-id != '') }}
     runs-on: windows-latest
     timeout-minutes: 45
     outputs:
@@ -172,7 +236,7 @@ jobs:
       - name: Download native module
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          artifact-ids: ${{ needs.native.outputs.artifact-id }}
+          artifact-ids: ${{ needs.native.outputs.artifact-id || needs.gate.outputs.native-id }}
           merge-multiple: true
           path: .
       - name: Cache Rust dependencies

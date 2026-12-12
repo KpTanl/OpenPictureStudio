@@ -47,7 +47,7 @@ jobs:
       - name: Compile Python modules
         run: .venv\Scripts\python.exe -X pycache_prefix=.pytest-tmp/pycache -m compileall -q src resources tests tools main.py conftest.py
 
-  # 优先用这个提交那次完整 CI 运行打好的安装包（同一提交、测试已通过）；找不到、已过期或核对不过，就在下面完整构建。
+  # 优先用这个提交在 CI 里打好的安装包（测试已在这个提交或代码相同的提交上通过）；找不到、已过期或核对不过，就在下面完整构建。
   reuse:
     name: Take installer from CI
     if: github.repository == 'KpTanl/OpenPictureStudio'

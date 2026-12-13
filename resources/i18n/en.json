@@ -2504,7 +2504,7 @@
   "library.delete_collection": "Delete collection…",
   "calibration.state.expired": "Expired",
   "update.setting": "Check for updates automatically",
-  "update.setting_hint": "Check for stable releases at least 24 hours apart. You choose when to download and install.",
+  "update.setting_hint": "Checks for the latest stable release at startup, then every hour while running. You choose when to download and install.",
   "update.source": "Running from source. Use git to update.",
   "update.check": "Check for updates",
   "update.download": "Download",

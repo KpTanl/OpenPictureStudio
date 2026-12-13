@@ -98,7 +98,7 @@ Run the script below in a regular PowerShell window to fetch the latest release 
 
 ## Updating from Inside the Program
 
-Installed builds check for a new version at most once every 24 hours. You can turn this off in **Settings → General**. To check right away, click **Check for updates** in **Settings → About**. If there is a new version, click **Download update** next to it.
+Installed builds check for a new version at startup, then every hour while running. You can turn this off in **Settings → General**. To check right away, click **Check for updates** in **Settings → About**. If there is a new version, click **Download update** next to it.
 
 1. When there is a new version, **New version** and its number appear in the top bar. Click it, then click **Download**. The download runs in the background while you keep editing.
 2. When the download is done, the button changes to **Restart and update**. Click it: the program closes, asks about unsaved edits as usual, and reopens once installed. You can also wait. The button is still there the next time you start the program.

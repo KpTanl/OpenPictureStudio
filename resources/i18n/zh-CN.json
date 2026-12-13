@@ -2504,7 +2504,7 @@
   "library.delete_collection": "删除集合…",
   "calibration.state.expired": "已过期",
   "update.setting": "实时检查更新",
-  "update.setting_hint": "自动检查最新正式版，间隔至少 24 小时。下载和安装由你决定。",
+  "update.setting_hint": "启动后自动检查最新正式版，运行中每小时再查一次。下载和安装由你决定。",
   "update.source": "源码运行，请用 git 更新。",
   "update.check": "检查新版本",
   "update.download": "前往下载",

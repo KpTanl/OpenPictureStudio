@@ -12,10 +12,11 @@ from PySide6.QtGui import QDesktopServices
 from ...utils.app_info import APP_NAME
 from ...application.github_release import DOWNLOAD_URL, newer, release_page
 from ...application.storage_paths import bootstrap_root
-from ...application.version_check import CHECK_INTERVAL, QUIET_SECONDS, UpdateState, VersionCheckService
+from ...application.version_check import QUIET_SECONDS, RESULT_VALID, UpdateState, VersionCheckService
 
 logger = logging.getLogger(__name__)
-FIRST_CHECK_DELAY_MS = 30000
+FIRST_CHECK_DELAY_MS = 5000
+CHECK_INTERVAL_MS = 60 * 60 * 1000  # 程序一直开着时，每小时再查一次
 # 存储键 -> UpdateState 字段
 _PREFERENCES = {"enabled": "enabled", "skipped_version": "skipped_version", "quiet_until_utc": "quiet_until"}
 
@@ -98,6 +99,7 @@ class VersionCheckRunner(QObject):
     def _automatic(self):
         if self._closed:
             return
+        self._timer.start(CHECK_INTERVAL_MS)
         self._automatic_due = True
         if not self._operation and self.state.enabled:
             self.check()
@@ -157,7 +159,7 @@ class VersionCheckRunner(QObject):
     def _eligible(self, state):
         now = time.time()
         return (getattr(sys, "frozen", False) and not self._dismissed and state.enabled and bool(state.version)
-                and 0 <= now - state.checked_at < CHECK_INTERVAL and newer(state.version)
+                and 0 <= now - state.checked_at < RESULT_VALID and newer(state.version)
                 and not state.skipping() and not state.quiet(now))
 
     def _drain(self):
@@ -192,7 +194,8 @@ class VersionCheckRunner(QObject):
             state = replace(state, **{_PREFERENCES[key]: value for key, value in self._pending.items()})
         eligible = self._eligible(state)
         if name == "check" and state.status == "failed":
-            eligible = False
+            # 这次没查成：已经在提醒的照旧，不新冒出提醒
+            eligible = eligible and self.state.notification
         self.state = replace(state, busy=False, saving=bool(self._pending),
                              notification=eligible and (name != "check" or not self._manual))
         self.changed.emit(self.state)

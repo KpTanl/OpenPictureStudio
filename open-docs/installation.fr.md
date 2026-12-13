@@ -98,7 +98,7 @@ Exécutez le script ci-dessous dans une console PowerShell standard pour récup�
 
 ## Mettre à jour depuis le programme
 
-La version installée recherche une nouvelle version au plus une fois toutes les 24 heures. Vous pouvez désactiver cette option dans **Paramètres → Général**. Pour chercher tout de suite, cliquez sur **Rechercher une mise à jour** dans **Paramètres → À propos**. S’il y a une nouvelle version, cliquez à côté sur **Télécharger la mise à jour**.
+La version installée recherche une nouvelle version au démarrage, puis toutes les heures. Vous pouvez désactiver cette option dans **Paramètres → Général**. Pour chercher tout de suite, cliquez sur **Rechercher une mise à jour** dans **Paramètres → À propos**. S’il y a une nouvelle version, cliquez à côté sur **Télécharger la mise à jour**.
 
 1. Quand une nouvelle version existe, **Nouvelle version** et son numéro apparaissent dans la barre supérieure. Cliquez dessus, puis sur **Télécharger**. Le téléchargement se fait en arrière-plan pendant que vous travaillez.
 2. Une fois le téléchargement terminé, le bouton devient **Redémarrer et mettre à jour**. Cliquez dessus : le programme se ferme, demande quoi faire des modifications non enregistrées comme d’habitude, puis se rouvre après l’installation. Vous pouvez aussi attendre : le bouton sera encore là au prochain démarrage.

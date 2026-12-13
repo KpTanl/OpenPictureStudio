@@ -125,7 +125,7 @@ L’installateur n’est pas signé numériquement ; en cas d’alerte SmartScre
 
 Lancez le nouvel installateur directement par-dessus votre installation existante. Si OPS est ouvert, l’assistant propose **Fermer le programme et continuer** afin de déclencher les invites d’enregistrement normales tout en conservant paramètres, dossiers, modèles et projets. La différence entre **Mise à jour incrémentielle** et **Mise à jour complète** est détaillée dans [Installation et mises à niveau](open-docs/installation.fr.md).
 
-À partir de la 0.18.0, la version installée se met à jour depuis le programme : cliquez sur **Nouvelle version** dans la barre supérieure pour la télécharger, puis sur **Redémarrer et mettre à jour**. Elle recherche les nouvelles versions au plus une fois toutes les 24 heures. Vous pouvez désactiver cette option dans **Paramètres → Général** ou chercher manuellement dans **Paramètres → À propos**. La recherche et le téléchargement se connectent uniquement à GitHub et n’envoient que la version de l’application et les en-têtes HTTP standards.
+À partir de la 0.18.0, la version installée se met à jour depuis le programme : cliquez sur **Nouvelle version** dans la barre supérieure pour la télécharger, puis sur **Redémarrer et mettre à jour**. Elle recherche les nouvelles versions au démarrage, puis toutes les heures. Vous pouvez désactiver cette option dans **Paramètres → Général** ou chercher manuellement dans **Paramètres → À propos**. La recherche et le téléchargement se connectent uniquement à GitHub et n’envoient que la version de l’application et les en-têtes HTTP standards.
 
 ### Prise en main rapide
 

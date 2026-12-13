@@ -125,7 +125,7 @@ The installer is currently unsigned; if Windows SmartScreen prompts, verify the 
 
 Run the new installer directly over your existing installation to upgrade in place. If OPS is running, the wizard pauses on the close page—click **Close program and continue** to trigger normal exit and save prompts while preserving settings, custom folders, models, and projects. See [Installation and Upgrades](open-docs/installation.en.md) for the difference between **Incremental update** and **Full update**.
 
-Starting with 0.18.0, installed builds can update from inside the program: click **New version** in the top bar to download it, then click **Restart and update**. They check for releases at most once every 24 hours. You can turn this off in **Settings → General** or check manually in **Settings → About**. Checks and downloads connect only to GitHub and send the app version and standard HTTP metadata.
+Starting with 0.18.0, installed builds can update from inside the program: click **New version** in the top bar to download it, then click **Restart and update**. They check for releases at startup, then every hour while running. You can turn this off in **Settings → General** or check manually in **Settings → About**. Checks and downloads connect only to GitHub and send the app version and standard HTTP metadata.
 
 ### Quick Start
 

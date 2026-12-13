@@ -10,7 +10,8 @@ from .github_release import is_version, newer, query_version, version_parts
 from .storage_paths import file_lock
 
 logger = logging.getLogger(__name__)
-CHECK_INTERVAL = 24 * 60 * 60
+MIN_INTERVAL = 10 * 60  # 两次自动查询至少隔这么久：反复重启、开多个窗口时不会连着查
+RESULT_VALID = 24 * 60 * 60  # 查到的新版本提醒多久；断网太久就不再提醒
 QUIET_SECONDS = 7 * 24 * 60 * 60  # 「7 天内不再提醒更新」
 
 
@@ -129,7 +130,7 @@ class VersionCheckService:
                     if not manual:
                         return state
                     previous = 0
-                if not manual and attempted - previous < CHECK_INTERVAL:
+                if not manual and attempted - previous < MIN_INTERVAL:
                     return state
                 self._save(store, {"last_attempt_utc": attempted})
         except InterruptedError:

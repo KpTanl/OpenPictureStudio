@@ -122,3 +122,48 @@ def test_manual_request_runs_after_cancelled_automatic_check(runner):
     wait_until(lambda: service.queried.is_set() and not runner._operation, "手动检查")
     assert service.checks == [False, True]
     assert runner.state.enabled is False and runner.state.status == "current"
+
+
+def test_automatic_check_respects_min_interval_while_manual_bypasses(tmp_path, monkeypatch):
+    MemoryStore.values = {}
+    now = [1_700_000_000.0]
+    queries = []
+    monkeypatch.setattr(version_check.time, "time", lambda: now[0])
+    monkeypatch.setattr(version_check, "query_version", lambda is_cancelled: queries.append(now[0]) or "9.9.9")
+    service = VersionCheckService(MemoryStore, tmp_path / "update-check.lock")
+
+    first = service.check(False, lambda: False)
+    assert first.version == "9.9.9" and not first.cached and len(queries) == 1
+
+    now[0] += version_check.MIN_INTERVAL - 1
+    skipped = service.check(False, lambda: False)
+    assert skipped.cached and len(queries) == 1
+
+    manual = service.check(True, lambda: False)
+    assert not manual.cached and len(queries) == 2
+
+    now[0] += version_check.MIN_INTERVAL
+    again = service.check(False, lambda: False)
+    assert not again.cached and len(queries) == 3
+
+
+def test_automatic_check_rearms_hourly_timer_and_failure_keeps_existing_notification(runner, monkeypatch):
+    runner, service = runner
+    monkeypatch.setattr(version_check_runner.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(version_check_runner, "newer", lambda version: version == "9.9.9")
+
+    runner._automatic()
+    assert runner._timer.isActive() and runner._timer.interval() == version_check_runner.CHECK_INTERVAL_MS
+    service.release.set()
+    wait_until(lambda: not runner._operation, "首次自动检查结束")
+
+    now = time.time()
+    failed = UpdateState(enabled=True, status="failed", version="9.9.9", checked_at=now, error="update.error.network")
+    runner._manual = False
+    runner.state = UpdateState(enabled=True, notification=False)
+    runner._deliver("check", failed, "")
+    assert runner.state.notification is False
+
+    runner.state = UpdateState(enabled=True, notification=True)
+    runner._deliver("check", failed, "")
+    assert runner.state.notification is True

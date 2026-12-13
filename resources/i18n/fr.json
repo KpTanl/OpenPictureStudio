@@ -2504,7 +2504,7 @@
   "library.delete_collection": "Supprimer la collection…",
   "calibration.state.expired": "Expiré",
   "update.setting": "Rechercher automatiquement les mises à jour",
-  "update.setting_hint": "Recherche des versions stables à au moins 24 heures d’intervalle. Vous choisissez quand télécharger et installer.",
+  "update.setting_hint": "Recherche la dernière version stable au démarrage, puis toutes les heures. Vous choisissez quand télécharger et installer.",
   "update.source": "Exécution depuis les sources. Utilisez git pour mettre à jour.",
   "update.check": "Rechercher une mise à jour",
   "update.download": "Télécharger",

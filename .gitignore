@@ -12,12 +12,14 @@ build/
 develop-eggs/
 dist/
 *.exe
-downloads/
+*.pfx
+*.p12
+/downloads/
 eggs/
 .eggs/
-lib/
-lib64/
-parts/
+/lib/
+/lib64/
+/parts/
 sdist/
 var/
 wheels/
@@ -39,6 +41,7 @@ pip-delete-this-directory.txt
 *.temp
 *.orig
 *.rej
+*.dmp
 
 # Unit test / coverage reports
 htmlcov/
@@ -59,7 +62,7 @@ dmypy.json
 .pytest_cache/
 .pytest-tmp/
 .pytest-tmp-full/
-cover/
+/cover/
 
 # Virtual environments
 .env
@@ -75,6 +78,7 @@ env.bak/
 venv.bak/
 
 # IDE
+.vs/
 .vscode/
 .idea/
 *.swp
@@ -100,6 +104,10 @@ qrc_*.cpp
 
 # Project specific
 local_settings.py
+*.opsproj
+*.opsdata/
+/*.opsfilter
+/*.cube
 
 # 本地临时目录（模型权重、验收与测试产物，不入库）
 /scratch/
@@ -133,10 +141,7 @@ target/
 *.pdb
 *.exp
 
-# 原生加速模块（cargo 构建后复制到仓库根目录，不入库）
-/ops_accel.pyd
-
-# tools/ 调色引擎诊断与对拍产物（大体积二进制，不入库）
-tools/*.png
+# 工具截图与调色对拍产物
+/tools/gallery_*.png
 tools/rt_compare/**/*.npy
 tools/rt_compare/**/*.tif

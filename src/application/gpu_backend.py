@@ -315,8 +315,6 @@ class GpuBackend:
             self._generation += 1
             self._cache.clear()
             self._failed.clear()
-            self._face_qualifications.clear()
-            self.routes.invalidate()
             if self._device is None and not self._session_lost:
                 self._status = GpuStatus(generation=self._generation)
             self._condition.notify_all()
@@ -355,6 +353,7 @@ class GpuBackend:
             self._source_reasons = ()
             self._blocks_ready = False
             self._denoise_ready = False
+            self._face_qualifications.clear()
             self._cache.clear()
             self._stage_peaks.clear()
             self._growing = False

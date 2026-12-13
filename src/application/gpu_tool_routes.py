@@ -157,7 +157,7 @@ class GpuToolRoutes:
             with self.lock:
                 execution = current_execution.get()
                 serial = execution is not None and execution.selection_reason == "gpu_stage_serial"
-                done = [item for item, used in route.held.items() if used != role] if (serial or route.users == 1) else []
+                done = [item for item, used in route.held.items() if used != role] if route.users == 1 else []
                 for item in done:
                     route.held.pop(item)
                 route.held[key] = role
@@ -165,21 +165,15 @@ class GpuToolRoutes:
                 if session is not None:
                     self.sessions.move_to_end(key)
             # 准入判定这一步同一时间只容得下一个模型：模型按顺序各跑完整幅图，前面的已经用完，先放掉
-            if serial:
+            if serial and done:
                 self._close(done)
             if session is not None:
                 return session
             try:
                 session = route.inference.create_device_session(route.resources[role], spec, cancelled=cancelled)
             except GpuExecutionError as reason:
-                with self.lock:
-                    done = [item for item, used in route.held.items() if used != role]
-                    for item in done:
-                        route.held.pop(item)
-                if reason.code != "memory_pressure" or not done:
+                if reason.code != "memory_pressure" or not self._close(done):
                     raise
-                # 整条链放不下：模型按顺序各跑完整幅图，前面的已经用完，放掉它们的会话再建
-                self._close(done)
                 session = route.inference.create_device_session(route.resources[role], spec, cancelled=cancelled)
             with self.lock:
                 self.sessions[key] = session

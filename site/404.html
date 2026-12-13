@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>页面不存在 · OpenPictureStudio</title>
+<title>404 · OpenPictureStudio</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0c0b">
 <link rel="icon" type="image/png" href="/OpenPictureStudio/assets/favicon-64.png">
@@ -12,11 +12,9 @@
 <body>
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="/OpenPictureStudio/zh/"><img src="/OpenPictureStudio/assets/logo-256.png" alt="" width="28" height="28"><span>OpenPictureStudio</span></a>
-    <nav aria-label="主要链接">
-      <a class="nav-doc" href="https://github.com/KpTanl/OpenPictureStudio/blob/main/open-docs/README.md">文档</a>
-      <a class="nav-git" href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
-      <a class="nav-cta" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest">下载</a>
+    <a class="brand" href="/OpenPictureStudio/"><img src="/OpenPictureStudio/assets/logo-256.png" alt="" width="28" height="28"><span>OpenPictureStudio</span></a>
+    <nav aria-label="Links">
+      <a href="https://github.com/KpTanl/OpenPictureStudio">GitHub</a>
     </nav>
   </div>
 </header>
@@ -24,39 +22,14 @@
 <main>
   <section class="close lost dark grain">
     <div class="wrap">
-      <p class="label">404 / 页面不存在</p>
       <h1 class="giant">404</h1>
-      <div class="close-row">
-        <p>这一页不在这里。地址可能拼错了，或者页面已经移走。</p>
-        <div class="actions">
-          <a class="btn btn-hot" href="/OpenPictureStudio/zh/">回到首页</a>
-          <a class="btn btn-ghost" data-setup href="https://github.com/KpTanl/OpenPictureStudio/releases/latest"><span class="dl-name"><span>下载适用于 Windows&nbsp;的</span><span>最新安装包</span></span></a>
-        </div>
+      <div class="lost-rows">
+        <p lang="zh-CN">这一页不在这里。地址可能拼错了，或者页面已经移走。<a href="/OpenPictureStudio/zh/">回到首页 →</a></p>
+        <p lang="en">This page isn’t here. The address may be mistyped, or the page has moved. <a href="/OpenPictureStudio/en/">Back to home →</a></p>
+        <p lang="fr">Cette page n’existe pas. L’adresse est peut-être erronée, ou la page a été déplacée. <a href="/OpenPictureStudio/fr/">Retour à l’accueil →</a></p>
       </div>
     </div>
   </section>
 </main>
-<script>
-(() => {
-  // 下载按钮：页面里写的是发布页；查到最新发布后换成安装包直链，一点就下载
-  const setups = document.querySelectorAll("[data-setup]");
-  const useSetup = (setup) => setups.forEach((a) => { a.href = setup.url; a.title = setup.title; });
-  let savedSetup = null;
-  try { savedSetup = JSON.parse(sessionStorage.getItem("ops-setup")); } catch {}
-  if (savedSetup) useSetup(savedSetup);
-  else if (setups.length) {
-    fetch("https://api.github.com/repos/KpTanl/OpenPictureStudio/releases/latest")
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((release) => {
-        const asset = release.assets.find((a) => /-setup\.exe$/i.test(a.name));
-        if (!asset) return;
-        const setup = { url: asset.browser_download_url, title: `${asset.name}，${Math.round(asset.size / 1048576)} MB` };
-        try { sessionStorage.setItem("ops-setup", JSON.stringify(setup)); } catch {}
-        useSetup(setup);
-      })
-      .catch(() => {});
-  }
-})();
-</script>
 </body>
 </html>

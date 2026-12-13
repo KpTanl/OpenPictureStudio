@@ -45,10 +45,12 @@ jobs:
           font=$(digest site/assets/fonts/ops-sans.woff)
           sed -i "s#url(\"fonts/ops-sans\.woff\")#url(\"fonts/ops-sans.woff?v=$font\")#" site/assets/style.css
           css=$(digest site/assets/style.css)
-          js=$(digest site/assets/studio.js)
+          page=$(digest site/assets/page.js)
+          studio=$(digest site/assets/studio.js)
           find site -name '*.html' -exec sed -i \
             -e "s#assets/style\.css\"#assets/style.css?v=$css\"#" \
-            -e "s#assets/studio\.js\"#assets/studio.js?v=$js\"#" \
+            -e "s#assets/page\.js\"#assets/page.js?v=$page\"#" \
+            -e "s#assets/studio\.js\"#assets/studio.js?v=$studio\"#" \
             -e "s#assets/fonts/ops-sans\.woff\"#assets/fonts/ops-sans.woff?v=$font\"#" {} +
           grep -rn "?v=" site --include='*.html' --include='*.css'
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

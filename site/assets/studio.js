@@ -411,6 +411,7 @@ void main() {
   const lookButtons = [...root.querySelectorAll(".st-look button")];
   const lookNames = Object.fromEntries(lookButtons.map((button) => [button.dataset.look, button.textContent]));
   const compare = root.querySelector(".st-compare");
+  const sizeLabel = root.querySelector(".st-size");
   const historyList = root.querySelector(".st-history");
   const chips = root.querySelector(".st-chips");
   const tabs = [...root.querySelectorAll(".st-tabs [role=tab]")];
@@ -420,9 +421,12 @@ void main() {
     if (key === "exposure_amt") return `${value > 0 ? "+" : ""}${(value / 100).toFixed(2)}`;
     return `${value > 0 ? "+" : ""}${value}`;
   };
+  // 历史步骤的用词写在 .studio 的 data 属性里，换语言只改页面
+  const text = root.dataset;
+  const step = (what) => `${text.color} · ${what}`;
   const clone = (state) => JSON.parse(JSON.stringify(state));
   let state = clone(OPENED);
-  let history = [{ label: "打开原片", state: clone(ORIGINAL) }, { label: `调色 · 观感 ${lookNames.ops_v2}`, state: clone(OPENED) }];
+  let history = [{ label: text.opened, state: clone(ORIGINAL) }, { label: step(lookNames.ops_v2), state: clone(OPENED) }];
   let current = 1;
   let renderer = null;
   let holding = false;
@@ -483,7 +487,7 @@ void main() {
     const key = row.dataset.key, input = inputs[key];
     input.addEventListener("input", () => { state[key] = +input.value; showValue(key); schedule(); });
     input.addEventListener("change", () => {
-      if (state[key] !== history[current].state[key]) commit(`调色 · ${names[key]} ${format(key, state[key])}`, key);
+      if (state[key] !== history[current].state[key]) commit(step(`${names[key]} ${format(key, state[key])}`), key);
     });
     row.addEventListener("dblclick", () => {
       if (input.disabled || state[key] === 0) return;
@@ -491,7 +495,7 @@ void main() {
       input.value = 0;
       showValue(key);
       schedule();
-      commit(`调色 · ${names[key]} ${format(key, 0)}`, key);
+      commit(step(`${names[key]} ${format(key, 0)}`), key);
     });
   });
   lookButtons.forEach((button) => button.addEventListener("click", () => {
@@ -499,19 +503,19 @@ void main() {
     state.look = button.dataset.look;
     sync();
     schedule();
-    commit(`调色 · 观感 ${lookNames[state.look]}`);
+    commit(step(lookNames[state.look]));
   }));
   root.querySelector("[data-act=reset]").addEventListener("click", () => {
     state = { ...clone(state), ...zero, color_mixer: null };
     sync();
     schedule();
-    commit("调色 · 复位");
+    commit(step(text.reset));
   });
   root.querySelector("[data-act=author]").addEventListener("click", () => {
     state = clone(AUTHOR);
     sync();
     schedule();
-    commit("调色 · 作者的调整");
+    commit(step(text.author));
   });
   historyList.addEventListener("click", (e) => {
     const button = e.target.closest("button[data-step]");
@@ -609,11 +613,11 @@ void main() {
       await image.decode();
       renderer = createRenderer(canvas, image);
     } catch (error) {
-      root.querySelector(".st-size").textContent = "这个浏览器打不开 WebGL 2，只能看，不能调";
+      sizeLabel.textContent = text.noGl;
       return;
     }
     canvas.addEventListener("webglcontextlost", () => { renderer = null; root.classList.remove("live"); });
-    root.querySelector(".st-size").textContent = `预览 · ${renderer.width}×${renderer.height}`;
+    sizeLabel.textContent += ` · ${renderer.width}×${renderer.height}`;
     root.querySelectorAll(".studio input, .studio button").forEach((el) => { el.disabled = false; });
     sync();
     renderHistory();

@@ -10,24 +10,38 @@
   --paper: #eeebe4;
   --paper-2: #c8c4ba;
   --paper-3: #8e8a82;
-  --on-paper-2: #4a4741;
-  --on-paper-3: #77736b;
+  /* 第二层深色：工作台、能力、问答的底，比页面黑底亮一档，和带颗粒的黑段落交替 */
+  --ink-2: #161513;
   /* 强调色：深紫。大面积底色和按钮用 --hot，上面的字用 --on-hot；
      黑底上的细线、小点、光标框用浅一档的 --mark，不然看不见。
-     --accent 是「当前底色上的小记号色」：黑底浅紫，纸底深紫，深紫底上用浅字色 */
+     --accent 是「当前底色上的小记号色」：黑底上浅紫，深紫底上用浅字色 */
   --hot: #5e2b9a;
   --on-hot: var(--paper);
   --on-hot-rule: rgba(238, 235, 228, .32);
   --mark: #a780e6;
   --accent: var(--mark);
   --rule-dark: rgba(238, 235, 228, .16);
-  --rule-light: rgba(13, 12, 11, .16);
   --sans: "OPS Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --mono: "Cascadia Mono", "SF Mono", Consolas, Menlo;
   --gutter: clamp(1.25rem, 4vw, 3.75rem);
   --wrap: 82.5rem;
   --section: clamp(5.5rem, min(11vw, 18vh), 10.5rem);
+  /* 大标题按中文定字号。英文、法文的同一句话更长，乘上系数后占的宽度和中文差不多：
+     --fit-1 是排成一行时，--fit-2 是排成两行时，--fit-h 是各段标题 */
+  --fit-1: 1;
+  --fit-2: 1;
+  --fit-h: 1;
+  /* 工作台演示里参数名那一列的宽度 */
+  --st-label: 4.25rem;
 }
+:root:lang(en) { --fit-1: .74; --fit-2: .74; --fit-h: .9; --st-label: 5.25rem; }
+:root:lang(fr) { --fit-1: .61; --fit-2: .73; --fit-h: .84; --st-label: 6.75rem; }
+:root:lang(en) body, :root:lang(fr) body { line-height: 1.6; }
+/* 拉丁字母有 g、p 这样往下伸的笔画，大标题的两行要离开一点 */
+:root:lang(en) .hero h1, :root:lang(fr) .hero h1, :root:lang(en) .giant, :root:lang(fr) .giant { line-height: 1.04; }
+/* 中文字体里的引号、撇号默认是全角，英文、法文换成半角 */
+:lang(en), :lang(fr) { font-variant-east-asian: proportional-width; }
+:lang(zh) { font-variant-east-asian: normal; }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -126,9 +140,7 @@ ul, ol { padding: 0; list-style: none; }
     background: var(--c);
     transition: scale .15s, background-color .15s;
   }
-  .af.light { --c: var(--ink); --o: rgba(238, 235, 228, .45); }
   .af.link { --s: 2.25rem; --a: 0.5625rem; --w: 2px; --c: var(--mark); }
-  .af.link.light { --c: var(--hot); }
   .af.link.on-hot { --c: var(--on-hot); }
   .af.link .af-box::after { scale: 0; }
   .af.down .af-box { scale: .78; }
@@ -230,6 +242,11 @@ ul, ol { padding: 0; list-style: none; }
   transition: background .2s;
 }
 .top nav .nav-cta:hover { background: var(--paper); color: var(--ink); }
+/* 语言切换：三个短标记，当前语言亮着，底下一道浅紫细线 */
+.langs { display: flex; font-family: var(--mono), var(--sans), monospace; }
+.top nav .langs a { padding: 0.5rem 0.4375rem; font-size: 0.8125rem; line-height: 1.4; color: var(--paper-3); }
+.top nav .langs a:hover { color: var(--paper); }
+.top nav .langs [aria-current] { color: var(--paper); background: linear-gradient(var(--mark), var(--mark)) 50% calc(100% - 0.3125rem) / calc(100% - 0.875rem) 1px no-repeat; }
 
 /* 按钮 */
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
@@ -271,7 +288,7 @@ section { padding: var(--section) 0; }
 .hero h1 {
   margin: 1.125rem 0 1.5rem -.05em;
   font-weight: 200;
-  font-size: clamp(3.5rem, min(10.5vw, 20vh), 9.75rem);
+  font-size: calc(var(--fit-2) * clamp(3.5rem, min(10.5vw, 20vh), 9.75rem));
   line-height: .96;
   letter-spacing: -.035em;
   white-space: nowrap;
@@ -454,6 +471,10 @@ section { padding: var(--section) 0; }
   line-height: 1.4;
 }
 .js .lenses { display: flex; }
+/* 英文、法文的镜片名更长，收掉前面的「镜片」两字，间距也小一点，七个仍排一行 */
+:root:lang(en) .lenses, :root:lang(fr) .lenses { column-gap: 0.625rem; }
+:root:lang(en) .lenses > span, :root:lang(fr) .lenses > span { display: none; }
+:root:lang(en) .lenses button, :root:lang(fr) .lenses button { gap: 0.375rem; letter-spacing: 0; }
 .lenses > span { margin-right: 2px; }
 .lenses button {
   position: relative;
@@ -509,7 +530,18 @@ section { padding: var(--section) 0; }
   .lenses { gap: 0.5rem; }
   .lenses > span { display: none; }
 }
+/* 法文一行约 39.6rem、英文约 35.1rem：放不下之前先缩小圆片和间距，七个仍排一行 */
+@container (min-width: 34.01rem) and (max-width: 40.5rem) {
+  :root:lang(fr) .lenses { column-gap: 0.3125rem; font-size: 0.7rem; }
+  :root:lang(fr) .lenses button { gap: 0.25rem; }
+  :root:lang(fr) .lenses i { width: 1.5rem; height: 1.5rem; }
+}
+@container (min-width: 34.01rem) and (max-width: 36rem) {
+  :root:lang(en) .lenses { column-gap: 0.375rem; }
+  :root:lang(en) .lenses button { gap: 0.25rem; }
+}
 @container (max-width: 34rem) {
+  .paper .lenses.lenses { column-gap: 0; }
   .lenses { order: 1; flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 0.875rem 0.25rem 0; }
   .lenses button { flex: none; }
   .lenses button span {
@@ -560,7 +592,7 @@ section { padding: var(--section) 0; }
 .dev-copy h2 {
   margin: 1.375rem 0 1.125rem -.03em;
   font-weight: 200;
-  font-size: clamp(2.25rem, 4.2vw, 4rem);
+  font-size: calc(var(--fit-h) * clamp(2.25rem, 4.2vw, 4rem));
   line-height: 1.1;
   letter-spacing: -.03em;
 }
@@ -722,9 +754,7 @@ section { padding: var(--section) 0; }
 .dev-count { min-width: 4.25rem; color: var(--paper); text-align: center; }
 
 /* 段落配色 */
-.light { background: var(--paper); color: var(--ink); }
-.light { --accent: var(--hot); }
-.light .label { color: var(--on-paper-3); }
+.alt { background: var(--ink-2); }
 .hot { background: var(--hot); color: var(--on-hot); --accent: var(--on-hot); }
 .hot .label { color: var(--on-hot); }
 
@@ -740,12 +770,11 @@ section { padding: var(--section) 0; }
   margin-top: 1.375rem;
   margin-left: -.03em;
   font-weight: 200;
-  font-size: clamp(2.625rem, 5.8vw, 5.5rem);
+  font-size: calc(var(--fit-h) * clamp(2.625rem, 5.8vw, 5.5rem));
   line-height: 1.06;
   letter-spacing: -.03em;
 }
-.sec-head > p { max-width: 30em; color: var(--on-paper-2); }
-.dark .sec-head > p { color: var(--paper-2); }
+.sec-head > p { max-width: 30em; color: var(--paper-2); }
 .hot .sec-head > p { color: var(--on-hot); }
 
 .more {
@@ -779,7 +808,7 @@ section { padding: var(--section) 0; }
   color: var(--st-text);
   font: 400 0.8125rem/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", var(--sans);
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 1.75rem 3.5rem -2rem rgba(13, 12, 11, .55);
+  box-shadow: 0 0 0 1px rgba(238, 235, 228, .08), 0 1.75rem 3.5rem -2rem rgba(0, 0, 0, .8);
 }
 .studio button { font: inherit; color: inherit; }
 .studio button:disabled { cursor: default; }
@@ -922,7 +951,7 @@ section { padding: var(--section) 0; }
 .st-note { margin-top: 0.875rem; color: var(--st-text-3); font-size: 0.75rem; }
 .st-tabs button:focus-visible, .st-look button:focus-visible, .st-actions button:focus-visible,
 .st-history button:focus-visible, .st-compare:focus-visible, .st-stars button:focus-visible { outline: 2px solid var(--st-accent); outline-offset: 1px; }
-.st-caption { max-width: 46em; margin-top: 1.125rem; color: var(--on-paper-3); font-size: 0.875rem; line-height: 1.7; }
+.st-caption { max-width: 46em; margin-top: 1.125rem; color: var(--paper-3); font-size: 0.875rem; line-height: 1.7; }
 
 /* 主要能力：一行一项 */
 .desk { padding-bottom: clamp(4.5rem, 8vw, 7.5rem); }
@@ -930,7 +959,7 @@ section { padding: var(--section) 0; }
 .features .sec-head { margin-bottom: clamp(2rem, 4vw, 3.5rem); }
 .features > .wrap {
   padding-top: clamp(3.5rem, 5vw, 5rem);
-  background: linear-gradient(var(--rule-light), var(--rule-light)) var(--gutter) 0 / calc(100% - 2 * var(--gutter)) 1px no-repeat;
+  background: linear-gradient(var(--rule-dark), var(--rule-dark)) var(--gutter) 0 / calc(100% - 2 * var(--gutter)) 1px no-repeat;
 }
 .rows {
   display: grid;
@@ -945,9 +974,9 @@ section { padding: var(--section) 0; }
   align-self: start;
   gap: 0 1.5rem;
   padding: 1.5rem 0 2.25rem;
-  border-top: 1px solid var(--rule-light);
+  border-top: 1px solid var(--rule-dark);
 }
-.row .no { grid-area: no; font-size: 0.875rem; color: var(--on-paper-3); transition: color .25s; }
+.row .no { grid-area: no; font-size: 0.875rem; color: var(--paper-3); transition: color .25s; }
 .row h3 {
   grid-area: title;
   align-self: end;
@@ -958,8 +987,10 @@ section { padding: var(--section) 0; }
   word-break: keep-all;
   transition: transform .35s cubic-bezier(.2, .7, .2, 1);
 }
-.row p { grid-area: text; margin-top: 1.25rem; font-size: 1.0625rem; color: var(--on-paper-2); }
-.row .art { grid-area: art; width: 6.5rem; transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
+.row p { grid-area: text; margin-top: 1.25rem; font-size: 1.0625rem; color: var(--paper-2); }
+:root:lang(en) .row p, :root:lang(fr) .row p { line-height: 1.55; }
+/* 配图是黑底小方块，放在第二层深色上加一道细边，轮廓才清楚 */
+.row .art { grid-area: art; width: 6.5rem; box-shadow: 0 0 0 1px rgba(238, 235, 228, .1); transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
 /* 触屏点过之后会一直算作悬停，位移类的悬停效果只给鼠标 */
 @media (hover: hover) {
   .row:hover .no { color: var(--mark); }
@@ -1101,8 +1132,8 @@ section { padding: var(--section) 0; }
 .faq .sec-head { display: block; margin: 0; }
 /* 问答是收尾前的辅助段：标题比其他段小一号，问题接近正文大小，整段在一屏内放得下 */
 .faq .sec-head h2 { font-size: clamp(2.25rem, 4vw, 3.75rem); }
-.qa { border-bottom: 1px solid var(--rule-light); }
-.qa details { border-top: 1px solid var(--rule-light); }
+.qa { border-bottom: 1px solid var(--rule-dark); }
+.qa details { border-top: 1px solid var(--rule-dark); }
 .qa summary {
   display: flex;
   justify-content: space-between;
@@ -1121,12 +1152,12 @@ section { padding: var(--section) 0; }
   flex: none;
   font-size: 1.125rem;
   font-weight: 300;
-  color: var(--on-paper-3);
+  color: var(--paper-3);
   transition: transform .25s, color .25s;
 }
-.qa summary:hover::after { color: var(--hot); }
-.qa details[open] summary::after { transform: rotate(45deg); color: var(--hot); }
-.qa details p { max-width: 40em; padding: 0 0 1.625rem; font-size: 1.0625rem; color: var(--on-paper-2); }
+.qa summary:hover::after { color: var(--mark); }
+.qa details[open] summary::after { transform: rotate(45deg); color: var(--mark); }
+.qa details p { max-width: 40em; padding: 0 0 1.625rem; font-size: 1.0625rem; color: var(--paper-2); }
 .qa details a { text-underline-offset: 3px; }
 
 /* 收尾 */
@@ -1134,7 +1165,7 @@ section { padding: var(--section) 0; }
 .giant {
   margin: clamp(1.75rem, 4vw, 3.5rem) 0 clamp(2.5rem, 5vw, 4.5rem) -.05em;
   font-weight: 200;
-  font-size: min(18.9vw, 17.375rem);
+  font-size: calc(var(--fit-1) * min(18.9vw, 17.375rem));
   line-height: .9;
   letter-spacing: -.05em;
 }
@@ -1151,8 +1182,33 @@ section { padding: var(--section) 0; }
 }
 .close-row p { color: var(--paper-2); }
 
-/* 404 */
+/* 404：三种语言各一行 */
 .lost { min-height: calc(100vh - 4.0625rem); }
+.lost-rows p { padding: 1.125rem 0; border-top: 1px solid var(--rule-dark); color: var(--paper-2); }
+.lost-rows a { margin-left: 0.75rem; color: var(--paper); text-underline-offset: 3px; white-space: nowrap; }
+
+/* 入口页：三种语言各占一行，同样大小 */
+.gate { display: grid; align-items: center; min-height: 100vh; min-height: 100svh; padding: 2.5rem 0; }
+.gate nav { margin-top: clamp(2rem, 7vh, 4.5rem); border-bottom: 1px solid var(--rule-dark); }
+.gate nav a {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 1.5rem;
+  padding: clamp(1.125rem, 3.4vh, 2.25rem) 0;
+  border-top: 1px solid var(--rule-dark);
+  text-decoration: none;
+}
+.gate b { font-weight: 200; font-size: clamp(2.25rem, min(6.2vw, 12vh), 6rem); line-height: 1.15; letter-spacing: -.035em; transition: translate .35s cubic-bezier(.2, .7, .2, 1); }
+.gate .what { color: var(--paper-3); font-size: 0.9375rem; transition: color .25s; }
+@media (hover: hover) {
+  .gate nav a:hover b { translate: 0.75rem 0; }
+  .gate nav a:hover .label, .gate nav a:hover .what { color: var(--paper); }
+}
+@media (max-width: 1080px) {
+  .gate nav a { grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
+  .gate b { font-size: clamp(2rem, min(9.6vw, 11vh), 4.5rem); }
+}
 
 /* 页脚 */
 .foot { padding: 0 0 2.5rem; }
@@ -1201,6 +1257,8 @@ section { padding: var(--section) 0; }
 /* 矮屏：笔记本缩放后也能一屏看全 */
 @media (min-width: 901px) {
   .hero-rest .lede { margin: clamp(0.875rem, 2.4vh, 1.375rem) 0 clamp(1.375rem, 4vh, 2.25rem); }
+  /* 英文、法文的短句和正文更长，短句小一号：排成两行，下面的按钮不贴着屏幕底边 */
+  :root:lang(en) .slogan, :root:lang(fr) .slogan { font-size: clamp(1.125rem, 1.6vw, 1.5rem); }
 }
 
 @media (min-width: 1081px) and (min-aspect-ratio: 2 / 1), (min-width: 1081px) and (max-height: 760px) {
@@ -1224,7 +1282,7 @@ section { padding: var(--section) 0; }
   .desk .sec-head > p { font-size: 0.9375rem; line-height: 1.7; }
   .desk .studio { height: clamp(30rem, calc(100vh - 14.75rem), 56rem); height: clamp(30rem, calc(100svh - 14.75rem), 56rem); }
   /* 面板矮了：名称、滑块、数值排成一行，十根滑块和按钮不用滚动 */
-  .st-row { grid-template-columns: 4.25rem minmax(0, 1fr) 3.25rem; grid-template-areas: "label input value"; column-gap: 0.5rem; padding: 0.25rem 0; }
+  .st-row { grid-template-columns: var(--st-label) minmax(0, 1fr) 3.25rem; grid-template-areas: "label input value"; column-gap: 0.5rem; padding: 0.25rem 0; }
   .st-row label { grid-area: label; }
   .st-row output { grid-area: value; text-align: right; }
   .st-row input { grid-area: input; grid-column: auto; }
@@ -1315,7 +1373,7 @@ section { padding: var(--section) 0; }
 @media (max-width: 900px) {
   .hero-grid, .sec-head, .faq-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-copy, .hero-side { display: contents; }
-  .hero h1 { order: 1; margin-bottom: 1.625rem; font-size: clamp(3.5rem, 13vw, 7.5rem); line-height: .92; }
+  .hero h1 { order: 1; margin-bottom: 1.625rem; font-size: calc(var(--fit-1) * clamp(3.5rem, 13vw, 7.5rem)); line-height: .92; }
   /* 一行；系统字号调大放不下时，在「从光影」后面折成两行，不撑出屏幕 */
   .hero h1 { white-space: normal; }
   .hero h1 span { display: inline-block; white-space: nowrap; }
@@ -1342,12 +1400,16 @@ section { padding: var(--section) 0; }
 
 @media (max-width: 600px) {
   body { font-size: 1rem; }
-  .top-row { height: 3.5rem; }
+  .top-row { height: 3.5rem; gap: 0.75rem; }
+  .brand { gap: 0.5rem; }
   .brand span { font-size: 0.9375rem; }
-  .top nav .nav-doc { display: none; }
-  .hero h1 { font-size: 17.6vw; }
+  .top nav { gap: 0.5rem; }
+  .top nav .nav-cta { padding-inline: 0.75rem; }
+  /* 手机顶栏放不下的先收：文档和 GitHub 在首屏按钮和页脚里都有；语言只留另外两种 */
+  .top nav .nav-doc, .top nav .nav-git, .top nav .langs [aria-current] { display: none; }
+  .hero h1 { font-size: calc(var(--fit-1) * 17.6vw); }
   .print { --m: 1rem; }
-  .actions:not(.dl) .btn { flex: 1 1 auto; justify-content: center; }
+  .lost-rows a { display: table; margin: 0.375rem 0 0; }
   .cols, .stages, .rows { grid-template-columns: minmax(0, 1fr); }
   .row { grid-template-columns: minmax(0, 1fr) 5.5rem; padding-bottom: 2rem; }
   .row .art { width: 5.5rem; }
@@ -1383,9 +1445,10 @@ section { padding: var(--section) 0; }
   .road .more { margin-top: 1.75rem; }
 }
 
-/* 很窄的手机：顶栏只留品牌和下载，GitHub 在首屏按钮和页脚里都有 */
-@media (max-width: 389px) {
-  .top nav .nav-git { display: none; }
+/* 窄手机上英文、法文的「下载」两字太长，会把品牌名挤成省略号，顶栏的按钮只留箭头 */
+@media (max-width: 430px) {
+  :root:lang(en) .top .nav-cta, :root:lang(fr) .top .nav-cta { font-size: 0; }
+  :root:lang(en) .top .nav-cta::before, :root:lang(fr) .top .nav-cta::before { content: "↓"; font-size: 1rem; line-height: 1.4; }
 }
 
 /* 手机横屏：首屏标题一行在上，下面左边文字、右边照片；显影的历史和照片左右排。
@@ -1393,7 +1456,7 @@ section { padding: var(--section) 0; }
 @media (min-width: 560px) and (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
   .hero-grid { grid-template-columns: minmax(0, 1fr) auto; column-gap: clamp(1.5rem, 4vw, 2.5rem); }
   .hero .label { grid-column: 1 / -1; grid-row: 1; }
-  .hero h1 { grid-column: 1 / -1; grid-row: 2; margin-bottom: 1.25rem; font-size: min(13vw, 22vh); font-size: min(13vw, 22svh); }
+  .hero h1 { grid-column: 1 / -1; grid-row: 2; margin-bottom: 1.25rem; font-size: calc(var(--fit-1) * min(13vw, 22vh)); font-size: calc(var(--fit-1) * min(13vw, 22svh)); }
   .hero-rest { grid-column: 1; grid-row: 3; }
   .print {
     grid-column: 2;

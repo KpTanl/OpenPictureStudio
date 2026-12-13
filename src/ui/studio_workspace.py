@@ -1565,7 +1565,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         panel.set_look_migratable(can_migrate_legacy_look(self.session))
 
     def _filter_base_source(self):
-        """滤镜缩略图的底图：(键, 取图函数)，取图函数在后台线程里调，返回长边不超过 size 的 RGB 图。"""
+        """滤镜缩略图的底图：(键, 取图函数)，取图函数在后台线程里调，返回短边不超过 size 的 RGB 图。"""
         session = self.session
         if session is None or session.read_only:
             return None
@@ -1581,7 +1581,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 image = result.data.image.convert("RGB")
             finally:
                 result.data.close()
-            image.thumbnail((size, size))
+            image.thumbnail((size * 3, size) if image.width > image.height else (size, size * 3))
             return image
         return (core_id, graph.workflow_hash()), fetch
 

@@ -237,7 +237,7 @@ OPS Look is an opinionated tonal and color profile designed by OPS. It is a buil
 | Where | What it does |
 | --- | --- |
 | Settings → Image display | With **OPS Look**, newly opened photos get the **OPS Look** filter. With **Original Color**, they don't |
-| Filters | Click **OPS Look** to add it and **None** to remove it. Use **Strength** to make it lighter |
+| Filters | Click **OPS Look** to add it and **×** on the card at the top to remove it. Use **Strength** to make it lighter |
 | Color → Look | Shown for RAW only. **Standard** gives RAW a starting point close to the camera's own JPG. **Original Color** leaves it out |
 
 Like any filter, OPS Look is saved in projects and used in exports. It runs locally with no AI model required.
@@ -249,14 +249,14 @@ Photos edited in an older version look the same as before, and the color panel s
 <details>
 <summary><strong>How do I use filters?</strong></summary>
 
-Open **Filters** in the editing workspace. The thumbnails show your photo with the color edits made so far.
+Open **Filters** in the editing workspace. If the photo has no filter yet, the list opens by itself. After that, click the current filter at the top to open it again, and click anywhere else to close it. The thumbnails show your photo with the color edits made so far.
 
-- Click a filter to add it. Click **None** to remove it. Each click is one step in the history.
+- Click a filter to add it. Click **×** at the top to remove it. The list stays open so you can try others. Each click is one step in the history.
 - Use **Strength** to make it stronger or lighter.
 - Color grading, fade, glow, vignette, and grain below work on top of the filter.
-- **Import…** adds a `.cube` LUT or an `.opsfilter` filter.
+- **Import…** in the list adds `.cube` LUTs or `.opsfilter` filters. Pick one file to use it on this photo right away. Pick several to add them to your filters only.
 - **Save as Filter…** saves the current effect as your own filter, with a name and a category. Tick **Include current color adjustments** to save contrast, curves, color mixer, vibrance, and saturation with it.
-- Right-click one of your filters, or click **⋯**, to rename it, change its category, export it, or delete it. Export as `.opsfilter` to use it on another computer, or as `.cube` for other apps.
+- Right-click a filter, or click **⋯**: **Export Filter…** saves an `.opsfilter` file for another computer, and **Export LUT…** saves a `.cube` for other apps, with color only (no glow, vignette, or grain). You can also rename, recategorize, or delete your own filters.
 
 </details>
 

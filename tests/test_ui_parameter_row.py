@@ -158,11 +158,24 @@ def test_row_shows_formatted_value_and_marks_modification(theme):
     edits = []
     row.value_edited.connect(edits.append)
     assert row.value_edit.text() == "+0.00" and not row.is_modified()
-    assert row.value_edit.property("modified") is False
+    assert row.value_edit.property("adjusted") is False
     row.set_value(65)
     assert row.value_edit.text() == "+0.65" and row.is_modified()
-    assert row.value_edit.property("modified") is True and row._label.property("modified") is True
+    assert row.value_edit.property("adjusted") is True and row._label.property("adjusted") is True
+    row.set_value(0)
+    assert row.value_edit.property("adjusted") is False and row._label.property("adjusted") is False
     assert edits == []
+
+
+def test_inline_row_places_controls_on_one_line_and_tightens_narrow_value_edit(theme):
+    row = ParameterRow(UNIPOLAR, "强度")
+    default_width = row.value_edit.maximumWidth()
+    row.set_inline()
+    layout = row.layout()
+    assert layout.getItemPosition(layout.indexOf(row._label))[:2] == (0, 0)
+    assert layout.getItemPosition(layout.indexOf(row.slider))[:2] == (0, 1)
+    assert layout.getItemPosition(layout.indexOf(row.value_edit))[:2] == (0, 2)
+    assert row.value_edit.maximumWidth() < default_width
 
 
 def test_row_reports_user_edits_from_slider_typing_and_reset(theme):
@@ -194,7 +207,7 @@ def test_row_fills_from_the_middle_only_for_bipolar_parameters(theme):
 def test_modified_value_is_drawn_in_the_accent_color(theme):
     for name in ("dark", "light", "beige"):
         qss = get_theme_qss(name)
-        rule = qss[qss.index('QLineEdit#sliderValueEdit[modified="true"]'):]
+        rule = qss[qss.index('QLineEdit#sliderValueEdit[adjusted="true"]'):]
         assert f"color: {get_theme_tokens_by_name(name)['accent']};" in rule[:rule.index("}")]
 
 

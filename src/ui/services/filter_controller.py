@@ -2,20 +2,21 @@
 
 工作区交来两个入口：
   - color_params()：这张照片调色面板的参数，存为滤镜「包含当前调色」时用；
-  - base_source()：缩略图的底图，(键, 取图函数)，取图函数 fetch(长边, 是否取消) 在后台线程里调。
-缩略图在后台线程里用滤镜的 CPU 执行入口逐个算；停手 300 ms 后才算，底图的键没变时只补没算过的滤镜。
+  - base_source()：缩略图的底图，(键, 取图函数)；键是 (照片会话的编号, 滤镜前工作流的摘要)，取图函数 fetch(短边, 是否取消) 在后台线程里调。
+缩略图在后台线程里用滤镜的 CPU 执行入口一张一张算，算好一张显示一张；停手 300 ms 后才开始，底图的键没变时只补没算过的。
+面板的 wanted() 给出现在要算哪些：滤镜编号，最要紧的在前；不在里面的不算。
 """
 from __future__ import annotations
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
-from ...application.filter_library import SUFFIX, FilterImportError, FilterLibrary
+from ...application.filter_library import FilterImportError, FilterLibrary
 from ...core.project.project_store import atomic_write
 
 logger = logging.getLogger(__name__)
@@ -23,8 +24,8 @@ logger = logging.getLogger(__name__)
 # 历史里「应用滤镜」那一步的标签前缀，后面是滤镜的名字（内置滤镜是文案键）
 FILTER_APPLY = "filter.apply:"
 NONE = ""
-# 缩略图长边：格子 96 像素的两倍，高分屏也清楚
-THUMBNAIL = 192
+# 缩略图短边：裁成方图显示在约 60–90 像素的格子里，高分屏也清楚
+THUMBNAIL = 160
 
 
 def _render(linear, settings, table):
@@ -41,7 +42,7 @@ def _render(linear, settings, table):
 class FilterController(QObject):
     entries_changed = Signal()
     thumbnails_changed = Signal()
-    _computed = Signal(int, object, object, object)
+    _computed = Signal(int, str, object, object)
 
     def __init__(self, panel, luts):
         super().__init__(panel)
@@ -50,11 +51,14 @@ class FilterController(QObject):
         self.library = FilterLibrary(luts)
         self.color_params = lambda: None
         self.base_source = lambda: None
+        self.wanted = tuple
         self._entries = None
         self._thumbnails = {}
-        self._base_key = self._base = None
+        self._key = self._fetch = self._base = None
+        self._done = set()
+        self._busy = False
         self._generation = 0
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ops-filter-thumbnails")
+        self._pool = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(300)
@@ -66,62 +70,108 @@ class FilterController(QObject):
         return self._thumbnails.get(entry_id)
 
     def refresh(self):
+        """停手后补还没有的缩略图，上次没算成的再试一次；换了照片时先清掉上一张照片的。"""
+        source = self.base_source()
+        if source is not None and self._key is not None and source[0][0] != self._key[0]:
+            self.cancel()
+            self._key, self._base, self._thumbnails = None, None, {}
+            self.thumbnails_changed.emit()
+        self._done &= self._thumbnails.keys()
         self._timer.start()
 
     def cancel(self):
-        """停下还没算完的缩略图；面板之后还会用。"""
+        """停下缩略图，算好的留着；面板之后还会用。"""
         self._timer.stop()
         self._generation += 1
+        self._busy = False
+
+    def shutdown(self):
+        self.cancel()
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None
+
+    def resume(self):
+        if self._base is not None and not self._busy and not self._timer.isActive():
+            source = self.base_source() if self.panel.isVisible() else None
+            if source is not None and source[0] == self._key:
+                self._next()
+                return
+        self.refresh()
+
+    def _ensure_pool(self):
+        if self._pool is None:
+            self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ops-filter-thumbnails")
+        return self._pool
 
     def _start(self):
-        if not self.panel.isVisible():
-            return
-        source = self.base_source()
+        source = self.base_source() if self.panel.isVisible() else None
         if source is None:
             return
         key, fetch = source
-        same = key == self._base_key
-        missing = [entry for entry in self.entries() if not same or entry.entry_id not in self._thumbnails]
-        if same and not missing:
+        if key != self._key:
+            self.cancel()
+            self._key, self._fetch, self._base, self._done = key, fetch, None, set()
+        self._next()
+
+    def _next(self):
+        """算一张：底图还没有时先取底图，然后是 wanted 里最靠前的。一次只排一张，切分类、滚动之后接着算的就是看得见的。"""
+        if self._busy:
             return
-        self._generation += 1
-        generation, base = self._generation, self._base if same else None
+        entry = None
+        if self._base is not None:
+            missing = {entry.entry_id: entry for entry in self.entries() if entry.entry_id not in self._done}
+            entry = next((missing[entry_id] for entry_id in self.wanted() if entry_id in missing), None)
+            if entry is None:
+                return
+        generation, base, fetch = self._generation, self._base, self._fetch
 
         def cancelled():
             return generation != self._generation
 
         def work():
-            linear = base
-            if linear is None:
-                from ...core.photo_engine import srgb_to_linear
-                image = fetch(THUMBNAIL, cancelled)
-                if image is None or cancelled():
-                    return
-                linear = srgb_to_linear(np.asarray(image, np.float32) / 255)
-            images = {} if same else {NONE: _render(linear, None, None)}
-            for entry in missing:
-                if cancelled():
-                    return
-                try:
-                    table = self.luts.load(entry.settings["lut"], cancelled) if entry.settings["lut"] else None
-                    images[entry.entry_id] = _render(linear, entry.settings, table)
-                except (OSError, ValueError) as error:
-                    logger.debug("滤镜缩略图跳过 entry=%s reason=%s", entry.entry_id, error)
+            if cancelled():
+                return
+            linear, image = base, None
             try:
-                self._computed.emit(generation, key, linear, images)
+                if entry is None:
+                    from ...core.photo_engine import srgb_to_linear
+                    picture = fetch(THUMBNAIL, cancelled)
+                    if picture is not None and not cancelled():
+                        linear = srgb_to_linear(np.asarray(picture, np.float32) / 255)
+                        image = _render(linear, None, None)
+                else:
+                    table = self.luts.load(entry.settings["lut"], cancelled) if entry.settings["lut"] else None
+                    if not cancelled():
+                        image = _render(linear, entry.settings, table)
+            except CancelledError:
+                pass
+            except (OSError, ValueError) as error:
+                logger.debug("滤镜缩略图跳过 entry=%s reason=%s", entry and entry.entry_id, error)
+            except Exception:
+                logger.warning("滤镜缩略图出错 entry=%s", entry and entry.entry_id, exc_info=True)
+            if cancelled():
+                return
+            # 没算成也要报一声，面板才会接着算下一张
+            try:
+                self._computed.emit(generation, entry.entry_id if entry else NONE, linear, image)
             except RuntimeError:
                 pass
 
-        self._pool.submit(work)
+        self._busy = True
+        self._ensure_pool().submit(work)
 
-    def _deliver(self, generation, key, base, images):
+    def _deliver(self, generation, entry_id, base, image):
         if generation != self._generation:
             return
-        if key != self._base_key:
-            self._thumbnails = {}
-        self._base_key, self._base = key, base
-        self._thumbnails.update(images)
-        self.thumbnails_changed.emit()
+        self._busy = False
+        self._base = base
+        self._done.add(entry_id)
+        if image is not None:
+            self._thumbnails[entry_id] = image
+            self.thumbnails_changed.emit()
+        if base is not None:
+            self._next()
 
     def entries(self):
         if self._entries is None:
@@ -131,9 +181,16 @@ class FilterController(QObject):
     def entry(self, entry_id):
         return next((entry for entry in self.entries() if entry.entry_id == entry_id), None)
 
-    def selected(self, settings):
-        """和这组参数（不算强度）相同的滤镜；没有时为 None。"""
-        return next((entry for entry in self.entries() if entry.matches(settings)), None)
+    def selected(self, settings, chosen=None):
+        """和这组参数（不算强度）相同的滤镜；有几个时先认点选的 chosen，再认强度也相同的，然后是排在前面的。没有时为 None。"""
+        return min((entry for entry in self.entries() if entry.matches(settings)),
+                   key=lambda entry: (entry.entry_id != chosen, entry.settings["strength"] != settings["strength"]),
+                   default=None)
+
+    def based_on(self, settings, chosen=None):
+        """这组参数用的是哪个滤镜的 LUT，有几个时先认点选的 chosen；没用 LUT 或滤镜已经删掉时为 None。"""
+        return min((entry for entry in self.entries() if settings["lut"] and entry.settings["lut"] == settings["lut"]),
+                   key=lambda entry: entry.entry_id != chosen, default=None)
 
     def name(self, entry):
         return self.panel._tr(entry.name) if entry.builtin else entry.name
@@ -183,13 +240,11 @@ class FilterController(QObject):
         self.library.delete(entry.entry_id)
         self._changed()
 
-    def export(self, entry, path):
-        """按后缀导出 .opsfilter 或 .cube；没写成时返回 False。"""
-        path = Path(path)
+    def export(self, entry, path, *, lut=False):
+        """导出成 .opsfilter，lut 时是 .cube；没写成时返回 False。"""
         try:
-            payload = (self.library.exchange(entry, self.name(entry)) if path.suffix.lower() == SUFFIX
-                       else self.library.cube(entry, self.name(entry)))
-            atomic_write(path, payload)
+            payload = (self.library.cube if lut else self.library.exchange)(entry, self.name(entry))
+            atomic_write(Path(path), payload)
         except (OSError, ValueError) as error:
             logger.warning("导出滤镜失败 path=%s reason=%s", path, error)
             return False

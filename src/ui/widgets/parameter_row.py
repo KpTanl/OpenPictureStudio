@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QGridLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_XS, px
@@ -66,6 +67,23 @@ class ParameterRow(QWidget):
         self._label.double_clicked.connect(self.reset)
         self._project(spec.default)
 
+    def set_inline(self) -> None:
+        """改成一行排完：标签、滑块、读数。"""
+        layout = self.layout()
+        for widget in (self._label, self.value_edit, self.slider):
+            layout.removeWidget(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setColumnStretch(0, 0)
+        layout.setColumnStretch(1, 1)
+        bold = QFont(self.value_edit.font())
+        bold.setWeight(QFont.Weight.DemiBold)
+        metrics = QFontMetrics(bold)
+        widest = max(metrics.horizontalAdvance(format_slider_value(self.spec.value_format, value))
+                     for value in (self.spec.minimum, self.spec.maximum, self.spec.default))
+        self.value_edit.setFixedWidth(min(self.value_edit.maximumWidth(), widest + 14))
+        for column, widget in enumerate((self._label, self.slider, self.value_edit)):
+            layout.addWidget(widget, 0, column)
+
     def value(self) -> int | float:
         return self._projected_value
 
@@ -100,10 +118,11 @@ class ParameterRow(QWidget):
     def _project(self, value: int | float) -> None:
         self._projected_value = value
         self.value_edit.setText(format_slider_value(self.spec.value_format, value))
-        modified = value != self.spec.default
+        # 属性不能叫 modified：输入框自带同名属性，写文字时会被改回 False，回到默认值后样式就不刷新
+        adjusted = value != self.spec.default
         for widget in (self._label, self.value_edit):
-            if widget.property("modified") != modified:
-                widget.setProperty("modified", modified)
+            if widget.property("adjusted") != adjusted:
+                widget.setProperty("adjusted", adjusted)
                 widget.style().unpolish(widget)
                 widget.style().polish(widget)
 

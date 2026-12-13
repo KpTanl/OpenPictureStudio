@@ -79,6 +79,7 @@ ASSISTANT_READING_WIDTH = 720
 ASSISTANT_NAVIGATION_BREAKPOINT = 700
 ASSISTANT_CONTEXT_BREAKPOINT = 1080
 TOOL_RAIL_WIDTH = 72
+FILTER_CARD_HEIGHT = 76
 # 样式表的 min-height 作用于内容区：总高减去 1px 边框，输入框再减去上下各 4px 内边距
 CONTROL_INNER = f"{CONTROL_HEIGHT - 2}px"
 COMPACT_INNER = f"{CONTROL_HEIGHT_COMPACT - 2}px"
@@ -974,7 +975,7 @@ QLabel#parameterLabel {{
     color: {t["text_secondary"]};
 }}
 
-QLabel#parameterLabel[modified="true"] {{
+QLabel#parameterLabel[adjusted="true"] {{
     color: {t["text_primary"]};
 }}
 
@@ -982,7 +983,7 @@ QLabel#parameterLabel:disabled {{
     color: {t["text_disabled"]};
 }}
 
-QLineEdit#sliderValueEdit[modified="true"] {{
+QLineEdit#sliderValueEdit[adjusted="true"] {{
     color: {t["accent"]};
     font-weight: 600;
 }}
@@ -1616,7 +1617,60 @@ ThumbnailPanel QListWidget::item:selected {{
     border-color: {t["accent"]};
 }}
 
-/* 滤镜格子：直接排在面板上；选中只描边，不给缩略图染色 */
+/* 当前滤镜的卡片和选滤镜的下拉窗口；缩略图、文字和每一格由控件自己画 */
+QPushButton#filterCard {{
+    min-height: {FILTER_CARD_HEIGHT - 2}px;
+    max-height: {FILTER_CARD_HEIGHT - 2}px;
+    padding: 0px;
+    background-color: {t["page"]};
+    border: 1px solid {t["hairline_solid"]};
+    border-radius: {RADIUS_PANEL};
+}}
+
+QPushButton#filterCard:hover {{
+    border-color: {t["control_border"]};
+}}
+
+QPushButton#filterCard:checked {{
+    background-color: transparent;
+    border-color: transparent;
+}}
+
+QPushButton#filterCard:focus {{
+    border-color: {t["accent"]};
+}}
+
+/* 一排收起的效果分组：行高放宽，标题在两条线中间 */
+QWidget#filterEffects QPushButton#collapsibleHeaderBtn {{
+    min-height: {CONTROL_HEIGHT + 2}px;
+}}
+
+QLabel#filterTitle {{
+    color: {t["text_secondary"]};
+    font-size: {FONT_SIZE_CAPTION};
+    font-weight: 600;
+}}
+
+QScrollArea#filterCategories,
+QScrollArea#filterCategories > QWidget,
+QScrollArea#filterCategories > QWidget > QWidget {{
+    background-color: transparent;
+    border: none;
+}}
+
+/* 分类用轻一点的标签：不描边，只有选中的一个垫底色 */
+QScrollArea#filterCategories QPushButton#chip {{
+    border-color: transparent;
+    padding: 0 {SPACING_SM};
+    font-size: {FONT_SIZE_CAPTION};
+}}
+
+QScrollArea#filterCategories QPushButton#chip:checked {{
+    background-color: {t["control"]};
+    border-color: transparent;
+    color: {t["text_primary"]};
+}}
+
 QListWidget#filterList,
 QListWidget#filterList::viewport {{
     background-color: transparent;
@@ -1625,24 +1679,6 @@ QListWidget#filterList::viewport {{
     padding: 0px;
     margin: 0px;
     outline: none;
-}}
-
-QListWidget#filterList::item {{
-    background-color: transparent;
-    border: 2px solid transparent;
-    border-radius: {RADIUS_SMALL};
-    padding: 2px;
-    color: {t["text_primary"]};
-}}
-
-QListWidget#filterList::item:hover {{
-    background-color: {t["control"]};
-}}
-
-QListWidget#filterList::item:selected {{
-    background-color: {t["accent_soft"]};
-    border-color: {t["accent"]};
-    color: {t["text_primary"]};
 }}
 
 QScrollBar#thumbnailHorizontalScrollBar:horizontal {{

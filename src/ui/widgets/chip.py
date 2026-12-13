@@ -16,12 +16,15 @@ from .apple_button import bold_text_extra
 
 class Chip(QPushButton):
     def __init__(self, text: str = "", parent: Optional[QWidget] = None, *, checkable: bool = False):
-        super().__init__(text, parent)
+        super().__init__(text.replace("&", "&&"), parent)
         self.setObjectName("chip")
         self.setCheckable(checkable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+
+    def setText(self, text: str) -> None:
+        super().setText(text.replace("&", "&&"))
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
@@ -87,6 +90,9 @@ class ChipGroup(QWidget):
 
     def is_item_enabled(self, key: str) -> bool:
         return self._chips[key].isEnabled()
+
+    def chip(self, key: str) -> Chip:
+        return self._chips[key]
 
     def current(self) -> str:
         return self._current

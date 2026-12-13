@@ -43,10 +43,11 @@ def parse_cube(data) -> np.ndarray:
             elif key in ("DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE"):
                 expected = {"DOMAIN_MIN": [0.0] * 3, "DOMAIN_MAX": [1.0] * 3, "LUT_3D_INPUT_RANGE": [0.0, 1.0]}[key]
                 try:
-                    if [float(item) for item in rest] != expected:
-                        raise LutError("filter.import.domain")
+                    given = [float(item) for item in rest]
                 except ValueError:
                     raise LutError("filter.import.invalid") from None
+                if given != expected:
+                    raise LutError("filter.import.domain")
             elif key != "TITLE":
                 raise LutError("filter.import.invalid")
             continue
@@ -70,7 +71,8 @@ def parse_cube(data) -> np.ndarray:
 
 def cube_text(table, title=None) -> str:
     size = table.shape[0]
-    lines = [f'TITLE "{title}"'] if title else []
+    clean = " ".join(str(title).replace('"', "'").split()) if title else ""
+    lines = [f'TITLE "{clean}"'] if clean else []
     lines.append(f"LUT_3D_SIZE {size}")
     flat = np.asarray(table, dtype=np.float64).reshape(-1, 3)
     lines.extend(f"{r:.6f} {g:.6f} {b:.6f}" for r, g, b in flat.tolist())

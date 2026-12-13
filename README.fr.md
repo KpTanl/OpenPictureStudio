@@ -237,7 +237,7 @@ Le Rendu OPS propose une base esthétique de couleur et de contraste définie pa
 | Où | Rôle |
 | --- | --- |
 | Paramètres → Affichage des images | Avec **Rendu OPS**, les photos ouvertes ensuite reçoivent le filtre **Rendu OPS**. Avec **Couleurs d’origine**, non |
-| Filtres | Cliquez sur **Rendu OPS** pour l’ajouter et sur **Aucun** pour le retirer. **Intensité** règle sa force |
+| Filtres | Cliquez sur **Rendu OPS** pour l’ajouter, sur **×**, sur la carte en haut, pour le retirer. **Intensité** règle sa force |
 | Couleur → Rendu | Affiché pour les RAW seulement. **Standard** donne au RAW un point de départ proche du JPG de l’appareil. **Couleurs d’origine** s’en passe |
 
 Comme tout filtre, le Rendu OPS est enregistré dans les projets et appliqué à l’export. Traitement local, sans modèle IA.
@@ -249,14 +249,14 @@ Les photos retouchées avec une ancienne version gardent leur aspect, et le pann
 <details>
 <summary><strong>Comment utiliser les filtres ?</strong></summary>
 
-Ouvrez **Filtres** dans l’espace de retouche. Les vignettes montrent votre photo avec les réglages de couleur déjà faits.
+Ouvrez **Filtres** dans l’espace de retouche. Si la photo n’a pas encore de filtre, la liste s’ouvre toute seule. Ensuite, cliquez sur le filtre actuel, tout en haut, pour la rouvrir, et ailleurs pour la fermer. Les vignettes montrent votre photo avec les réglages de couleur déjà faits.
 
-- Cliquez sur un filtre pour l’ajouter, sur **Aucun** pour le retirer. Chaque clic compte comme une étape de l’historique.
+- Cliquez sur un filtre pour l’ajouter, sur **×**, en haut, pour le retirer. La liste reste ouverte pour en essayer d’autres. Chaque clic compte comme une étape de l’historique.
 - **Intensité** règle la force du filtre.
 - L’étalonnage, le délavage, le halo, le vignettage et le grain, en dessous, s’ajoutent au filtre.
-- **Importer…** ajoute une LUT `.cube` ou un filtre `.opsfilter`.
+- **Importer…**, dans la liste, ajoute des LUT `.cube` ou des filtres `.opsfilter`. Un seul fichier s’applique aussitôt à la photo. Plusieurs fichiers sont seulement ajoutés à vos filtres.
 - **Enregistrer comme filtre…** garde l’effet actuel comme votre propre filtre, avec un nom et une catégorie. Cochez **Inclure les réglages de couleur actuels** pour y ajouter le contraste, les courbes, le mélangeur de couleurs, la vibrance et la saturation.
-- Clic droit sur un de vos filtres, ou **⋯**, pour le renommer, changer sa catégorie, l’exporter ou le supprimer. Exportez en `.opsfilter` pour un autre ordinateur, en `.cube` pour d’autres logiciels.
+- Clic droit sur un filtre, ou **⋯** : **Exporter le filtre…** crée un fichier `.opsfilter` pour un autre ordinateur, **Exporter la LUT…** un `.cube` pour d’autres logiciels, avec les couleurs seules (sans halo, vignettage ni grain). Vos propres filtres peuvent aussi être renommés, reclassés ou supprimés.
 
 </details>
 

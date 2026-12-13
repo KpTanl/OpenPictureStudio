@@ -1,38 +1,38 @@
 """滤镜面板：一个滤镜就是滤镜节点的一组参数，强度一个滑块管全部。
 
-上面是分类和滤镜缩略图，点一个把它的参数整组写进节点，点「无」去掉滤镜；下面是强度和各效果的卡片，在滤镜之上继续调。
+最上面的卡片写着当前滤镜，点开是选滤镜的下拉窗口：点一个把它的参数整组写进节点，窗口开着可以接着试。
+强度和去掉滤镜都在卡片上；下面是各效果的分组，在滤镜之上继续调。
 滤镜库读写、导入导出、缩略图在 FilterController，这里只管控件和参数。
 """
 from __future__ import annotations
 
 import copy
 import logging
+import re
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from resources.styles.semantic_colors import TRACK_GRADIENTS
-from resources.styles.theme_variables import CONTROL_HEIGHT
+from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from .base_tool_panel import BaseToolPanel
 from ...core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..dialogs.name_dialog import ask_name
-from ..icons import themed_icon
 from ..services.filter_controller import FILTER_APPLY, NONE, FilterController
-from ..widgets.apple_button import AppleButton, AppleIconButton
+from ..widgets.action_button import plain_action_text
+from ..widgets.apple_button import AppleCompactButton
 from ..widgets.apple_menu import AppleMenu
-from ..widgets.chip import ChipGroup
 from ..widgets.collapsible_card import CollapsibleCard
+from ..widgets.filter_browser import FilterBrowser, FilterCard
 from ..widgets.message_dialog import confirm_destructive
 from ..widgets.segmented_control import AppleSegmentedControl
 
 logger = logging.getLogger(__name__)
 
 ALL = "all"
-_ICON = 72
+_PRELOADED = 12  # 下拉窗口收着时提前算好的缩略图：最上面三行，一打开就有
 _SEGMENTS = (("shadow", "filter.grading.shadows", "Shadows"), ("mid", "filter.grading.midtones", "Midtones"),
              ("high", "filter.grading.highlights", "Highlights"))
 _SEGMENT_ROWS = (("hue", "filter.grading.hue", "Hue"), ("sat", "filter.grading.saturation", "Saturation"),
@@ -47,6 +47,10 @@ _CARDS = (
                                           ("vignette_feather", "filter.feather", "Feather"))),
     ("filter.card.grain", "Grain", (("grain", "filter.amount", "Amount"), ("grain_size", "filter.size", "Size"))),
 )
+
+
+def _safe_filename(name: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", name).strip(" .") or "filter"
 
 
 class FilterPanel(BaseToolPanel):
@@ -83,30 +87,25 @@ class FilterPanel(BaseToolPanel):
         layout = self._root_layout
         self.controller = FilterController(self, self._ensure_render_service().runtime.lut_assets)
         self.controller.entries_changed.connect(self._populate)
-        self.controller.thumbnails_changed.connect(self._show_thumbnails)
+        self.controller.wanted = self._wanted_thumbnails
 
-        self._categories = ChipGroup(4, self)
-        self._category_items = None
-        self._categories.current_changed.connect(lambda _key: self._populate())
-        layout.addWidget(self._categories)
-
-        self._list = QListWidget(self)
-        self._list.setObjectName("filterList")
-        self._list.setViewMode(QListWidget.ViewMode.IconMode)
-        self._list.setMovement(QListWidget.Movement.Static)
-        self._list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self._list.setWrapping(True)
-        self._list.setWordWrap(True)
-        self._list.setUniformItemSizes(True)
-        self._list.setIconSize(QSize(_ICON, _ICON))
-        self._list.setGridSize(QSize(_ICON + 8, _ICON + 32))
-        self._list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
-        self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._list.customContextMenuRequested.connect(
-            lambda pos: self._show_menu(self._list.itemAt(pos), self._list.viewport().mapToGlobal(pos)))
-        self._list.itemClicked.connect(self._on_item_clicked)
-        layout.addWidget(self._list)
+        self._settled_path = None
+        self._chosen = None  # 在这张照片上点选的滤镜；几个滤镜参数相同时以它为准
+        self._shown = NONE  # 卡片上是哪个滤镜的缩略图
+        strength = self.contract_row("strength", "Strength", self._on_value_edited)
+        strength.set_inline()
+        self._current = FilterCard(strength, self)
+        self._current.clicked.connect(self._set_browser_open)
+        self._current.cleared.connect(self.reset)
+        layout.addWidget(self._current)
+        self._browser = FilterBrowser(self, self.controller.thumbnail)
+        self._browser.dismissed.connect(lambda: self._set_browser_open(False))
+        self._browser.viewport_resized.connect(self._place_browser)
+        self.controller.thumbnails_changed.connect(self._on_thumbnails)
+        self._browser.picked.connect(self._on_picked)
+        self._browser.menu_requested.connect(self._show_menu)
+        self._browser.category_changed.connect(self._populate)
+        self._browser.import_requested.connect(self._on_import)
 
         self._missing = QLabel(self)
         self._missing.setWordWrap(True)
@@ -114,26 +113,25 @@ class FilterPanel(BaseToolPanel):
         self._missing.hide()
         layout.addWidget(self._missing)
 
-        self._strength_row = self.contract_row("strength", "Strength", self._on_value_edited)
-        layout.addWidget(self._strength_row)
-
-        actions = QHBoxLayout()
-        self._save_button = AppleButton(parent=self)
+        effects = QHBoxLayout()
+        effects.setContentsMargins(0, px(SPACING_SM), 0, 0)
+        self._effects_label = QLabel(self)
+        self._effects_label.setObjectName("filterTitle")
+        effects.addWidget(self._effects_label, 1)
+        self._save_button = AppleCompactButton(parent=self)
         self._save_button.clicked.connect(self._on_save)
-        actions.addWidget(self._save_button)
-        self._import_button = AppleButton(parent=self)
-        self._import_button.clicked.connect(self._on_import)
-        actions.addWidget(self._import_button)
-        actions.addStretch()
-        self._more_button = AppleIconButton(themed_icon("dots"), CONTROL_HEIGHT, self)
-        self._more_button.clicked.connect(lambda: self._show_menu(
-            self._list.currentItem(), self._more_button.mapToGlobal(self._more_button.rect().bottomLeft())))
-        actions.addWidget(self._more_button)
-        layout.addLayout(actions)
+        effects.addWidget(self._save_button)
+        layout.addLayout(effects)
+        groups = QWidget(self)
+        groups.setObjectName("filterEffects")
+        group_layout = QVBoxLayout(groups)
+        group_layout.setContentsMargins(0, 0, 0, 0)
+        group_layout.setSpacing(0)
+        layout.addWidget(groups)
 
         self._cards = []
         grading = self._card("filter.card.grading", "Color Grading",
-                             [f"{segment}_{part}" for segment, _, _ in _SEGMENTS for part, _, _ in _SEGMENT_ROWS])
+                             [*(f"{segment}_{part}" for segment, _, _ in _SEGMENTS for part, _, _ in _SEGMENT_ROWS), "balance"])
         self._segments = AppleSegmentedControl(grading)
         self._segments.add_segments([""] * len(_SEGMENTS))
         pages = QStackedWidget(grading)
@@ -150,12 +148,12 @@ class FilterPanel(BaseToolPanel):
         grading.add_widget(self._segments)
         grading.add_widget(pages)
         grading.add_widget(self.contract_row("balance", "Balance", self._on_value_edited, label_key="filter.grading.balance"))
-        layout.addWidget(grading)
+        group_layout.addWidget(grading)
         for title_key, title, rows in _CARDS:
             card = self._card(title_key, title, [key for key, _, _ in rows])
             for key, label_key, fallback in rows:
                 card.add_widget(self.contract_row(key, fallback, self._on_value_edited, label_key=label_key))
-            layout.addWidget(card)
+            group_layout.addWidget(card)
 
         layout.addStretch()
         self.retranslate_ui()
@@ -167,11 +165,13 @@ class FilterPanel(BaseToolPanel):
 
     def retranslate_ui(self) -> None:
         super().retranslate_ui()
-        if not hasattr(self, "_import_button"):
+        if not hasattr(self, "_save_button"):
             return
         self._save_button.setText(self._tr("filter.save", "Save as Filter…"))
-        self._import_button.setText(self._tr("filter.import", "Import…"))
-        self._more_button.setToolTip(self._tr("filter.more", "More"))
+        self._browser.import_button.setText(self._tr("filter.import", "Import…"))
+        self._browser.more_button.setToolTip(self._tr("filter.more", "More"))
+        self._current.clear_button.setToolTip(self._tr("filter.clear"))
+        self._effects_label.setText(self._tr("filter.effects"))
         self._missing.setText(self._tr("filter.lut_missing"))
         for card, title_key, title, _ in self._cards:
             card.set_title(self._tr(title_key, title))
@@ -183,76 +183,87 @@ class FilterPanel(BaseToolPanel):
         keys = self.controller.category_keys()
         names = {"builtin": self._tr("filter.category.builtin"), "mine": self._tr("filter.category.mine")}
         items = [(ALL, self._tr("filter.category.all"))] + [(key, names.get(key, key[5:])) for key in keys]
-        if items != self._category_items:
-            self._category_items = items
-            self._categories.set_items(items)
-        if self._categories.current() not in (ALL, *keys):
-            self._categories.set_current(ALL)
-        self._categories.setVisible(len(keys) > 1)
-        current = self._categories.current() if len(keys) > 1 else ALL
-        self._list.blockSignals(True)
-        self._list.clear()
-        self._list.addItem(self._item(NONE, self._tr("filter.none", "None")))
-        for entry in self.controller.entries():
-            if current in (ALL, self.controller.category_key(entry)):
-                self._list.addItem(self._item(entry.entry_id, self.controller.name(entry)))
-        self._list.blockSignals(False)
-        self._fit_list()
-        self._show_thumbnails()
+        current = self._browser.category() if self._browser.category() in keys else ALL
+        self._browser.set_categories(items, current)
+        self._browser.set_tiles([(entry.entry_id, self.controller.name(entry)) for entry in self.controller.entries()
+                                 if current in (ALL, self.controller.category_key(entry))])
+        self._place_browser()
         self._project_selection()
+        if self._browser.isVisible():
+            self.controller.resume()
 
-    def _fit_list(self) -> None:
-        """格子按可用宽度均分；网格不自己滚动，高度正好放下所有行，随整个面板一起滚。"""
-        # 列表要比各列总宽多一点才不折行
-        width = self._list.viewport().width() - 2
-        columns = max(1, width // (_ICON + 8))
-        grid = QSize(width // columns, _ICON + 32)
-        if grid != self._list.gridSize():
-            self._list.setGridSize(grid)
-        rows = -(-self._list.count() // columns)
-        self._list.setFixedHeight(rows * grid.height() + 2 * self._list.frameWidth() + 4)
+    def _project_selection(self) -> None:
+        """卡片上写当前滤镜，窗口里选中它；在滤镜上改过效果时仍写它的名字，说明里写「已调整」，窗口里不选中。"""
+        if is_empty(self._params):
+            entry = source = None
+            name, detail = self._tr("filter.choose"), self._tr("filter.none")
+        else:
+            entry = self.controller.selected(self._params, self._chosen)
+            source = entry or self.controller.based_on(self._params, self._chosen)
+            name = self.controller.name(source) if source else self._tr("filter.custom")
+            detail = self.controller.category_name(entry) if entry else self._tr("filter.adjusted")
+        self._shown = source.entry_id if source else NONE
+        self._browser.select(entry and entry.entry_id)
+        self._current.set_content(self.controller.thumbnail(self._shown), name, detail, not is_empty(self._params))
+        self._missing.setVisible(self.controller.lut_missing(self._params))
+
+    def _wanted_thumbnails(self) -> tuple[str, ...]:
+        """先算卡片上的，再算窗口里的。窗口收着时只提前算最上面几行，不把整个滤镜库的 LUT 都读进内存。"""
+        tiles = self._browser.tile_ids()
+        return (self._shown, *(tiles if self._browser.isVisible() else tiles[:_PRELOADED]))
+
+    def _on_thumbnails(self) -> None:
+        self._browser.tiles.viewport().update()
+        self._current.set_image(self.controller.thumbnail(self._shown))
+
+    # ---- 下拉窗口的展开与收起 ----
+    def _set_browser_open(self, opened) -> None:
+        self._current.setChecked(opened)
+        if opened:
+            self._place_browser()
+            self._browser.setVisible(True)
+            self._browser.raise_()
+            self._current.raise_()
+            self.controller.resume()
+        else:
+            self._browser.setVisible(False)
+
+    def _place_browser(self) -> None:
+        """面板比侧栏高时，窗口只铺到看得见的地方。"""
+        visible = self.visibleRegion().boundingRect()
+        bottom = self.height() if visible.isEmpty() else visible.bottom() + 1
+        self._browser.place(self._current.geometry(), bottom - px(SPACING_MD))
+
+    def _settle_browser(self) -> None:
+        """换了照片或重新打开面板时：还没加滤镜就展开让用户选，加过就收起。"""
+        if self.isVisible() and self._settled_path != self.image_path:
+            self._settled_path = self.image_path
+            self._set_browser_open(is_empty(self._params))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if hasattr(self, "_list"):
-            self._fit_list()
+        if hasattr(self, "_browser"):
+            self._place_browser()
 
-    def _item(self, entry_id, name):
-        item = QListWidgetItem(name)
-        item.setData(Qt.ItemDataRole.UserRole, entry_id)
-        item.setToolTip(name)
-        return item
-
-    def _show_thumbnails(self) -> None:
-        blank = QPixmap(_ICON, _ICON)
-        blank.fill(Qt.GlobalColor.transparent)
-        for index in range(self._list.count()):
-            item = self._list.item(index)
-            image = self.controller.thumbnail(item.data(Qt.ItemDataRole.UserRole))
-            pixmap = QPixmap.fromImage(image) if image is not None else blank
-            icon = QIcon(pixmap)
-            icon.addPixmap(pixmap, QIcon.Mode.Selected)
-            item.setIcon(icon)
-
-    def _project_selection(self) -> None:
-        if is_empty(self._params):
-            selected = NONE
-        else:
-            entry = self.controller.selected(self._params)
-            selected = entry.entry_id if entry is not None else None
-        self._list.blockSignals(True)
-        self._list.clearSelection()
-        for index in range(self._list.count()):
-            item = self._list.item(index)
-            if item.data(Qt.ItemDataRole.UserRole) == selected:
-                item.setSelected(True)
-                self._list.setCurrentItem(item)
-        self._list.blockSignals(False)
-        self._missing.setVisible(self.controller.lut_missing(self._params))
+    def restore_params(self, params) -> None:
+        if params != self._params:
+            self._chosen = None
+        super().restore_params(params)
+        if self._settled_path is not None:
+            self._settle_browser()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.controller.refresh()
+        if not event.spontaneous():
+            self._settled_path = None
+            QTimer.singleShot(0, self, self._settle_browser)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        if not event.spontaneous():
+            self._set_browser_open(False)
+            self.controller.cancel()
 
     def _sync_ui_from_params(self) -> None:
         if not hasattr(self, "_cards"):
@@ -271,25 +282,23 @@ class FilterPanel(BaseToolPanel):
         self._commit_params({**self._params, key: value})
         self._project_selection()
 
-    def _on_item_clicked(self, item) -> None:
-        entry_id = item.data(Qt.ItemDataRole.UserRole)
-        if entry_id == NONE:
-            self._apply_params(self._default_params())
-            return
+    def _on_picked(self, entry_id) -> None:
         entry = self.controller.entry(entry_id)
         if entry is not None:
             self._apply_entry(entry)
 
     def _apply_entry(self, entry) -> None:
         """把这个滤镜的参数整组写进节点，历史里记成「应用滤镜「名字」」。"""
+        self._chosen = entry.entry_id
         self._revision_label = FILTER_APPLY + entry.name
         try:
             self._apply_params({**self._default_params(), **copy.deepcopy(entry.settings)})
         finally:
             self._revision_label = None
+        self._project_selection()
 
-    def _show_menu(self, item, position) -> None:
-        entry = self.controller.entry(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
+    def _show_menu(self, entry_id, position) -> None:
+        entry = self.controller.entry(entry_id)
         if entry is None:
             return
         menu = AppleMenu(self)
@@ -297,6 +306,7 @@ class FilterPanel(BaseToolPanel):
             menu.addAction(self._tr("filter.menu.rename"), lambda: self._rename(entry))
             menu.addAction(self._tr("filter.menu.category"), lambda: self._change_category(entry))
         menu.addAction(self._tr("filter.menu.export"), lambda: self._export(entry))
+        menu.addAction(self._tr("filter.menu.export_lut"), lambda: self._export(entry, lut=True))
         if not entry.builtin:
             menu.addSeparator()
             menu.addAction(self._tr("filter.menu.delete"), lambda: self._delete(entry))
@@ -313,12 +323,20 @@ class FilterPanel(BaseToolPanel):
         if name is not None:
             self.controller.set_category(entry, name)
 
-    def _export(self, entry) -> None:
-        name = self.controller.name(entry)
-        path, _ = QFileDialog.getSaveFileName(self, self._tr("filter.export.title"), name + ".opsfilter",
-                                              self._tr("filter.export.filter"))
-        if path and not self.controller.export(entry, path):
+    def _export(self, entry, *, lut=False) -> None:
+        title = plain_action_text(self._tr("filter.menu.export_lut" if lut else "filter.menu.export"))
+        dialog = QFileDialog(self, title, "", "LUT (*.cube)" if lut else self._tr("filter.export.filter"))
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setDefaultSuffix("cube" if lut else "opsfilter")
+        dialog.selectFile(f"{_safe_filename(self.controller.name(entry))}.{dialog.defaultSuffix()}")
+        path = dialog.selectedFiles()[0] if dialog.exec() else ""
+        dialog.deleteLater()
+        if not path:
+            return
+        if not self.controller.export(entry, path, lut=lut):
             self.request_status.emit(self._tr("filter.export.failed"))
+        elif lut and any(entry.settings[key] for key in ("glow", "vignette", "grain")):
+            self.request_status.emit(self._tr("filter.export.color_only"))
 
     def _delete(self, entry) -> None:
         if confirm_destructive(self, self._tr("filter.delete.title", name=entry.name),
@@ -333,9 +351,11 @@ class FilterPanel(BaseToolPanel):
         dialog.deleteLater()
         if not accepted:
             return
-        if self.controller.save(name, category, copy.deepcopy(self._params), include) is None:
+        entry = self.controller.save(name, category, copy.deepcopy(self._params), include)
+        if entry is None:
             self.request_status.emit(self._tr("filter.save.failed"))
             return
+        self._chosen = entry.entry_id
         self._project_selection()
 
     def _on_import(self) -> None:
@@ -344,11 +364,19 @@ class FilterPanel(BaseToolPanel):
         if not paths:
             return
         imported, failures = self.controller.import_files(paths)
-        if failures:
-            self.request_status.emit("\n".join(
-                self._tr("filter.import.failed", name=Path(path).name, reason=self._tr(reason)) for path, reason in failures))
+        lines = [self._tr("filter.import.failed", name=Path(path).name, reason=self._tr(reason)) for path, reason in failures]
+        if len(paths) > 1 and imported:
+            lines.insert(0, self._tr("filter.import.done", count=len(imported)))
+        if lines:
+            self.request_status.emit("\n".join(lines))
         if imported:
-            self._apply_entry(imported[-1])
+            targets = {self.controller.category_key(entry) for entry in imported}
+            if self._browser.category() != ALL and not targets <= {self._browser.category()}:
+                self._browser.set_category(next(iter(targets)) if len(targets) == 1 else ALL)
+                self._populate()
+            if len(paths) == 1:
+                self._apply_entry(imported[0])
+            self._browser.scroll_to(imported[0].entry_id)
 
     def _publish_params(self, params, record_stash):
         """没有 LUT、也没有任何效果的滤镜就是没有滤镜：交出空参数，节点从工作流里去掉。"""
@@ -372,7 +400,8 @@ class FilterPanel(BaseToolPanel):
         self.load_panel_source(path, self._sync_ui_from_params)
 
     def cleanup(self) -> None:
-        self.controller.cancel()
+        self._set_browser_open(False)
+        self.controller.shutdown()
         super().cleanup()
 
     def _do_update_preview(self) -> None:

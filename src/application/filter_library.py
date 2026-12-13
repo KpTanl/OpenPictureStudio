@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..core.filters.lut import LutError, cube_text, lattice
+from ..core.filters.lut import MAX_BYTES, LutError, cube_text, lattice
 from ..core.filters.pack import SEGMENTS
 from ..core.project.project_store import atomic_write
 from ..core.tools.filter import FILTER_PARAMETERS
@@ -171,13 +171,15 @@ class FilterLibrary:
         path = Path(path)
         try:
             if path.suffix.lower() == ".cube":
-                payload = path.read_bytes()
-                return self.add(path.stem, "", {"strength": 100, "lut": self.luts.put(payload)})
+                if path.stat().st_size > MAX_BYTES:
+                    raise FilterImportError("filter.import.too_large")
+                name = path.stem.strip()[:200] or "LUT"
+                return self.add(name, "", {"strength": 100, "lut": self.luts.put(path.read_bytes())})
             if path.suffix.lower() != SUFFIX:
                 raise FilterImportError("filter.import.format")
             if path.stat().st_size > MAX_EXCHANGE_BYTES:
-                raise FilterImportError("filter.import.too_large")
-            value = json.loads(path.read_text(encoding="utf-8"))
+                raise FilterImportError("filter.import.file_too_large")
+            value = json.loads(path.read_text(encoding="utf-8-sig"))
         except LutError as error:
             raise FilterImportError(error.args[0]) from None
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -188,12 +190,16 @@ class FilterLibrary:
         if not isinstance(settings, dict) or "lut" in settings:
             raise FilterImportError("filter.import.format")
         cube = value.get("cube")
+        if cube is not None and not isinstance(cube, str):
+            raise FilterImportError("filter.import.format")
         try:
-            lut = self.luts.put(cube.encode("utf-8")) if isinstance(cube, str) and cube else ""
+            lut = self.luts.put(cube.encode("utf-8")) if cube else ""
+            return self.add(_text(value.get("name")), _text(value.get("category", ""), allow_empty=True),
+                            {**settings, "lut": lut})
         except LutError as error:
             raise FilterImportError(error.args[0]) from None
-        return self.add(_text(value.get("name")), _text(value.get("category", ""), allow_empty=True),
-                        {**settings, "lut": lut})
+        except OSError:
+            raise FilterImportError("filter.import.unreadable") from None
 
     def cube(self, entry, name):
         """导出 .cube 的内容：只有 LUT、强度 100 时就是原表，否则把 LUT、分级、褪色烘成 33³。"""

@@ -4,13 +4,14 @@ import copy
 import os
 from threading import RLock
 from types import SimpleNamespace
+from typing import Callable, NamedTuple
 
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts.result import CoreResult, ErrorCode
 from ..core.tools.color import (COLOR_UI_PARAMETERS, color_ui_contract, engine_to_ui,
                                 migrate_legacy_color, reset_color_params)
-from .color_initialization import (baseline_color_settings, initial_color_identity,
-                                   color_baseline_workflow, write_session_drafts)
+from .color_initialization import BASELINE_TOOLS, baseline_color_settings, baseline_workflow, initial_identity
+from .result_types import CoreOperationError
 from .image_source_service import path_key
 from ..core.tools.stage_defaults import (is_color_default as _is_color_default, is_beauty_default as _is_beauty_default,
                                          is_denoise_default as _is_denoise_default, is_crop_default as _is_crop_default)
@@ -20,11 +21,43 @@ from .workflow_mapping import (WorkflowParameterError, restore_workflow,
 _PATH_KEYS: dict[str, str] = {}
 _PATH_KEY_LIMIT = 8192
 
+class StageSpec(NamedTuple):
+    """会话上单独放参数的步骤。后三项不填时按通用规则，见 EditSession 的 baseline_stage 等方法。"""
+    attribute: str                       # EditSession 上放这一步面板参数的属性
+    is_default: Callable                 # 面板参数是不是默认值；默认的不写草稿
+    baseline: Callable | None = None     # 基线工作流 -> 这一步的面板参数
+    normalize: Callable | None = None    # 面板参数 -> 和基线比较用的完整形式
+    reset: Callable | None = None        # (基线参数或 None, 当前参数) -> 重置后的参数
+
+
+def _color_baseline(workflow):
+    # 基线里的调色可能是旧版参数，先迁移；基线里没有调色时取默认
+    return engine_to_ui(baseline_color_settings(workflow))
+
+
+def _color_ui(params):
+    # 工作流里没有调色节点时面板参数为空，就是当前契约的默认值
+    if not params:
+        return COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
+    contract = color_ui_contract(params)
+    checked = contract.normalize(params, contract.version)
+    if not checked.success:
+        raise CoreOperationError(checked.error)
+    return checked.data
+
+
+def _neutral_beauty(baseline, current):
+    # 数值回到 0，所选的模型留着
+    if baseline is not None:
+        return copy.deepcopy(baseline)
+    return {key: 0 if type(value) is int else value for key, value in current.items()}
+
+
 STAGE_SPECS = {
-    "color_adjust": ("color_params", _is_color_default),
-    "beauty": ("beauty_params", _is_beauty_default),
-    "denoise": ("denoise_params", _is_denoise_default),
-    "crop": ("crop_params", _is_crop_default),
+    "color_adjust": StageSpec("color_params", _is_color_default, _color_baseline, _color_ui, reset_color_params),
+    "beauty": StageSpec("beauty_params", _is_beauty_default, reset=_neutral_beauty),
+    "denoise": StageSpec("denoise_params", _is_denoise_default),
+    "crop": StageSpec("crop_params", _is_crop_default),
 }
 
 
@@ -62,8 +95,8 @@ class EditSession:
 
     def set_stage(self, tool_id, params):
         if tool_id in STAGE_SPECS:
-            setattr(self, STAGE_SPECS[tool_id][0], copy.deepcopy(params))
-        elif tool_id == "lasso" and not params.get("regions") and not params.get("draft_points"):
+            setattr(self, STAGE_SPECS[tool_id].attribute, copy.deepcopy(params))
+        elif not params or tool_id == "lasso" and not params.get("regions") and not params.get("draft_points"):
             self.tool_params.pop(tool_id, None)
         else:
             self.tool_params[tool_id] = copy.deepcopy(params)
@@ -244,19 +277,39 @@ class EditSession:
                                   or state.data.draft_workflow.workflow_hash() != self.saved_hash)
 
 
-    @property
-    def baseline_color_params(self):
-        return engine_to_ui(baseline_color_settings(self._baseline_workflow))
+    def baseline_stage(self, tool_id):
+        """这一步在基线（照片刚打开时的工作流）里的面板参数；基线里没有这一步时为 None。"""
+        spec = STAGE_SPECS.get(tool_id)
+        if spec is not None and spec.baseline is not None:
+            return spec.baseline(self._baseline_workflow)
+        return copy.deepcopy(workflow_stages(self._baseline_workflow).get(tool_id))
+
+
+    def stage_params(self, tool_id):
+        spec = STAGE_SPECS.get(tool_id)
+        return getattr(self, spec.attribute) if spec is not None else self.tool_params.get(tool_id)
+
+
+    def stage_modified(self, tool_id):
+        """这一步离开了基线。基线里没有这一步时：单独放参数的步骤看是不是默认值，其他工具看在不在。"""
+        spec = STAGE_SPECS.get(tool_id)
+        params = self.stage_params(tool_id)
+        baseline = self.baseline_stage(tool_id)
+        if baseline is None:
+            return not spec.is_default(params) if spec is not None else params is not None
+        if spec is not None and spec.normalize is not None:
+            params = spec.normalize(params)
+        return params != baseline
+
+
+    def modified_stages(self):
+        """离开了基线的步骤：会话里有的，加上基线里有、现在去掉了的。"""
+        stages = {*STAGE_SPECS, *self.tool_params, *workflow_stages(self._baseline_workflow)}
+        return frozenset(tool_id for tool_id in stages if self.stage_modified(tool_id))
 
 
     def is_dirty(self):
         return to_workflow(self).workflow_hash() != self._baseline_workflow.workflow_hash()
-
-
-    def color_modified(self):
-        contract = color_ui_contract(self.color_params)
-        current = contract.normalize(self.color_params, contract.version).unwrap()
-        return current != self.baseline_color_params
 
 
     def reset_all(self):
@@ -269,16 +322,17 @@ class EditSession:
 
 
     def reset_stage(self, stage):
+        """把一步放回基线：基线里有这一步就取基线的参数，没有就去掉。"""
         if self.read_only:
             return
-        attributes = {"color_adjust": "color_params", "beauty": "beauty_params",
-                      "denoise": "denoise_params", "crop": "crop_params"}
-        if stage in attributes:
-            current = getattr(self, attributes[stage])
-            neutral = ({key: 0 if type(value) is int else value for key, value in current.items()}
-                       if stage == "beauty" else {})
-            setattr(self, attributes[stage], reset_color_params(self.baseline_color_params, self.color_params)
-                    if stage == "color_adjust" else neutral)
+        spec = STAGE_SPECS.get(stage)
+        baseline = self.baseline_stage(stage)
+        if spec is not None:
+            current = getattr(self, spec.attribute)
+            reset = spec.reset or (lambda base, _current: copy.deepcopy(base) if base is not None else {})
+            setattr(self, spec.attribute, reset(baseline, current))
+        elif baseline is not None:
+            self.tool_params[stage] = baseline
         else:
             self.tool_params.pop(stage, None)
 
@@ -319,10 +373,10 @@ class EditSessionService:
         if current is not None:
             return self.core.baseline_workflow(current.core_id).unwrap()
         values = self.drafts.for_image(os.path.normpath(path)) if drafts is None else drafts
-        identity = initial_color_identity(values,
+        identity = initial_identity(values,
             is_raw=self.core.image_sources.supports_quick_preview(path), raw_display_mode=raw_display_mode,
             non_raw_display_mode=non_raw_display_mode)
-        return color_baseline_workflow(self.core.tools, identity)
+        return baseline_workflow(self.core.tools, identity)
 
     def adopt(self, project, *, restore_drafts=True, path=None):
         path = os.path.normpath(path or project.active_source.path)
@@ -388,16 +442,26 @@ class EditSessionService:
     def write_drafts(self, session):
         if session.read_only:
             return CoreResult.ok(self.drafts.version)
-        updates = {tool: getattr(session, attr) if not neutral(getattr(session, attr)) else None
-                   for tool, (attr, neutral) in STAGE_SPECS.items()}
+        updates = {tool: getattr(session, spec.attribute) if not spec.is_default(getattr(session, spec.attribute)) else None
+                   for tool, spec in STAGE_SPECS.items()}
         if "face_locator_model" in session.beauty_params:
             updates["beauty"] = session.beauty_params
         for tool in self.supported_tools - STAGE_SPECS.keys():
             updates[tool] = session.tool_params.get(tool)
-        baseline = session.baseline_color_params
-        written = write_session_drafts(self.drafts, session.image_path, updates,
-            color_params=session.color_params, baseline_identity=(baseline["look"], baseline["process_version"]))
-        return CoreResult.ok(self.drafts.version) if written.success else written
+        for tool in BASELINE_TOOLS.keys() & (STAGE_SPECS.keys() | self.supported_tools):
+            # 基线里可能有的步骤：参数不空、已有草稿或基线不是默认时总是显式写入，没有这一步时写 {}，
+            # 重开时按草稿还原，不会被「图片显示」加回来或去掉
+            spec = STAGE_SPECS.get(tool)
+            params, baseline = session.stage_params(tool), session.baseline_stage(tool)
+            if (params or self.drafts.has_draft(session.image_path, tool)
+                    or not (spec.is_default(baseline) if spec is not None else baseline is None)):
+                try:
+                    updates[tool] = spec.normalize(params) if spec is not None else params or {}
+                except (CoreOperationError, ValueError) as error:
+                    return CoreResult.from_exception(error, code=ErrorCode.PARAMETER_INVALID,
+                                                     message_key="error.workflow.params")
+        self.drafts.update_drafts(session.image_path, updates)
+        return CoreResult.ok(self.drafts.version)
 
     def sync(self, session, label="adjust", **options):
         result = session.sync(label, **options)

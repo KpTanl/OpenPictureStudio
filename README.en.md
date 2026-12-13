@@ -54,7 +54,7 @@ OpenPictureStudio (OPS) is an open-source AI image creation platform built on pr
 | Workflow | Features |
 | --- | --- |
 | Viewing and culling | Standard formats and camera RAW, filmstrip/grid, star ratings and flags, linked comparison, keywords and smart collections |
-| RAW and color | Camera preview / Original Color / OPS Look, exposure and white balance, curves, 8-channel color mixer, 11 built-in presets |
+| RAW and color | Camera preview / Original Color / OPS Look, exposure and white balance, curves, 8-channel color mixer, filters |
 | Local editing | Gradient, brush, and eraser masks; subject and face-region masks; crop, rotation, shape crop, and lasso |
 | AI tools | Super resolution, denoise and deblur, cutout, portrait retouching, ID photos, and a history-integrated retouching assistant |
 | Group processing | Sync selected adjustments, shift exposure across selections, smart group suggestions, exposure matching, and RAW white balance alignment |
@@ -78,9 +78,9 @@ OpenPictureStudio (OPS) is an open-source AI image creation platform built on pr
   - Temperature, tint, exposure, contrast, highlights, shadows, whites, and blacks.
   - Texture, clarity, dehaze, vibrance, and saturation.
   - RGB and single-channel tone curves, 8-channel color mixer with canvas eyedropper, live histogram, and one-click auto adjustments.
-  - 11 built-in presets: Monochrome, Retro, Fresh, Warm, Cool, Soft Light, Vivid, Dramatic, HDR, Film, and Skin Beauty.
+- **Filters:** 8 built-in filters (OPS Look, Vivid, Warm, Cool, Film, Cinematic, Black & White, and High-Contrast B&W) with one strength slider; add color grading, fade, glow, vignette, and grain on top. Import `.cube` LUTs, save your own filters, and export them to another computer.
 - **Local masks:** Linear and radial gradients, brush and eraser, select subject, facial skin, eyes, lips, background, and full photo—combinable via add/subtract operations with per-mask parameters.
-- **OPS Look:** An OPS-defined tonal and color flavor for RAW, JPG, PNG, and other formats, switchable back to Original Color anytime and stackable with further edits.
+- **OPS Look:** An OPS-defined tonal and color flavor for RAW, JPG, PNG, and other formats. It is a built-in filter: change its strength, switch to another filter, or remove it, and keep editing on top.
 - **Composition:** Free crop and rotation, grid crop, shape crop, and lasso.
 - **History and projects:** Multi-level undo/redo, visual history stack, hold-to-compare original (preserving active crop and rotation), and `.opsproj` saving.
 
@@ -232,15 +232,31 @@ OPS displays the camera's embedded preview immediately on open, then replaces it
 <details>
 <summary><strong>What is OPS Look?</strong></summary>
 
-OPS Look is an opinionated tonal and color profile designed by OPS for RAW, JPG, PNG, and other formats—offering a curated starting point while remaining stackable with manual adjustments and saved in projects.
+OPS Look is an opinionated tonal and color profile designed by OPS. It is a built-in filter and works with RAW, JPG, PNG, and other formats.
 
-| Option | Purpose |
+| Where | What it does |
 | --- | --- |
-| Original Color | Starts directly from decoded file colors while keeping your edits |
-| OPS Look | Applies OPS's curated tonal and color rendering as a creative baseline |
-| Color presets | Applies parameter sets such as Retro, Film, or HDR on top of the active look |
+| Settings → Image display | With **OPS Look**, newly opened photos get the **OPS Look** filter. With **Original Color**, they don't |
+| Filters | Click **OPS Look** to add it and **None** to remove it. Use **Strength** to make it lighter |
+| Color → Look | Shown for RAW only. **Standard** gives RAW a starting point close to the camera's own JPG. **Original Color** leaves it out |
 
-Select **Original Color** or **OPS Look** in the editing color panel or set defaults per file type in **Settings → Image display**. Runs locally with no AI model required.
+Like any filter, OPS Look is saved in projects and used in exports. It runs locally with no AI model required.
+
+Photos edited in an older version look the same as before, and the color panel shows **OPS Look (Legacy)**. Click **Use Filter** to switch to the new filter. The picture may change slightly.
+
+</details>
+
+<details>
+<summary><strong>How do I use filters?</strong></summary>
+
+Open **Filters** in the editing workspace. The thumbnails show your photo with the color edits made so far.
+
+- Click a filter to add it. Click **None** to remove it. Each click is one step in the history.
+- Use **Strength** to make it stronger or lighter.
+- Color grading, fade, glow, vignette, and grain below work on top of the filter.
+- **Import…** adds a `.cube` LUT or an `.opsfilter` filter.
+- **Save as Filter…** saves the current effect as your own filter, with a name and a category. Tick **Include current color adjustments** to save contrast, curves, color mixer, vibrance, and saturation with it.
+- Right-click one of your filters, or click **⋯**, to rename it, change its category, export it, or delete it. Export as `.opsfilter` to use it on another computer, or as `.cube` for other apps.
 
 </details>
 

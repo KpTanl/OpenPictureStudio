@@ -43,7 +43,7 @@ from .services import (
 from ..core.project import ProjectDocument, ProjectStore
 from ..core.project.document import resolve_source_path
 from ..core.project.project_store import ProjectChangedError
-from ..core.project.assets import ProjectAssetError, validate_asset
+from ..core.project.assets import ProjectAssetError
 from ..core.raw_loader import RawSupportUnavailableError, is_raw_file
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,7 @@ class CoreAPI:
             runtime_query=runtime_query)
         self.models = self.tools.models
         self.inference = self.tools.inference
+        self.image_sources.assets = self.tools.assets
         if any(runtime is not None and runtime is not self.tools for runtime in supplied):
             raise ValueError("应用服务必须共享同一工具运行环境")
         self._preview_service = preview_service or PreviewService(self._engine, runtime=self.tools,
@@ -416,18 +417,12 @@ class CoreAPI:
         session = self._sessions[session_id]
         if not isinstance(session.active_source, RenderSource):
             raise ValueError("batch.source_not_ready")
-        from .mask_assets import workflow_assets
-        assets = {}
-        for workflow in (session.draft_workflow, *self._workflows[session_id].values()):
-            for digest, entry in workflow_assets(workflow).items():
-                if digest in assets and any(assets[digest][key] != value for key, value in entry.items()):
-                    raise ValueError("error.mask.asset")
-                assets[digest] = {**entry, "path": str(self.tools.mask_assets.path(digest))}
+        assets = self.tools.assets.manifest((session.draft_workflow, *self._workflows[session_id].values()))
         from ..core.contracts.image_plugins import workflow_plugin_dependencies
         plugins = workflow_plugin_dependencies((session.draft_workflow, *self._workflows[session_id].values()))
         return ProjectDocument(
             schema_version=max(self._project_versions.get(session_id, 1),
-                               3 if assets else 1,
+                               self.tools.assets.schema_version(assets),
                                4 if plugins else 1,
                                2 if any(a.kind == LINEAR_ARTIFACT for r in self._history[session_id]
                                         for a in r.artifact_refs) else 1),
@@ -451,16 +446,13 @@ class CoreAPI:
             for graph in (*doc.workflows.values(), doc.draft))
         if doc.plugins:
             doc.schema_version = max(4, doc.schema_version)
-        from .mask_assets import workflow_assets
-        for graph in (*doc.workflows.values(), doc.draft):
-            for digest, entry in workflow_assets(WorkflowGraph.from_dict(graph)).items():
-                doc.assets[digest] = {**entry, "path": str(self.tools.mask_assets.path(digest))}
-        if doc.assets:
-            doc.schema_version = max(3, doc.schema_version)
+        assets = self.tools.assets
+        doc.assets.update(assets.manifest(WorkflowGraph.from_dict(graph) for graph in (*doc.workflows.values(), doc.draft)))
+        doc.schema_version = max(assets.schema_version(doc.assets), doc.schema_version)
         copied = set()
         for digest, asset in doc.assets.items():
-            relative = "assets/" + digest + ".png"
-            validate_asset(asset["path"], digest, asset["size"], is_cancelled)
+            relative = assets.project_path(digest, asset)
+            assets.validate(asset["path"], digest, asset, is_cancelled)
             store.copy_artifact(Path(asset["path"]), root / relative, digest, is_cancelled=is_cancelled)
             asset["path"] = relative
         for revision in doc.revisions:
@@ -603,7 +595,8 @@ class CoreAPI:
         except ProjectChangedError:
             return CoreResult.fail(ErrorCode.PROJECT_CHANGED, "error.project.changed")
         except ProjectAssetError as error:
-            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, "error.mask.asset", details={"path": error.path})
+            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, self.tools.assets.error_key(error),
+                                   details={"path": error.path})
         except Exception as exc:
             return CoreResult.from_exception(exc, code=ErrorCode.ARTIFACT_WRITE_FAILED,
                                              message_key="error.project.save_failed")
@@ -617,6 +610,7 @@ class CoreAPI:
         try:
             loaded = ProjectStore().prepare_load(path, is_cancelled=is_cancelled)
             doc = loaded.document
+            self.tools.assets.check_document(doc)
             source_path = resolve_source_path(path, source_path or doc.source.get("path", ""))
             if not self.source_access_guard(source_path):
                 loaded.close()
@@ -649,7 +643,8 @@ class CoreAPI:
         except ProjectAssetError as error:
             if loaded is not None:
                 loaded.close()
-            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, "error.mask.asset", details={"path": error.path})
+            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, self.tools.assets.error_key(error),
+                                   details={"path": error.path})
         except FileNotFoundError:
             if loaded is not None:
                 loaded.close()
@@ -714,7 +709,7 @@ class CoreAPI:
                 for artifact in revision["artifact_refs"]:
                     artifact["path"] = str((root / artifact["path"]).resolve())
             for digest, asset in doc.assets.items():
-                self.tools.mask_assets.import_asset(root / asset["path"], digest, asset["size"], cancelled)
+                self.tools.assets.import_asset(root / asset["path"], digest, asset, cancelled)
             draft = WorkflowGraph.from_dict(doc.draft)
             history = [RevisionRef.from_dict(r) for r in revisions]
             pointer = next(i for i, r in enumerate(history) if r.revision_id == doc.current_revision)
@@ -773,7 +768,8 @@ class CoreAPI:
         except ProjectChangedError:
             return CoreResult.fail(ErrorCode.PROJECT_CHANGED, "error.project.changed")
         except ProjectAssetError as error:
-            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, "error.mask.asset", details={"path": error.path})
+            return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, self.tools.assets.error_key(error),
+                                   details={"path": error.path})
         except Exception as exc:
             return CoreResult.from_exception(exc, code=ErrorCode.INVALID_INPUT, message_key="error.project.invalid")
         finally:
@@ -1619,7 +1615,7 @@ class CoreAPI:
         protected.extend(artifact.path for history in self._history.values() for revision in history
                          for artifact in revision.artifact_refs if artifact.path)
         directories = [str(Path(project).with_suffix(".opsdata")) for project in self._project_paths.values()]
-        directories.append(str(self.tools.mask_assets.directory))
+        directories.extend(str(directory) for directory in self.tools.assets.directories)
         return ExportProtection(tuple(dict.fromkeys(os.fspath(path) for path in protected)),
                                 tuple(dict.fromkeys(directories)))
 

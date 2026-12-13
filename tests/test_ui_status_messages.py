@@ -221,7 +221,7 @@ def test_studio_reports_through_the_window_toast_and_its_own_notices(window, lan
     assert studio.tool_rail.button("color").text() == language.translate("rail.color")
     assert win.window_actions.action("undo").text() == language.translate("studio.undo")
     panel = studio._tool_panels["color_adjust"]
-    assert panel._preset_label.text() == language.translate("color_adjust.presets")
+    assert panel._parameter_rows["contrast_amt"].label() == language.translate("color_adjust.slider.contrast_amt")
     language.set_language("zh-CN")
     bar.action_button.click()
     assert requests == [os.path.normpath(path)]

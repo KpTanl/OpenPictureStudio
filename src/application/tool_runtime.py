@@ -236,7 +236,11 @@ class ToolRuntime:
         self.inference.device_runtime_changed = self._device_runtime_changed
         self._resource_budget = self.execution.resources
         from .mask_assets import MaskAssetStore
+        from .lut_assets import LutAssetStore
+        from .project_assets import ProjectAssets
         self.mask_assets = MaskAssetStore(self._resource_budget)
+        self.lut_assets = LutAssetStore()
+        self.assets = ProjectAssets((self.mask_assets, self.lut_assets))
         from .beauty_preparation import BeautyPreparationService
         self._input_preparation = BeautyPreparationService(store=self.execution.results)
         self.models = model_service
@@ -327,6 +331,7 @@ class ToolRuntime:
         package.close()
 
     def _module_reference(self, tool_id, settings):
+        from .color_initialization import BASELINE_TOOLS
         from .tool_modules import module_for, create_module_executor
         module = module_for(tool_id, settings)
         checked = module.parameters.normalize(settings, module.parameters.version)
@@ -338,6 +343,7 @@ class ToolRuntime:
             if not self._catalog.resolve(descriptor.reference).success:
                 self._catalog.register(ToolDefinition(descriptor, module.parameters,
                     lambda resources: create_module_executor(tool_id, resources, self._execution_threads),
+                    can_disable=tool_id not in BASELINE_TOOLS,
                     supports_proxy=module.supports_proxy, needs_preparation=module.needs_preparation,
                     minimum_threads=module.minimum_threads,
                     working_memory=(partial(module.working_memory, threads=self._memory_threads)
@@ -346,7 +352,8 @@ class ToolRuntime:
                     sampling_behavior=module.sampling_behavior,
                     output_size=module.output_size, region_input=module.region_input,
                     execute_region=module.execute_region, region_memory=module.region_memory,
-                    prepare_execution=self.mask_assets.prepare if tool_id == "color_adjust" and module.parameters.version in (6, 7) else None))
+                    prepare_execution=(module.prepare_execution(self.assets)
+                                       if module.prepare_execution is not None else None)))
                 self._generation += 1
         return CoreResult.ok(descriptor.reference)
 
@@ -1456,7 +1463,7 @@ class ToolRuntime:
                                 memory = definition.working_memory(borrowed, checked.data, prepared)
                     if use_gpu:
                         return CoreResult.ok(self.execution.gpu.execute_tool(execution_reference, borrowed, checked.data,
-                            context["upstream_identity"], cancelled, assets=self.mask_assets, context=execution_context))
+                            context["upstream_identity"], cancelled, assets=self.assets, context=execution_context))
                     if definition.create_prepared_executor is not None and definition.prepare_input is not None:
                         definition = replace(definition, create_executor=definition.create_prepared_executor,
                                              reusable_executor=False, executor_memory=None)
@@ -1494,7 +1501,8 @@ class ToolRuntime:
             except CancelledError:
                 return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
             except ProjectAssetError as error:
-                return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, "error.mask.asset", details={"path": error.path})
+                return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, self.assets.error_key(error),
+                                       details={"path": error.path})
             except MemoryError as memory_error:
                 return CoreResult.fail(ErrorCode.DECODE_FAILED, memory_error_key(memory_error))
             except CoreOperationError as error:
@@ -1553,9 +1561,16 @@ class ToolRuntime:
                 context["is_cancelled"], execution.priority, self.execution.memo_enabled
                 and bool(context["upstream_identity"][0]) and cacheable(reference, checked.data)
                 and context.get("cacheable_input", True))
-            with self.execution.operation("region", context["is_cancelled"], threads=self._execution_threads,
+            with ExitStack() as preparation, self.execution.operation("region", context["is_cancelled"], threads=self._execution_threads,
                     memory_bytes=incoming.pixels.nbytes*8+(definition.region_memory(checked.data, context["full_input_size"])
                         if definition.region_memory else 0)) as (_, compute), scope.activate():
+                if definition.prepare_execution is not None:
+                    try:
+                        context = {**context, "execution_input": preparation.enter_context(
+                            definition.prepare_execution(incoming, checked.data, context["is_cancelled"]))}
+                    except ProjectAssetError as error:
+                        return CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, self.assets.error_key(error),
+                                               details={"path": error.path})
                 result = definition.execute_region(incoming, checked.data, {**context, "threads": compute.threads})
                 if isinstance(result, CoreResult):
                     if not result.success:

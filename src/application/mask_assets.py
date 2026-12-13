@@ -10,35 +10,60 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..core.mask_components import (asset_references, composite_weight,
-                                     geometry_hash, prepare_components)
+from ..core.mask_components import ASSET_TYPE, composite_weight, geometry_hash, prepare_components
 from ..core.project.project_store import atomic_write
-from ..core.project.assets import ProjectAssetError, validate_asset
-
-
-def workflow_assets(workflow):
-    result = {}
-    for node in workflow.nodes:
-        settings = node.params.get("settings", {}) if node.node_type == "tool" else node.params
-        if node.node_type == "color_adjust" or node.node_type == "tool" and node.params.get("tool_id") == "color_adjust":
-            for digest, entry in asset_references(settings).items():
-                if digest in result and result[digest] != entry:
-                    raise ValueError("error.mask.asset")
-                result[digest] = entry
-    return result
+from ..core.project.assets import ProjectAssetError, verify_digest
 
 
 class MaskAssetStore:
+    """蒙版资源仓：数据目录下的 16 位灰度 PNG，按画面尺寸校验，读出来是权重图。
+
+    项目资源类型表（project_assets.py）只用 asset_type 到 import_asset 这一组；put、borrow、prepare 是蒙版自己的。
+    """
+
+    asset_type = ASSET_TYPE
+    suffix = ".png"
+    schema_version = 3
+    error_key = "error.mask.asset"
+
     def __init__(self, resources=None, directory=None):
         from .storage_paths import data_root
         self.directory = Path(directory) if directory is not None else data_root() / "mask_assets"
         self.resources = resources
 
+    @staticmethod
+    def bundled(digest):
+        return False
+
+    @staticmethod
+    def entry(digest, reference):
+        return dict(reference)
+
+    def error(self, path):
+        return ProjectAssetError(path, self.asset_type, self.error_key)
+
     def path(self, digest):
         import re
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("error.mask.asset")
-        return self.directory / (digest + ".png")
+        return self.directory / (digest + self.suffix)
+
+    def validate(self, path, digest, size, cancelled=lambda: False):
+        if (not isinstance(size, (list, tuple)) or len(size) != 2
+                or any(type(n) is not int or not 1 <= n <= 1600 for n in size)):
+            raise self.error(path)
+        verify_digest(path, digest, self.asset_type, cancelled, self.error_key)
+        try:
+            with Image.open(path) as image:
+                if image.format != "PNG" or image.mode not in ("I;16", "I;16B", "I") or list(image.size) != list(size):
+                    raise self.error(path)
+                image.verify()
+        except (OSError, ValueError) as error:
+            if isinstance(error, ProjectAssetError):
+                raise
+            raise self.error(path) from error
+        if cancelled():
+            raise CancelledError()
 
     def put(self, weights, cancelled):
         if (weights.ndim != 2 or not 1 <= min(weights.shape) <= max(weights.shape) <= 1600
@@ -52,21 +77,21 @@ class MaskAssetStore:
         digest = hashlib.sha256(payload).hexdigest()
         destination = self.path(digest)
         try:
-            validate_asset(destination, digest, (weights.shape[1], weights.shape[0]), cancelled)
+            self.validate(destination, digest, (weights.shape[1], weights.shape[0]), cancelled)
         except ProjectAssetError:
             atomic_write(destination, payload, is_cancelled=cancelled)
-        validate_asset(destination, digest, (weights.shape[1], weights.shape[0]), cancelled)
+        self.validate(destination, digest, (weights.shape[1], weights.shape[0]), cancelled)
         return digest
 
     def import_asset(self, path, digest, size, cancelled):
         from ..core.project.project_store import ProjectStore
-        validate_asset(path, digest, size, cancelled)
+        self.validate(path, digest, size, cancelled)
         destination = self.path(digest)
         if Path(path).resolve() != destination.resolve():
             try:
                 ProjectStore().copy_artifact(Path(path), destination, digest, is_cancelled=cancelled, replace_corrupt=True)
             except (OSError, ValueError) as error:
-                raise ProjectAssetError(path) from error
+                raise self.error(path) from error
 
     @contextmanager
     def borrow(self, digest, size, cancelled):
@@ -74,15 +99,15 @@ class MaskAssetStore:
         try:
             stat = path.stat()
         except OSError as error:
-            raise ProjectAssetError(path) from error
+            raise self.error(path) from error
         key = ("mask-asset", str(path.resolve()), digest, tuple(size), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
         def load(abandoned):
-            validate_asset(path, digest, size, abandoned)
+            self.validate(path, digest, size, abandoned)
             try:
                 with Image.open(path) as image:
                     value = np.asarray(image, dtype=np.float32) / np.float32(65535)
             except OSError as error:
-                raise ProjectAssetError(path) from error
+                raise self.error(path) from error
             value.setflags(write=False)
             return value
         if self.resources is None:

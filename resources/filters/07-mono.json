@@ -1,0 +1,9 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.mono",
+ "settings": {
+  "lut": "0f45e4d1349d9335e03ff606fcf45805e4320a9f4fe9da16ee3ee8b5b54dee19",
+  "strength": 100
+ },
+ "version": 1
+}

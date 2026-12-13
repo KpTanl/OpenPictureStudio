@@ -24,7 +24,7 @@ mod ort;
 pub use ort::{GpuModel, GpuTensor};
 
 pyo3::create_exception!(ops_accel, GpuError, pyo3::exceptions::PyRuntimeError);
-pub const REVISION: &str = "wgpu27-dx12-strips-10";
+pub const REVISION: &str = "wgpu27-dx12-strips-15";
 const PENDING: u64 = u64::MAX;
 const PASS_LIMIT: u32 = 512;
 const TRANSIENT_LIMIT: u64 = 64 << 20;
@@ -67,6 +67,7 @@ const SHADERS: &[(&str, &str)] = &[
     ("tensor_transfer", include_str!("shaders/tensor_transfer.wgsl")),
     ("tensor_clear", include_str!("shaders/tensor_clear.wgsl")),
     ("interop_prepare", include_str!("shaders/interop_prepare.wgsl")),
+    ("filter", include_str!("shaders/filter.wgsl")),
 ];
 const STARTUP: usize = 7;
 

@@ -18,11 +18,9 @@ from ..core.contracts.gpu import display_request
 from ..core.contracts.image_display import PreviewDisplaySpec
 from ..core.contracts.result import CoreResult, ErrorCode, memory_error_key
 from ..core.image_resize import ResizeOptions, apply_resize, plan_resize, resize_memory
-from ..core.project.assets import validate_asset
 from ..core.workflow.validator import validate
 from .export_store import canonical
 from .image_source_service import SourceIdentity
-from .mask_assets import workflow_assets
 from .output_writer import OperationCancellation
 from .services import DisplayFrame, ExportRequest
 
@@ -243,8 +241,9 @@ class FixedOutputService:
         if not checked.success:
             from ..core.contracts.result import CoreOperationError
             raise CoreOperationError(checked.error)
-        for digest, asset in workflow_assets(updated.workflow).items():
-            validate_asset(self.tools.mask_assets.path(digest), digest, asset["size"], is_cancelled)
+        assets = self.tools.assets
+        for digest, entry in assets.references((updated.workflow,)).items():
+            assets.validate(assets.local_path(digest, entry), digest, entry, is_cancelled)
         if not self._current(snapshot) or is_cancelled():
             raise InterruptedError("error.cancelled")
         with self._lock:

@@ -1616,6 +1616,35 @@ ThumbnailPanel QListWidget::item:selected {{
     border-color: {t["accent"]};
 }}
 
+/* 滤镜格子：直接排在面板上；选中只描边，不给缩略图染色 */
+QListWidget#filterList,
+QListWidget#filterList::viewport {{
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    margin: 0px;
+    outline: none;
+}}
+
+QListWidget#filterList::item {{
+    background-color: transparent;
+    border: 2px solid transparent;
+    border-radius: {RADIUS_SMALL};
+    padding: 2px;
+    color: {t["text_primary"]};
+}}
+
+QListWidget#filterList::item:hover {{
+    background-color: {t["control"]};
+}}
+
+QListWidget#filterList::item:selected {{
+    background-color: {t["accent_soft"]};
+    border-color: {t["accent"]};
+    color: {t["text_primary"]};
+}}
+
 QScrollBar#thumbnailHorizontalScrollBar:horizontal {{
     height: 3px;
     margin: 0px;

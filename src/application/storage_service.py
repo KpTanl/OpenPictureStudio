@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -19,6 +20,7 @@ from .storage_paths import (LOCATION_KEYS, TEMP_KEYS, bootstrap_root, data_root,
                             check_plain_path, file_lock, plain, read_settings, storage_path, temporary_root, update_settings)
 
 _cancelled = ContextVar("storage_cancelled", default=lambda: False)
+DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 def check_cancelled():
@@ -407,14 +409,14 @@ class StorageService:
             from .windows_wallpaper import WindowsDesktopWallpaper
             with WindowsDesktopWallpaper() as desktop:
                 active = {path_key(path) for _, path in desktop.get_wallpapers() if path}
-        protected = self.protected_paths() if key == "mask_assets" else set()
+        protected = self.protected_paths() if key in ("mask_assets", "presets") else set()
         for root in item.paths:
             for path in files_under(root, cancelled=self.cancelled):
                 if item.include and not any(fnmatch.fnmatch(path.name, pattern) for pattern in item.include):
                     continue
                 if key == "logs" and path.name == "openpicturestudio.log":
                     continue
-                if key == "mask_assets" and (path.suffix != ".png" or path.stem in protected):
+                if key == "mask_assets" and path.suffix != ".png" or path.stem in protected:
                     continue
                 if key == "wallpaper" and (path.suffix != ".bmp" or path_key(path) in active):
                     continue
@@ -422,14 +424,16 @@ class StorageService:
         return result
 
     def protected_paths(self):
+        """草稿、已登记项目和助手记录里出现的资源摘要：这些蒙版和 LUT 还在用，清理时留着。"""
         protected = set()
         def visit(value):
             if self.cancelled():
                 raise InterruptedError("storage.cancelled")
-            if isinstance(value, dict):
+            if isinstance(value, str) and len(value) == 64 and DIGEST.fullmatch(value):
+                protected.add(value)
+            elif isinstance(value, dict):
                 for key, child in value.items():
-                    if key == "asset" and isinstance(child, str):
-                        protected.add(child)
+                    visit(key)
                     visit(child)
             elif isinstance(value, list):
                 for child in value:

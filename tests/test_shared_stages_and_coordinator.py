@@ -279,7 +279,7 @@ def test_execution_coordinator_request_cpu_strip_fallback_and_input_adapter(monk
 
         def requirements_for(params, node_id):
             if params.get("tool_id") == "color_adjust":
-                return ExecutionRequirement(node_id, ("color_adjust", 7, "color_adjust.float", "7"), (), ("cpu", "gpu"))
+                return ExecutionRequirement(node_id, ("color_adjust", 8, "color_adjust.float", "8"), (), ("cpu", "gpu"))
             return ExecutionRequirement(node_id, ("custom", 1, "custom", "1"), (), ("cpu",))
 
         registry = NodeRegistry()
@@ -287,8 +287,8 @@ def test_execution_coordinator_request_cpu_strip_fallback_and_input_adapter(monk
         registry.register(NodeSpec("export"))
         registry.register(NodeSpec("tool", execution_requirements=requirements_for))
 
-        color_settings = {**COLOR_PARAMETERS.defaults(7), "texture": 20}
-        ref = ToolReference("color_adjust", 7, "color_adjust.float", "7")
+        color_settings = {**COLOR_PARAMETERS.defaults(8), "texture": 20}
+        ref = ToolReference("color_adjust", 8, "color_adjust.float", "8")
 
         def make_source(width, height):
             return RenderSource(

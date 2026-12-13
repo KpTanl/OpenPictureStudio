@@ -211,7 +211,7 @@ def test_lasso_keys_close_and_view_and_feather_is_visible(editor):
     assert shown.pixelColor(470, 250).alpha() == 0 and shown.pixelColor(490, 250).alpha() == 255
 
     # 羽化不再是盲调：在结果里拖它，边缘当场变软
-    panel._on_feather_changed(20)
+    panel._feather_row.slider.edit_value(20)
     wait_until(lambda: 0 < _shown(studio).pixelColor(482, 250).alpha() < 255, "羽化后边缘是半透明的", timeout=30)
     assert studio._result_view
     panel._keep_segments.activated.emit(1)

@@ -51,10 +51,12 @@ from ..core.contracts.result import memory_error_key
 from ..application.studio_preview_queue import StudioPreviewContext, StudioPreviewQueue, StudioPreviewRequest
 from ..application.studio_detail import needs_detail
 from ..application.local_mask_service import MaskGesture, upgrade_color_masks
+from ..application.color_initialization import can_migrate_legacy_look, migrate_legacy_look
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts import WorkflowGraph
 from ..application.edit_sessions import EditSessionService, EditSession, STAGE_SPECS as _STAGE_SPECS
 from ..application.edit_changes import parameter_changes, stage_changes
+from ..application.workflow_mapping import workflow_before
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE, PreviewDisplaySpec,
                                             NonRawDisplayMode, RawDisplayMode)
 from .adapters.studio_adapter import StudioSession
@@ -73,6 +75,7 @@ from .panels import BaseToolPanel
 from .panels.registry import create_tool_panel, PANEL_TYPES, TOOL_ENTRIES, resolve_tool_id, tool_entry_for
 from .services import ApplyService
 from .services.export_task import ExportTask
+from .services.filter_controller import FILTER_APPLY
 from .services.project_task_runner import ProjectTaskRunner
 from .services.studio_preview_runner import StudioHistogramRunner, StudioPreviewWorker, SamplingDelivery, SamplingResources
 from .services.studio_original_runner import StudioOriginalRunner
@@ -1164,6 +1167,10 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                     lambda viewing, pnl=panel: self._on_result_view_requested(pnl, viewing))
             if tool_id == "color_adjust":
                 self._connect_color_panel(panel)
+            elif tool_id == "filter":
+                panel.controller.color_params = lambda: (copy.deepcopy(self.session.stage_params("color_adjust"))
+                                                         if self.session is not None else None)
+                panel.controller.base_source = self._filter_base_source
 
         self.tool_sidebar.setVisible(self.right_stack.currentWidget() is self.tool_sidebar)
         self.tool_sidebar.show_panel(tool_id)
@@ -1203,6 +1210,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         panel.mask_ui_changed.connect(lambda pnl=panel: self._save_mask_ui(pnl))
         panel.mask_create_requested.connect(lambda kind, pnl=panel: self._on_mask_create(pnl, kind))
         panel.mask_upgrade_requested.connect(lambda pnl=panel: self._upgrade_masks(pnl))
+        panel.look_migrate_requested.connect(self._migrate_legacy_look)
         panel.mask_gesture_started.connect(lambda mask, pnl=panel: self._begin_mask_gesture(pnl, mask))
         panel.mask_gesture_changed.connect(lambda mask, pnl=panel: self._change_mask_gesture(pnl, mask))
         panel.mask_gesture_finished.connect(lambda mask, pnl=panel: self._finish_mask_gesture(pnl, mask))
@@ -1553,7 +1561,40 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         node = self.session.stage_node("color_adjust")
         reference = ToolReference.from_dict(node.params) if node is not None and node.node_type == "tool" else None
         panel.set_tool_reference(reference)
-        panel.set_reset_identity(self.session.baseline_color_params)
+        panel.set_reset_identity(self.session.baseline_stage("color_adjust"))
+        panel.set_look_migratable(can_migrate_legacy_look(self.session))
+
+    def _filter_base_source(self):
+        """滤镜缩略图的底图：(键, 取图函数)，取图函数在后台线程里调，返回长边不超过 size 的 RGB 图。"""
+        session = self.session
+        if session is None or session.read_only:
+            return None
+        graph = workflow_before(session, "filter")
+        core, core_id = self.core, session.core_id
+
+        def fetch(size, cancelled):
+            result = core.preview(core_id, graph, update_draft=False, allow_intermediate=True, max_dimension=1600,
+                                  is_cancelled=cancelled)
+            if not result.success:
+                return None
+            try:
+                image = result.data.image.convert("RGB")
+            finally:
+                result.data.close()
+            image.thumbnail((size, size))
+            return image
+        return (core_id, graph.workflow_hash()), fetch
+
+    def _migrate_legacy_look(self):
+        """旧版 OPS 观感改用滤镜：调色和滤镜两个节点一次改完，记一步历史。"""
+        if not self.session or self._commit_busy or not can_migrate_legacy_look(self.session):
+            return
+        self.stop_preview()
+        migrate_legacy_look(self.session)
+        self._sync_panels_from_session()
+        self._persist_draft()
+        self._schedule_pipeline_render()
+        self._update_actions_state()
 
     def _configure_beauty_panel(self, panel):
         from ..core.contracts.tools import ToolReference
@@ -1582,7 +1623,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         from ..application.studio_service import STUDIO_PREVIEW_MAX_DIMENSION
         session = self.session
         if (session is None or session.read_only or self._image_loading
-                or not _STAGE_SPECS["beauty"][1](session.beauty_params)):
+                or not _STAGE_SPECS["beauty"].is_default(session.beauty_params)):
             return
         settings = {**parameters, "skin_smooth": 1}
         source_identity = self.core.source_identity(session.core_id)
@@ -1786,10 +1827,14 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.session.set_stage(tool_id, params)
 
         edit_group = panel.edit_group if panel is not None else None
-        persisted = self._persist_draft(edit_group=edit_group, commit_stamp=panel.parameter_commit_stamp if panel is not None else None)
+        persisted = self._persist_draft(edit_group=edit_group, commit_stamp=panel.parameter_commit_stamp if panel is not None else None,
+                                        label=panel.take_revision_label() if panel is not None else None)
         if not persisted.success:
             return
         self._refresh_modified_tools()
+        color_panel = self._tool_panels.get("color_adjust")
+        if color_panel is not None and color_panel.image_path == self._current_path:
+            color_panel.set_look_migratable(can_migrate_legacy_look(self.session))
         if not getattr(panel, "MANUAL_PREVIEW", False):
             self._schedule_pipeline_render(input_started=input_started, edit_group=edit_group,
                                            synchronized_state=persisted.data)
@@ -2892,8 +2937,10 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _stage_defaults(self, tool_id: str) -> dict:
         """一个步骤没有改动时的参数：编辑栈的摘要、历史的说明与候选差异都以它为参照。"""
-        if tool_id == "color_adjust" and self.session is not None and not self.session.read_only:
-            return self.session.baseline_color_params
+        baseline = (self.session.baseline_stage(tool_id)
+                    if self.session is not None and not self.session.read_only else None)
+        if baseline is not None:
+            return baseline
         try:
             return self._tool_defaults(tool_id)
         except (KeyError, ImportError):
@@ -2905,18 +2952,16 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return {**defaults, **copy.deepcopy(self._grid_settings.get(self._current_path, {}))}
         if not self.session:
             return defaults
-        spec = _STAGE_SPECS.get(tool_id)
-        params = getattr(self.session, spec[0]) if spec else self.session.tool_params.get(tool_id, {})
-        return {**defaults, **copy.deepcopy(params)}
+        return {**defaults, **copy.deepcopy(self.session.stage_params(tool_id) or {})}
 
-    def _persist_draft(self, *, edit_group=None, commit_stamp=None) -> CoreResult[tuple[str, int, int]]:
+    def _persist_draft(self, *, edit_group=None, commit_stamp=None, label=None) -> CoreResult[tuple[str, int, int]]:
         synchronized_state = None
         if self.session and self.session.read_only:
             return CoreResult.ok()
         if self.session:
             tool_generation = self.core.tools.generation
             stamp = commit_stamp if commit_stamp is not None else self._mask_commit_stamp
-            synced = self.session.sync(self._active_tool_id, edit_group=edit_group,
+            synced = self.session.sync(label or self._active_tool_id, edit_group=edit_group,
                 expected_version=stamp[0] if stamp is not None else None,
                 expected_tools=stamp[1] if stamp is not None else None,
                 expected_source=stamp[2] if stamp is not None else None)
@@ -2945,10 +2990,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         """当前图片上参数不在初始状态的工具。"""
         if not self.session:
             return frozenset()
-        modified = {tool_id for tool_id, (attr, is_default) in _STAGE_SPECS.items()
-                    if (self.session.color_modified() if tool_id == "color_adjust"
-                        else not is_default(getattr(self.session, attr)))}
-        return frozenset(modified | set(self.session.tool_params))
+        return self.session.modified_stages()
 
     def _refresh_modified_tools(self) -> None:
         modified = self.modified_tools()
@@ -3013,6 +3055,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return self._tr("history.opened", "Opened {name}", name=os.path.basename(self.session.image_path))
         if revision.label == "reset":
             return self._tr("history.reset_all", "Reset all")
+        if revision.label.startswith(FILTER_APPLY):
+            name = revision.label[len(FILTER_APPLY):]
+            return self._tr("history.filter_apply", name=self._tr(name) if name.startswith("filter.builtin.") else name)
         text = step_text(stage_changes(self._revision_stages(previous), self._revision_stages(revision),
                                        self._stage_defaults), self._tr)
         if revision.label in ("batch.sync", "batch.exposure", "batch.calibration", "ai.batch.sync", "ai.batch.exposure", "ai.batch.calibration"):
@@ -3252,9 +3297,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def _complete_apply(self, old_path, final_path):
         store = getattr(self._window, "_edit_state_store", None)
         if store:
-            for tool_id, (attr, is_default) in _STAGE_SPECS.items():
-                params = getattr(self.session, attr)
-                if not is_default(params):
+            for tool_id, spec in _STAGE_SPECS.items():
+                params = getattr(self.session, spec.attribute)
+                if not spec.is_default(params):
                     store.commit(old_path, final_path, tool_id, params)
             for tool_id, params in self.session.tool_params.items():
                 store.commit(old_path, final_path, tool_id, params)

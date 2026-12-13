@@ -10,6 +10,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QWidget, QVBoxLayout
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from ..themed_mixin import ThemedI18nMixin
+from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ...core.edit_state import EditStateStore
 from ...core.draft_store import DraftStore
 from ...application.image_source_service import ImageSourceService, SourceBundle, SourcePreviewSpec
@@ -94,6 +95,8 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._edit_group = None
         self._edit_active = None
         self._edit_controls = set()
+        self._parameter_rows: dict[str, ParameterRow] = {}
+        self._revision_label = None
         self._edit_state_store = edit_state_store
         # Prefer an explicit DraftStore; otherwise use the facade's Draft tier.
         self._draft_store = draft_store or getattr(edit_state_store, "drafts", None)
@@ -167,6 +170,32 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         control.installEventFilter(self)
         started.connect(lambda: self._begin_edit_group(is_active))
         finished.connect(self.end_edit_group)
+
+    def parameter_row(self, spec: ParameterSpec, on_edit: Callable[[str, int], None]) -> ParameterRow:
+        """建一行数值参数：拖一次滑块、手输一次各算一次编辑，数值变了调 on_edit(参数名, 值)。"""
+        row = ParameterRow(spec, self._tr(spec.label_key, spec.label_fallback), self)
+        slider = row.slider
+        self.track_edit_control(slider, started=slider.sliderPressed, finished=slider.sliderReleased,
+                                is_active=slider.isSliderDown)
+        row.typing_finished.connect(self.end_edit_group)
+        row.value_edited.connect(lambda value, key=spec.key: on_edit(key, value))
+        self._parameter_rows[spec.key] = row
+        return row
+
+    def contract_row(self, key: str, fallback: str, on_edit: Callable[[str, int], None], *,
+                     label_key: str | None = None, track=()) -> ParameterRow:
+        """按参数契约建一行：范围和默认值取 PARAMETER_CONTRACT，名称和读数格式取 PARAMETER_LABELS。
+
+        卡片里的行可以用更短的名称（label_key），历史里仍按 PARAMETER_LABELS 的全称说明。"""
+        field = next(field for field in self.PARAMETER_CONTRACT.fields if field.name == key)
+        full_key, value_format = self.PARAMETER_LABELS[key]
+        return self.parameter_row(ParameterSpec(key, label_key or full_key, fallback, int(field.minimum),
+                                                int(field.maximum), int(field.default), value_format, tuple(track)), on_edit)
+
+    def retranslate_ui(self) -> None:
+        super().retranslate_ui()
+        for row in self._parameter_rows.values():
+            row.set_label(self._tr(row.spec.label_key, row.spec.label_fallback))
 
     def _begin_edit_group(self, is_active):
         self.end_edit_group()
@@ -561,21 +590,6 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
             self._render_service.runtime.close()
             self._render_service = None
 
-    def can_undo(self) -> bool:
-        return False
-
-    def can_redo(self) -> bool:
-        return False
-
-    def undo(self) -> None:
-        pass
-
-    def redo(self) -> None:
-        pass
-
-    def _push_undo(self) -> None:
-        """用户编辑即将替换当前参数时调用；有面板内撤销栈的子类在此记录当前参数。"""
-
     def _commit_params(self, params: Dict[str, Any], record_stash: bool = True) -> bool:
         """提交一次用户编辑：参数先经契约校验，与当前参数不同才写入并发布。
 
@@ -592,7 +606,6 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         target = _canonical(params)
         if target == _canonical(self._params):
             return False
-        self._push_undo()
         self.notify_params_changed(params, record_stash)
         return _canonical(self._params) == target
 
@@ -609,6 +622,11 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._sync_ui_from_params()
         self.update_preview()
         return True
+
+    def take_revision_label(self):
+        """这次参数变化在历史里的标签；面板没给时为 None，按参数差异写说明。"""
+        label, self._revision_label = self._revision_label, None
+        return label
 
     def notify_params_changed(self, params: Dict[str, Any], record_stash: bool = True) -> None:
         """向外部（包含暂存系统）广播最新参数。"""

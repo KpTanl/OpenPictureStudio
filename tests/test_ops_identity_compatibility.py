@@ -36,14 +36,15 @@ def test_legacy_look_values_keep_their_contract():
     current = COLOR_PARAMETERS.defaults(COLOR_PARAMETERS.version)
     legacy = LEGACY_COLOR_PARAMETERS[6].defaults(6)
     assert color_engine_contract({**legacy, "look": "opv_v2"}) is LEGACY_COLOR_PARAMETERS[6]
-    assert color_engine_contract({**current, "look": "ops_v2"}) is COLOR_PARAMETERS
+    assert color_engine_contract({**current, "look": "ops_v2"}) is LEGACY_COLOR_PARAMETERS[7]
+    assert color_engine_contract({**current, "look": "raw_base"}) is COLOR_PARAMETERS
     assert not LEGACY_COLOR_PARAMETERS[6].normalize({**legacy, "look": "ops_v2"}, 6).success
-    assert not COLOR_PARAMETERS.normalize({**current, "look": "opv_v2"}, 7).success
+    assert not COLOR_PARAMETERS.normalize({**current, "look": "opv_v2"}, COLOR_PARAMETERS.version).success
     assert color_ui_contract({**legacy, "look": "opv_v2"}).version == 6
     assert module_for("color_adjust", {**legacy, "look": "opv_v2"}).parameters.version == 6
     assert color_ui_contract({**legacy, "look": "none"}, 6).version == 6
-    assert color_look_options("opv_v2", 4) == ("none", "opv_v2")
-    assert color_look_options("none", 4) == ("none", "ops_v2")
-    assert color_look_options("opv_base", 4) == ("none", "opv_v2", "opv_base")
+    assert color_look_options("opv_v2", 4) == ("none", "raw_base", "opv_v2")
+    assert color_look_options("none", 4) == ("none", "raw_base")
+    assert color_look_options("none", 4, raw=False) == ("none",)
+    assert color_look_options("opv_base", 4) == ("none", "raw_base", "opv_base")
     assert color_look_options("none", 2) == ("none", "opv_v2")
-    assert color_look_options("none", 4, version=6) == ("none", "opv_v2")

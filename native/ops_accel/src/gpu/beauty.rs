@@ -173,7 +173,7 @@ impl GpuDevice {
         field: &GpuImage, extra: &GpuImage, kernel: &str, mode: u32, args: Vec<f32>, data: Vec<f32>,
         width: usize, height: usize, cancelled: Option<Py<PyAny>>) -> PyResult<GpuImage> {
         for item in [image, auxiliary, field, extra] { self.state.image_check(item)?; }
-        if !["beauty", "beauty_stats", "beauty_spots", "enhance", "legacy"].contains(&kernel)
+        if !["beauty", "beauty_stats", "beauty_spots", "enhance", "legacy", "filter"].contains(&kernel)
             || width == 0 || height == 0 || width > 32768 || height > 32768
             || args.len() > 48 || data.len() > if kernel == "legacy" { 4_000_000 } else { 8192 }
             || args.iter().chain(&data).any(|v| !v.is_finite()) {

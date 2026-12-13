@@ -1,0 +1,9 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.warm",
+ "settings": {
+  "lut": "5b817ceeb51c247d037fdad18c3bcc7079ccec76e9d22a191d939500b6c589f2",
+  "strength": 100
+ },
+ "version": 1
+}

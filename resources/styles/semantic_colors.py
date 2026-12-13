@@ -10,6 +10,7 @@ BRAND_GRADIENT = ("#2f6bff", "#8a45ff", "#e03fb6")
 TRACK_GRADIENTS = {
     "temperature": ("#3f7dff", "#dcdcdc", "#ffab2e"),
     "saturation": ("#8c8c8c", "#ff5a5a", "#ffd23f", "#4ad37a", "#4aa8ff", "#b06bff"),
+    "hue": ("#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0000"),
 }
 MIXER_CHANNEL_COLORS = {
     "red": "#e74c3c",

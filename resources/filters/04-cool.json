@@ -1,0 +1,9 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.cool",
+ "settings": {
+  "lut": "74ecbb056689009488c1815eed0210c728aeb3623981eb749f4e7a08beb45d72",
+  "strength": 100
+ },
+ "version": 1
+}

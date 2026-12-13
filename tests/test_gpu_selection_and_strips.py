@@ -123,14 +123,14 @@ def _target(width=2048, height=1536, *, is_proxy=False, colorspace="linear_srgb"
 
 
 def _color_workflow(**extra):
-    settings = {**COLOR_PARAMETERS.defaults(7), "exposure": 0.4, **extra}
-    ref = ToolReference("color_adjust", 7, "color_adjust.float", "7")
+    settings = {**COLOR_PARAMETERS.defaults(8), "exposure": 0.4, **extra}
+    ref = ToolReference("color_adjust", 8, "color_adjust.float", "8")
     graph = WorkflowGraph(nodes=(
         WorkflowNode("source", "source"),
         WorkflowNode("n1", "tool", ref.to_params(settings), inputs=("source",)),
         WorkflowNode("end", "export", inputs=("n1",)),
     ), edges=(("source", "n1"), ("n1", "end")))
-    requirement = ExecutionRequirement("n1", ("color_adjust", 7, "color_adjust.float", "7"), (), ("cpu", "gpu"))
+    requirement = ExecutionRequirement("n1", ("color_adjust", 8, "color_adjust.float", "8"), (), ("cpu", "gpu"))
     return graph, (requirement,)
 
 
@@ -212,14 +212,14 @@ def test_gpu_select_engine_cpu_and_unready_states(monkeypatch):
 
 def test_gpu_strips_capable_boundaries():
     color_settings = {
-        **COLOR_PARAMETERS.defaults(7),
+        **COLOR_PARAMETERS.defaults(8),
         "shadows": 30,
         "highlights": -20,
         "texture": 25,
         "clarity": 15,
         "dehaze": 20,
     }
-    color_ref = ToolReference("color_adjust", 7, "color_adjust.float", "7")
+    color_ref = ToolReference("color_adjust", 8, "color_adjust.float", "8")
     crop_ref = ToolReference("crop", 2, "crop.float", "2")
     crop_settings = {**CROP_PARAMETERS.defaults(2), "rotation_angle": 5.0, "crop_rect": [0.05, 0.05, 0.95, 0.95]}
     shape_ref = ToolReference("shape_crop", 2, "shape_crop.float", "2")
@@ -244,7 +244,7 @@ def test_gpu_strips_capable_boundaries():
 
     # 小图细档降采样倍数为 1 (< 2)，不能走引导滤波分条
     small_color_graph = WorkflowGraph(nodes=(
-        WorkflowNode("c", "tool", color_ref.to_params({**COLOR_PARAMETERS.defaults(7), "texture": 20})),
+        WorkflowNode("c", "tool", color_ref.to_params({**COLOR_PARAMETERS.defaults(8), "texture": 20})),
     ))
     assert capable(_source(800, 512), small_color_graph) is False
 
@@ -337,10 +337,10 @@ def test_gpu_color_memory_filter_inputs_denoise_halo_and_beauty_groups():
     assert packing(128 * MIB + 1) == 1
 
     steps = {"n1": ((2000, 1500), (2000, 1500))}
-    ref = ToolReference("color_adjust", 7, "color_adjust.float", "7")
+    ref = ToolReference("color_adjust", 8, "color_adjust.float", "8")
 
     def graph_for(**overrides):
-        return WorkflowGraph(nodes=(WorkflowNode("n1", "tool", ref.to_params({**COLOR_PARAMETERS.defaults(7), **overrides})),))
+        return WorkflowGraph(nodes=(WorkflowNode("n1", "tool", ref.to_params({**COLOR_PARAMETERS.defaults(8), **overrides})),))
 
     mem_plain = working_memory(graph_for(exposure=0.5), steps)
     mem_tone = working_memory(graph_for(shadows=30), steps)

@@ -28,6 +28,13 @@ class _Qualification:
     def resolve(artifact, cancelled):
         return artifact
 
+    def lut(self, artifact, digest, assets, cancelled):
+        from ..core.filters.lut import gpu_layout
+        from ..core.tools.filter import ASSET_TYPE
+        carrier = self.device.upload_packed(gpu_layout(assets.store(ASSET_TYPE).load(digest, cancelled)), cancelled)
+        return GpuArtifact(GpuResident(carrier, artifact.backend_identity, identity=("lut", digest)),
+                           self, artifact.family, artifact.source_path)
+
     @staticmethod
     def strip_frame():
         return None
@@ -170,15 +177,18 @@ def _qualification_path():
 
 
 def stored_qualification(key):
-    """同一显卡、驱动与版本上次通过的自检：(设备自检结果, 可用的源输入格式, 传统降噪是否与 CPU 一致)；没有时为 None。"""
+    """同一显卡、驱动与版本上次通过的自检：(设备自检结果, 可用的源输入格式, 传统降噪是否与 CPU 一致,
+    {像素算子实现: 是否与 CPU 一致})；没有时为 None。"""
     try:
         value = json.loads(_qualification_path().read_text(encoding="utf-8"))
         if value["key"] != key:
             return None
         qualification, inputs, denoise = value["qualification"], value["source_inputs"], value["denoise"]
-        if not isinstance(qualification, dict) or not qualification["max_lsb"] <= 1 or not isinstance(denoise, bool):
+        pixel_ops = value.get("pixel_ops", {})
+        if (not isinstance(qualification, dict) or not qualification["max_lsb"] <= 1 or not isinstance(denoise, bool)
+                or not isinstance(pixel_ops, dict) or any(not isinstance(item, bool) for item in pixel_ops.values())):
             return None
-        return qualification, frozenset(tuple(item) for item in inputs), denoise
+        return qualification, frozenset(tuple(item) for item in inputs), denoise, pixel_ops
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -201,10 +211,11 @@ def _write(path, value):
                 pass
 
 
-def store_qualification(key, qualification, source_inputs, denoise):
+def store_qualification(key, qualification, source_inputs, denoise, pixel_ops):
     try:
         _write(_qualification_path(), {"key": key, "qualification": qualification,
-                                       "source_inputs": [list(item) for item in source_inputs], "denoise": denoise})
+                                       "source_inputs": [list(item) for item in source_inputs], "denoise": denoise,
+                                       "pixel_ops": dict(pixel_ops)})
     except (OSError, ValueError) as error:
         logger.info("GPU 自检结果未存盘 reason=%s", error)
 

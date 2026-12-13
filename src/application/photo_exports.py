@@ -122,7 +122,7 @@ class PhotoExportService:
 
     def prepare(self, capture, cancelled=lambda: False):
         from concurrent.futures import CancelledError
-        from .color_initialization import initial_color_identity, color_baseline_workflow
+        from .color_initialization import initial_identity, baseline_workflow
         from .result_types import CoreOperationError, CoreResult
         preset = capture.preset
         preset.validate()
@@ -175,9 +175,9 @@ class PhotoExportService:
                         workflow, source_hash = state.draft_workflow, state.active_source.file_hash
                     else:
                         drafts = capture.drafts[path]
-                        identity = initial_color_identity(drafts, is_raw=self.core.image_sources.supports_quick_preview(path),
+                        identity = initial_identity(drafts, is_raw=self.core.image_sources.supports_quick_preview(path),
                             raw_display_mode=capture.context["raw"], non_raw_display_mode=capture.context["non_raw"])
-                        initial = color_baseline_workflow(self.core.tools, identity)
+                        initial = baseline_workflow(self.core.tools, identity)
                         workflow = self.sessions.workflow_from_drafts(initial, drafts)
                     snapshot = self.core.capture_export_workflow(path, workflow, source_hash=source_hash,
                         expected_tools=capture.generation, protection=protection)

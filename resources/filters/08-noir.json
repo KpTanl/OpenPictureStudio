@@ -1,0 +1,12 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.noir",
+ "settings": {
+  "grain": 15,
+  "grain_size": 25,
+  "lut": "8542c1ea2355ee17a57fde12e0e4ce98adeade20a62b2536c9dbc15647bd6e88",
+  "strength": 100,
+  "vignette": 20
+ },
+ "version": 1
+}

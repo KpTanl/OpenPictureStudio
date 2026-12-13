@@ -97,7 +97,7 @@ Resolvers manage buffer leases and memory budgets, feeding model or asset identi
 ### Caching Policies and Regional Tools
 
 - **Cache policies:** `deterministic` and `seeded` reuse outputs across requests when inputs, parameters, package digests, resources, auxiliaries, and external state match; `never` disables cross-request reuse for the node and downstream nodes and enforces full input (auto canvas retains the displayed result during pan/zoom).
-- **Regional evaluation:** `ToolDefinition` exposes `output_size`, `region_input`, `execute_region`, and optional `region_memory` for visible-viewport evaluation when zoomed in (demonstrated by `src.core.tools.vignette.definition()`). Nonlocal operators continue computing over the full domain before slicing the requested region.
+- **Regional evaluation:** `ToolDefinition` exposes `output_size`, `region_input`, `execute_region`, and optional `region_memory` for visible-viewport evaluation when zoomed in (demonstrated by `region_input` and `execute_region` in `src.core.tools.filter`). Nonlocal operators continue computing over the full domain before slicing the requested region.
 
 > **Compatibility:** Legacy `manifest_version: "1.0"`, `contract_version: "3.4.0"` file plugins continue running via the legacy sRGB8 PNG adapter with full auditing, output validation, and process cleanup.
 

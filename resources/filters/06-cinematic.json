@@ -1,0 +1,10 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.cinematic",
+ "settings": {
+  "lut": "fcae16ca01e79ba5eb9425a7d29cf4c54977c60f8bc0b75c06c9c230b7043605",
+  "strength": 100,
+  "vignette": 18
+ },
+ "version": 1
+}

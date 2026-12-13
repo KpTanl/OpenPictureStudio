@@ -97,7 +97,7 @@ Les résolveurs gèrent les baux et la comptabilité mémoire, et inscrivent les
 ### Stratégies de cache et outils régionaux
 
 - **Stratégies de réutilisation :** `deterministic` et `seeded` réutilisent les résultats entre requêtes tant que l’entrée, les paramètres, les empreintes, les ressources, les données auxiliaires et l’état externe coïncident ; `never` désactive la réutilisation inter-requêtes pour le nœud et ses descendants en imposant l’entrée complète (le canevas auto conserve l’image affichée lors du zoom et du déplacement).
-- **Évaluation par zones :** `ToolDefinition` expose `output_size`, `region_input`, `execute_region` et l’optionnel `region_memory` pour ne calculer que la zone visible du canevas au zoom (illustré par `src.core.tools.vignette.definition()`). Les opérateurs non locaux continuent d’évaluer le domaine complet avant découpe.
+- **Évaluation par zones :** `ToolDefinition` expose `output_size`, `region_input`, `execute_region` et l’optionnel `region_memory` pour ne calculer que la zone visible du canevas au zoom (illustré par `region_input` et `execute_region` de `src.core.tools.filter`). Les opérateurs non locaux continuent d’évaluer le domaine complet avant découpe.
 
 > **Compatibilité :** Les anciens plug-ins de manifeste `1.0` et contrat `3.4.0` restent pris en charge via l’adaptateur PNG sRGB8 existant avec audit, validation des sorties et nettoyage des processus.
 

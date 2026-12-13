@@ -1118,6 +1118,7 @@ class SettingsDialog(BaseDialog):
             features.append("beauty")
         if capabilities.get("denoise"):
             features.append("denoise")
+        features.extend(capabilities.get("pixel_ops", ()))
         if features:
             lines.append(self._tr("settings.compute.status.features", features=self._tr(
                 "settings.compute.status.separator").join(self._tr("settings.compute.feature." + name)

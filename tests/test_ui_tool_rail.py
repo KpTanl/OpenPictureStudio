@@ -72,7 +72,7 @@ def _rail(entries=ENTRIES):
 
 
 def test_tool_entries_place_each_editor_tool_under_one_entry(theme):
-    assert [entry.entry_id for entry in TOOL_ENTRIES] == ["color", "crop", "cutout", "repair", "beauty", "id_photo"]
+    assert [entry.entry_id for entry in TOOL_ENTRIES] == ["color", "filter", "crop", "cutout", "repair", "beauty", "id_photo"]
     tool_ids = [tool_id for entry in TOOL_ENTRIES for tool_id in entry.tool_ids]
     assert len(tool_ids) == len(set(tool_ids)) and set(tool_ids) <= set(PANEL_TYPES)
     for entry in TOOL_ENTRIES:
@@ -274,7 +274,7 @@ def test_main_window_lays_out_the_editor_with_a_rail_and_one_right_column(theme,
         # 自左至右：工具栏、画布与胶片条、右侧栏
         rail, right = studio.tool_rail, studio.right_sidebar
         assert rail.mapTo(studio, QPoint(0, 0)).x() == 0 and rail.height() == studio.height()
-        assert rail.entry_ids() == ("color", "crop", "cutout", "repair", "beauty", "id_photo")
+        assert rail.entry_ids() == ("color", "filter", "crop", "cutout", "repair", "beauty", "id_photo")
         assert rail.current() == "color"
         assert right.mapTo(studio, QPoint(0, 0)).x() + right.width() == studio.width()
         assert studio.thumbnail_panel.width() == studio.scroll_area.width()

@@ -103,14 +103,14 @@ class ProjectStore:
         document = ProjectDocument.from_dict(json.loads(payload))
         checked_workflows = set()
         checked_artifacts = set()
-        from .assets import validate_asset
+        from .assets import verify_digest
         for digest, asset in document.assets.items():
             check_cancelled(is_cancelled)
             relative = Path(asset["path"])
             location = (root / relative).resolve()
             if relative.is_absolute() or ".." in relative.parts or not location.is_relative_to(root):
                 raise ValueError("资产路径越界")
-            validate_asset(location, digest, asset["size"], is_cancelled)
+            verify_digest(location, digest, asset["type"], is_cancelled)
         for revision in document.revisions:
             check_cancelled(is_cancelled)
             digest = revision["workflow_hash"]

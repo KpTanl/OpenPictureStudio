@@ -97,7 +97,7 @@ sequenceDiagram
 ### 缓存策略与区域扩展
 
 - **三种复用策略**：`deterministic` 与 `seeded` 在输入、参数、包摘要、资源及外部状态全部一致时跨请求复用；`never` 禁用该节点及下游跨请求复用并强制使用完整输入（自动画布保留当前已显示结果用于平移缩放）。
-- **区域扩展与演练工具**：`ToolDefinition` 通过 `output_size`、`region_input`、`execute_region` 与可选 `region_memory` 支持画布放大时的按需可见区域求值（如 `src.core.tools.vignette.definition()`）；非局部算子维持完整参考域计算后再按区域交付结果。
+- **区域扩展与演练工具**：`ToolDefinition` 通过 `output_size`、`region_input`、`execute_region` 与可选 `region_memory` 支持画布放大时的按需可见区域求值（如 `src.core.tools.filter` 的 `region_input` 与 `execute_region`）；非局部算子维持完整参考域计算后再按区域交付结果。
 
 > **兼容说明**：旧版 `manifest_version: "1.0"`、`contract_version: "3.4.0"` 文件插件仍通过既有适配器运行，在宿主持有的 sRGB8 PNG 转换边界上保持原有审计、校验与进程回收机制。
 

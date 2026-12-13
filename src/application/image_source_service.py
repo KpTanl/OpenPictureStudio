@@ -14,8 +14,7 @@ from PIL import Image
 
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE,
                                             NonRawDisplayMode, RawDisplayMode)
-from ..core.contracts.result import SourceChangedError
-from .color_initialization import display_look
+from ..core.contracts.result import CoreOperationError, SourceChangedError
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +132,11 @@ class ImageSourceService:
         self._source_lock = RLock()
         if self._source_disk is not None:
             self._source_disk.bind(self.compute, self.resources)
+        from .lut_assets import LutAssetStore
+        from .mask_assets import MaskAssetStore
+        from .project_assets import ProjectAssets
+        # 看图按基线渲染时执行前的准备（如滤镜的 LUT）从这里取；核心建好后换成工具运行环境的那一份
+        self.assets = ProjectAssets((MaskAssetStore(self.resources), LutAssetStore()))
 
     def _input_spec(self, identity, half_size):
         cached = self.resources.borrow_cached((identity, "source-metadata-v2"))
@@ -173,10 +177,13 @@ class ImageSourceService:
                 self._source_opens.popitem(last=False)
             self._source_submitted.pop(identity, None)
 
-    def borrow_input(self, identity, spec, *, half_size=False, is_cancelled=lambda: False, priority=0):
+    def _input_key(self, identity, spec, half_size):
         disk_key = self._disk_source_key(identity, spec, half_size)
         cache_generation = self._linear_proxy_cache.generation if disk_key is not None else None
-        key = identity, "integer-source-v2", spec, half_size, cache_generation
+        return (identity, "integer-source-v2", spec, half_size, cache_generation), disk_key, cache_generation
+
+    def borrow_input(self, identity, spec, *, half_size=False, is_cancelled=lambda: False, priority=0):
+        key, disk_key, cache_generation = self._input_key(identity, spec, half_size)
         stored = None
         current = lambda: self.matches_file(identity)
         original_cost = max(spec.nbytes * 4,
@@ -341,10 +348,15 @@ class ImageSourceService:
                               source.source_format, source.color_pipeline))
 
     def preview_half_size(self, identity, max_side, *, is_cancelled=lambda: False):
+        """预览代理要不要从半尺寸 RAW 缩。半尺寸只为不等整图解码：这个尺寸还没有半尺寸代理，
+        而整图已经解好、或者整图缩出的代理已在内存或磁盘上时，用整图那份，不再另解一遍。"""
         if max_side is None:
             return False
         metadata = self.describe(identity, is_cancelled=is_cancelled)
         if metadata.source_format != "raw" or max_side > max(metadata.orig_size) // 2:
+            return False
+        if (not self.resources.contains(self._linear_key(identity, max_side, True))
+                and self._whole_ready(identity, max_side)):
             return False
         def load(cancelled):
             from ..core.photo_engine import supports_raw_initial_proxy
@@ -353,6 +365,17 @@ class ImageSourceService:
         with self.resources.acquire((identity, "raw-half-capability-v1"), "intermediate", 32,
                 load, lambda value: 32, is_cancelled) as lease:
             return lease.value
+
+    def _whole_ready(self, identity, max_side):
+        """整图（线性或整数源）已在内存，或整图缩出的这个尺寸的代理已在内存或磁盘上。"""
+        if self.resources.contains(self._linear_key(identity, None, False)) or self.resources.contains(
+                self._linear_key(identity, max_side, False)):
+            return True
+        spec = self._input_spec(identity, False)
+        if spec is not None and self.resources.contains(self._input_key(identity, spec, False)[0]):
+            return True
+        disk_key = self._proxy_cache_key(identity, max_side)
+        return disk_key is not None and self._linear_proxy_cache.exists(disk_key)
 
     def borrow_deferred(self, path, *, identity=None, max_side=None, half_size=False,
                         is_cancelled=lambda: False, priority=0, preloading=False, source_cancelled=None):
@@ -606,23 +629,21 @@ class ImageSourceService:
         if expected_stamp is not None and self.file_stamp(path) != expected_stamp:
             raise SourceChangedError()
         identity = self.identity(path, is_cancelled=is_cancelled)
-        key = (identity, "viewer-engine-color-v4", mode.value)
+        key = (identity, "viewer-baseline-v5", mode.value)
 
         def load(cancelled):
             result = self._camera_display(path, cancelled) if is_raw and mode == RawDisplayMode.CAMERA else None
             if result is None:
-                from ..core.photo_engine import render_source, _pil_from
-                from ..core.tools.color import COLOR_PARAMETERS
-                params = COLOR_PARAMETERS.defaults(COLOR_PARAMETERS.version)
-                params["look"] = display_look(is_raw=is_raw, raw_display_mode=raw_display_mode,
-                                               non_raw_display_mode=non_raw_display_mode)
+                from ..core.photo_engine import _pil_from
+                from .color_initialization import baseline_settings, initial_identity
+                steps = baseline_settings(initial_identity({}, is_raw=is_raw, raw_display_mode=raw_display_mode,
+                                                           non_raw_display_mode=non_raw_display_mode))
                 with self.borrow_linear(path, identity=identity, is_cancelled=cancelled) as source_lease:
                     source = source_lease.value
                     with self.resources.working_memory(self._source_bytes(source) * 4, cancelled), \
                             self.compute.borrow(cancelled) as compute:
                         self._check(cancelled)
-                        rendered = (render_source(source, params, threads=compute.threads) if self._engine is None
-                                    else self._engine.render_source(source, params, threads=compute.threads))
+                        rendered = self._render_baseline(source, steps, compute.threads, cancelled)
                         self._check(cancelled)
                         image = _pil_from(rendered) if self._engine is None else self._engine.source_to_pil(rendered)
                         result = SourceDisplayImage(image, source.orig_size)
@@ -652,6 +673,23 @@ class ImageSourceService:
         except BaseException:
             image.close()
             raise
+
+    def _render_baseline(self, source, steps, threads, cancelled):
+        """按基线依次调各工具的执行入口（调色、滤镜），和编辑时走同一份实现。"""
+        from contextlib import ExitStack
+        from .tool_modules import MODULES, create_module_executor
+        for tool_id, settings in steps.items():
+            module = MODULES[tool_id]
+            context = {"threads": threads, "is_cancelled": cancelled}
+            with ExitStack() as preparation:
+                if module.prepare_execution is not None:
+                    context["execution_input"] = preparation.enter_context(
+                        module.prepare_execution(self.assets)(source, settings, cancelled))
+                result = create_module_executor(tool_id, None, threads).execute(source, settings, context)
+            if not result.success:
+                raise CoreOperationError(result.error)
+            source = result.data
+        return source
 
     def _camera_display(self, path, is_cancelled):
         from io import BytesIO

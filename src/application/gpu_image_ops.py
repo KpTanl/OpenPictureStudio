@@ -4,8 +4,8 @@ from ..core.contracts.gpu import GpuExecutionError
 
 
 class GpuImageOps:
-    def __init__(self, backend, cancelled):
-        self.backend, self.cancelled = backend, cancelled
+    def __init__(self, backend, cancelled, assets=None):
+        self.backend, self.cancelled, self.assets = backend, cancelled, assets
 
     @staticmethod
     def artifact(value):

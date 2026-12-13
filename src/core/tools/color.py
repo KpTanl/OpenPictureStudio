@@ -11,6 +11,8 @@ from .catalog import ParameterContract, ParameterField
 MASK_BAND_ROWS = 64
 LEGACY_OPS_LOOK = "ops_base"
 OPS_LOOK = "ops_v2"
+# 参数版本 8 起 OPS 观感的风格层挪进了滤镜，调色只留 RAW 的出片底子
+RAW_BASE_LOOK = "raw_base"
 COLOR_LOOK_ALIASES = {"opv_base": LEGACY_OPS_LOOK, "opv_v2": OPS_LOOK}
 _LEGACY_LOOKS = tuple(COLOR_LOOK_ALIASES)
 COLOR_LOOKS = ("none", LEGACY_OPS_LOOK, OPS_LOOK)
@@ -20,10 +22,18 @@ def canonical_look(look):
     return COLOR_LOOK_ALIASES.get(look, look)
 
 
-def color_look_options(look, process_version, *, version=None):
+def is_legacy_look(look):
+    """风格层还在调色里的旧版 OPS 观感。"""
+    return canonical_look(look) in (LEGACY_OPS_LOOK, OPS_LOOK)
+
+
+def color_look_options(look, process_version, *, version=None, raw=True):
+    """观感下拉框的选项。处理版本 4 起是原彩、RAW 的「标准」，以及这张照片正在用的旧版观感。"""
     contract = color_engine_contract({"look": look, "process_version": process_version}, version)
-    current = _LEGACY_LOOKS[1] if contract.version < 7 else OPS_LOOK
-    return ("none", current) + ((look,) if canonical_look(look) == LEGACY_OPS_LOOK else ())
+    if contract.version < 6:
+        return ("none", _LEGACY_LOOKS[1]) + ((look,) if canonical_look(look) == LEGACY_OPS_LOOK else ())
+    return (("none",) + ((RAW_BASE_LOOK,) if raw or look == RAW_BASE_LOOK else ())
+            + ((look,) if is_legacy_look(look) else ()))
 
 CURVE_CHANNELS = ("rgb", "r", "g", "b")
 MIXER_PARTS = ("hue", "sat", "lum")
@@ -59,7 +69,7 @@ def point(value, high=1):
 def validate_legacy_params(params):
     if set(params) - (set(NUMERIC_RANGES) | {"curves", "color_mixer", "masks", "look", "process_version"}):
         raise ValueError("未知调色参数")
-    if "look" in params and params["look"] not in COLOR_LOOKS and params["look"] not in COLOR_LOOK_ALIASES:
+    if "look" in params and params["look"] not in (*COLOR_LOOKS, RAW_BASE_LOOK) and params["look"] not in COLOR_LOOK_ALIASES:
         raise ValueError("观感无效")
     if "process_version" in params and (type(params["process_version"]) is not int or params["process_version"] not in (1, 2)):
         raise ValueError("曝光处理版本无效")
@@ -294,22 +304,31 @@ COMPONENT_COLOR_UI_PARAMETERS = ParameterContract(_UI_FIELDS + _COMPONENT_IDENTI
 
 
 _OPS_IDENTITY_FIELDS = (ParameterField("look", str, "none", choices=COLOR_LOOKS), _COMPONENT_IDENTITY_FIELDS[1])
-COLOR_PARAMETERS = ParameterContract(_ENGINE_FIELDS + _OPS_IDENTITY_FIELDS, version=7, validate=validate_component_params)
-COLOR_UI_PARAMETERS = ParameterContract(_UI_FIELDS + _OPS_IDENTITY_FIELDS, version=7,
+LEGACY_COLOR_PARAMETERS[7] = ParameterContract(_ENGINE_FIELDS + _OPS_IDENTITY_FIELDS, version=7, validate=validate_component_params)
+OPS_COLOR_UI_PARAMETERS = ParameterContract(_UI_FIELDS + _OPS_IDENTITY_FIELDS, version=7,
+    validate=lambda p: validate_component_params({key: p[key] for key in ("curves", "color_mixer", "masks", "look", "process_version")}))
+
+
+_BASE_IDENTITY_FIELDS = (ParameterField("look", str, "none", choices=("none", RAW_BASE_LOOK)),
+                         _COMPONENT_IDENTITY_FIELDS[1])
+COLOR_PARAMETERS = ParameterContract(_ENGINE_FIELDS + _BASE_IDENTITY_FIELDS, version=8, validate=validate_component_params)
+COLOR_UI_PARAMETERS = ParameterContract(_UI_FIELDS + _BASE_IDENTITY_FIELDS, version=8,
     validate=lambda p: validate_component_params({key: p[key] for key in ("curves", "color_mixer", "masks", "look", "process_version")}))
 
 
 def color_ui_contract(params, version=None):
     version = color_engine_contract(params, version).version
-    return {5: LOCAL_COLOR_UI_PARAMETERS, 6: COMPONENT_COLOR_UI_PARAMETERS,
-            7: COLOR_UI_PARAMETERS}.get(version, LEGACY_COLOR_UI_PARAMETERS)
+    return {5: LOCAL_COLOR_UI_PARAMETERS, 6: COMPONENT_COLOR_UI_PARAMETERS, 7: OPS_COLOR_UI_PARAMETERS,
+            8: COLOR_UI_PARAMETERS}.get(version, LEGACY_COLOR_UI_PARAMETERS)
 
 
 def color_engine_contract(params, version=None):
     if version is not None:
         return COLOR_PARAMETERS if version == COLOR_PARAMETERS.version else LEGACY_COLOR_PARAMETERS[version]
     if params.get("process_version") == 4:
-        return LEGACY_COLOR_PARAMETERS[6] if params.get("look") in COLOR_LOOK_ALIASES else COLOR_PARAMETERS
+        if params.get("look") in COLOR_LOOK_ALIASES:
+            return LEGACY_COLOR_PARAMETERS[6]
+        return LEGACY_COLOR_PARAMETERS[7] if is_legacy_look(params.get("look")) else COLOR_PARAMETERS
     return LEGACY_COLOR_PARAMETERS[5 if params.get("process_version") == 3 else 4]
 
 

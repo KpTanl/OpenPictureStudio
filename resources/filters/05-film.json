@@ -1,0 +1,11 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.film",
+ "settings": {
+  "grain": 25,
+  "grain_size": 35,
+  "lut": "7731b708c030613e208a6fcbf37996b14ac5621095e47b78155068bd54013edb",
+  "strength": 100
+ },
+ "version": 1
+}

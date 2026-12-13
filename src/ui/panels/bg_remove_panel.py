@@ -15,13 +15,11 @@ from ...core.tools.effects import BG_PARAMETERS
 from ..widgets.chip import ChipGroup
 from ..widgets.collapsible_card import CollapsibleCard
 from ..widgets.color_swatch import ColorSwatch
-from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.action_footer import ActionFooter
 from ..widgets.segmented_control import AppleSegmentedControl
 
 logger = logging.getLogger(__name__)
 
-_FIELDS = {field.name: field for field in BG_PARAMETERS.fields}
 _MODES = ("ai", "color")
 _BACKGROUNDS = ("transparent", "white", "black")
 
@@ -117,14 +115,14 @@ class BGRemovePanelBase(BaseToolPanel):
         color_row.addWidget(self._color_name)
         color_row.addWidget(self._color_swatch)
         color_layout.addLayout(color_row)
-        self._tolerance_row = self._parameter_row("tolerance")
+        self._tolerance_row = self.contract_row("tolerance", "Tolerance", self._on_value_edited)
         color_layout.addWidget(self._tolerance_row)
         self._mode_card.add_widget(self._color_box)
         layout.addWidget(self._mode_card)
 
         # 边缘羽化对两种方式都起作用
         self._edge_card = CollapsibleCard("", self)
-        self._edge_row = self._parameter_row("edge_radius")
+        self._edge_row = self.contract_row("edge_radius", "Feather", self._on_value_edited)
         self._edge_card.add_widget(self._edge_row)
         layout.addWidget(self._edge_card)
 
@@ -148,18 +146,6 @@ class BGRemovePanelBase(BaseToolPanel):
         self._root_layout.removeWidget(self._footer)
         return self._footer
 
-    def _parameter_row(self, key: str) -> ParameterRow:
-        field = _FIELDS[key]
-        label_key, value_format = self.PARAMETER_LABELS[key]
-        row = ParameterRow(ParameterSpec(key, label_key, key, int(field.minimum), int(field.maximum),
-                                         int(field.default), value_format), "", self)
-        slider = row.slider
-        self.track_edit_control(slider, started=slider.sliderPressed, finished=slider.sliderReleased,
-                                is_active=slider.isSliderDown)
-        row.typing_finished.connect(self.end_edit_group)
-        row.value_edited.connect(lambda value, name=key: self._on_value_edited(name, value))
-        return row
-
     def retranslate_ui(self) -> None:
         super().retranslate_ui()
         if not hasattr(self, "_bg_chips"):
@@ -170,9 +156,7 @@ class BGRemovePanelBase(BaseToolPanel):
         self._color_label.setText(self._tr("bg_remove.target_color", "Color to remove"))
         self._color_swatch.setAccessibleName(self._tr("bg_remove.pick_color", "Pick the color to remove"))
         self._color_swatch.setToolTip(self._tr("bg_remove.pick_color", "Pick the color to remove"))
-        self._tolerance_row.set_label(self._tr("bg_remove.tolerance", "Tolerance"))
         self._edge_card.set_title(self._tr("bg_remove.edge", "Edge"))
-        self._edge_row.set_label(self._tr("bg_remove.edge_radius", "Feather"))
         self._bg_card.set_title(self._tr("bg_remove.bg_replace", "Background"))
         for key in _BACKGROUNDS:
             self._bg_chips.set_text(key, self._tr("bg_remove.bg." + key, key))

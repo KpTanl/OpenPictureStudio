@@ -368,8 +368,8 @@ def test_look_stages_by_source():
 
 def test_look_names_match_color_contract():
     from src.core.looks import LOOKS
-    from src.core.tools.color import COLOR_LOOKS, COLOR_LOOK_ALIASES
-    assert LOOKS == set(COLOR_LOOKS) | COLOR_LOOK_ALIASES.keys()
+    from src.core.tools.color import COLOR_LOOKS, COLOR_LOOK_ALIASES, RAW_BASE_LOOK
+    assert LOOKS == set(COLOR_LOOKS) | {RAW_BASE_LOOK} | COLOR_LOOK_ALIASES.keys()
 
 
 @pytest.mark.parametrize("stage", [LEGACY_OPS, RAW_BASE, OPS_STYLE])

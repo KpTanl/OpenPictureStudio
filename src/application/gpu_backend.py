@@ -213,6 +213,10 @@ class GpuBackend:
         self._blocks_ready = False
         self._denoise_ready = False
         self._denoise_mismatch = False
+        # 通过自检的像素算子实现，以及这次自检测出与 CPU 不一致、改走 CPU 的工具
+        self._pixel_ready, self._pixel_mismatch = frozenset(), ()
+        # 滤镜的 LUT：按摘要和后端留在显卡上，不属于哪张照片，换照片不清；最多留 4 张，最久没用的先丢
+        self._luts = _ResidentCache(self._condition)
         self._implementations = frozenset((("source", "1"), ("export", "1")))
         from .gpu_tool_routes import GpuToolRoutes
         self.routes = GpuToolRoutes(self)
@@ -245,6 +249,10 @@ class GpuBackend:
             self._retire()
 
     def tool_capable(self, implementation, settings):
+        from .gpu_pixel_ops import declarations
+        pixel = declarations().get(implementation)
+        if pixel is not None:
+            return implementation in self._pixel_ready and pixel[1].gpu_pixel.capable(settings)
         if implementation[0] == "color_adjust":
             from .gpu_color import capable
             return self._color_ready and capable(implementation, settings)
@@ -257,6 +265,10 @@ class GpuBackend:
             return source.gpu_image.service.extend(source, reference, settings, assets, cancelled, context)
         if self.routes.supported(reference):
             return self.routes.execute(reference, source, settings, context, cancelled)
+        from .gpu_pixel_ops import declaration, execute
+        module = declaration(reference)
+        if module is not None:
+            return execute(self, module, source, settings, cancelled, assets)
         if reference.tool_id == "color_adjust":
             from .gpu_color import GpuColor
             return GpuColor(self, assets).execute(reference, source, settings, upstream_identity, cancelled)
@@ -289,6 +301,8 @@ class GpuBackend:
                 "source_inputs": tuple(sorted(self._source_ready)), "source_reasons": self._source_reasons,
                 "source_blocks": self._blocks_ready, "denoise": self._denoise_ready,
                 "denoise_mismatch": self._denoise_mismatch,
+                "pixel_ops": tuple(sorted(identity[0] for identity in self._pixel_ready)),
+                "pixel_mismatch": self._pixel_mismatch,
                 "color":self._color_ready,"face_analysis":tuple(identity for identity in self._face_qualifications
                     if self.face_capable(identity)), "tools": self.routes.pending(), "driver": info.get("driver", ""),
                 "kernels": {key: info.get(key) for key in ("shader_compiler", "compiler_reason", "kernel_compilation_ms",
@@ -353,8 +367,10 @@ class GpuBackend:
             self._source_reasons = ()
             self._blocks_ready = False
             self._denoise_ready = False
+            self._pixel_ready = frozenset()
             self._face_qualifications.clear()
             self._cache.clear()
+            self._luts.clear()
             self._stage_peaks.clear()
             self._growing = False
             if self._closed:
@@ -418,8 +434,13 @@ class GpuBackend:
                 key = qualification_key(candidate, device.info().get("shader_compiler", "fxc"))
                 stored = stored_qualification(key)
                 footprints = stored_footprints(key)
+                from .gpu_pixel_ops import declarations, key as pixel_key, qualify as qualify_pixel
                 if stored is not None:
-                    qualification, source_ready, denoise_ready = stored
+                    qualification, source_ready, denoise_ready, pixel_ops = stored
+                    tested = qualify_pixel(device, self.compute, cancelled, frozenset(pixel_ops))
+                    pixel_ops = {**pixel_ops, **tested}
+                    if tested and all(pixel_key(identity) in pixel_ops for identity in declarations()):
+                        store_qualification(key, qualification, source_ready, denoise_ready, pixel_ops)
                     geometry_ready = color_ready = blocks_ready = True
                     geometry_reason = color_reason = blocks_reason = ""
                     denoise_reason = "" if denoise_ready else "stored_mismatch"
@@ -434,6 +455,7 @@ class GpuBackend:
                     source_ready, source_reasons = frozenset(), ()
                     blocks_ready, blocks_reason = False, "device_qualification"
                     denoise_ready, denoise_reason = False, "device_qualification"
+                    pixel_ops = tested = {}
                     if qualification["max_lsb"] <= 1:
                         from .gpu_qualification import qualify_geometry, qualify_color, qualify_denoise
                         geometry_ready, geometry_reason = self._qualify_tool(device,qualify_geometry,cancelled)
@@ -443,10 +465,12 @@ class GpuBackend:
                         from .gpu_source_input import qualify_blocks
                         blocks_ready, blocks_reason = self._qualify_tool(device, qualify_blocks, cancelled)
                         denoise_ready, denoise_reason = self._qualify_tool(device, qualify_denoise, cancelled)
-                    # 只存全部通过的结果：有一项没过时下次照常自检。降噪与 CPU 不一致也存下，以后不再测
+                        pixel_ops = tested = qualify_pixel(device, self.compute, cancelled)
+                    # 只存全部通过的结果：有一项没过时下次照常自检。降噪、像素算子与 CPU 不一致也存下，以后不再测
                     if (qualification["max_lsb"] <= 1 and geometry_ready and color_ready and blocks_ready
-                            and not source_reasons and (denoise_ready or denoise_reason.startswith("denoise_numeric"))):
-                        store_qualification(key, qualification, source_ready, denoise_ready)
+                            and not source_reasons and (denoise_ready or denoise_reason.startswith("denoise_numeric"))
+                            and all(pixel_key(identity) in pixel_ops for identity in declarations())):
+                        store_qualification(key, qualification, source_ready, denoise_ready, pixel_ops)
             if not qualification["max_lsb"] <= 1:
                 raise GpuExecutionError("self_check", "GPU qualification did not pass")
             device.trim()
@@ -461,6 +485,9 @@ class GpuBackend:
                 self._blocks_ready = blocks_ready
                 self._denoise_ready = denoise_ready
                 self._denoise_mismatch = stored is None and denoise_reason.startswith("denoise_numeric")
+                self._pixel_ready = frozenset(identity for identity in declarations() if pixel_ops.get(pixel_key(identity)))
+                self._pixel_mismatch = tuple(sorted(identity[0] for identity in declarations()
+                                                    if tested.get(pixel_key(identity)) is False))
                 info = device.info()
                 compiler = info.get("shader_compiler", "fxc")
                 self._status = GpuStatus("ready", "A" if candidate["kind"] == "DiscreteGpu" else "B",
@@ -473,6 +500,7 @@ class GpuBackend:
                 logger.info("GPU 源输入资格 ready=%s reasons=%s", tuple(sorted(source_ready)), source_reasons)
                 logger.info("GPU 源分块资格 ready=%s reason=%s", blocks_ready, blocks_reason)
                 logger.info("GPU 降噪资格 ready=%s reason=%s", denoise_ready, denoise_reason)
+                logger.info("GPU 像素算子资格 %s", pixel_ops)
                 logger.info("GPU 内核 compiler=%s compile_ms=%s first_submission_ms=%s fxc_ms=%s reason=%s",
                     compiler, info.get("kernel_compilation_ms"), info.get("kernel_first_submission_ms"),
                     info.get("fxc_compilation_ms"), info.get("compiler_reason"))
@@ -516,7 +544,8 @@ class GpuBackend:
             if info["lost"]:
                 self._lost()
                 status = self._status
-            return replace(status, allocated_bytes=info["allocated_bytes"] + self._model_bytes, cache_bytes=self._cache.nbytes,
+            return replace(status, allocated_bytes=info["allocated_bytes"] + self._model_bytes,
+                cache_bytes=self._cache.nbytes + self._luts.nbytes,
                 uploaded_bytes=info["uploaded_bytes"], readback_bytes=info["readback_bytes"],
                 submissions=info["completed_event"], budget_bytes=self._budget(info))
 
@@ -566,9 +595,9 @@ class GpuBackend:
             from .gpu_color import (IMPLEMENTATIONS as COLOR_IMPLEMENTATIONS, DEVICE_BLOCK_BYTES,
                                     workflow_cost, working_memory)
             registered = (self._implementations | (IMPLEMENTATIONS if self._geometry_ready else frozenset())
-                          | (COLOR_IMPLEMENTATIONS if self._color_ready else frozenset()))
+                          | (COLOR_IMPLEMENTATIONS if self._color_ready else frozenset()) | self._pixel_ready)
             if (source.patches or any("gpu" not in item.engines or not (
-                    item.implementation in registered and all(dependency == ("input", "color_adjust.float") for dependency in item.dependencies)
+                    item.implementation in registered and all(dependency == ("input", item.implementation[2]) for dependency in item.dependencies)
                     or self.routes.supports(item.implementation, item.dependencies))
                     for item in requirements)):
                 return CPU_BACKEND_IDENTITY, "stage_capability_missing"
@@ -593,7 +622,8 @@ class GpuBackend:
             if formal:
                 largest = max(largest, out_w*out_h, out_w*final_h)
             pixels = width * height
-            peak = max(pixels * 32, largest * (96 if formal else 64), working_memory(graph, steps))
+            from .gpu_pixel_ops import working_memory as pixel_memory
+            peak = max(pixels * 32, largest * (96 if formal else 64), working_memory(graph, steps), pixel_memory(graph, steps))
             peak += out_w * out_h * (32 if formal else 8)
             tool_peak, tool_cost, models, one_model, keep = self.routes.estimate(requirements, graph, steps)
             # wgpu 建资源前要求预算里还容得下一整块（128 MiB）：最后一块可能只用上一点，按整块留
@@ -788,6 +818,23 @@ class GpuBackend:
                 return self.upload(mask, replace(context, content_identity=mask.content_identity,
                     target=replace(context.target, size=tuple(component["size"])), is_cancelled=cancelled))
 
+    def lut(self, artifact, digest, assets, cancelled):
+        """LUT 在显卡上的图（宽 N、高 N²），按摘要和后端留着，拖滑块和分条时不再转换、上传。"""
+        from ..core.filters.lut import gpu_layout
+        from ..core.tools.filter import ASSET_TYPE
+        key = digest, artifact.backend_identity
+        resident = self._luts.recent(key)
+        if resident is None:
+            packed = gpu_layout(assets.store(ASSET_TYPE).load(digest, cancelled))
+            uploaded = self.operate(artifact, "filter.lut", digest, (packed.shape[1], packed.shape[0]),
+                lambda device, abort: device.upload_packed(packed, abort), cancelled, input_identity=())
+            resident = replace(uploaded.resident, identity=("gpu.lut", digest))
+            with self._condition:
+                self._luts[key] = resident
+                while len(self._luts) > 4:
+                    self._luts.pop(next(iter(self._luts)))
+        return GpuArtifact(resident, self, artifact.family, artifact.source_path)
+
     def interop_probe(self, directml_path=None, cancelled=lambda: False):
         with self.borrow(cancelled):
             if self._device is None:
@@ -815,7 +862,7 @@ class GpuBackend:
         used = self._card.used() if self._card is not None else None
         return used, info["process_budget"] * 9 // 10
 
-    def _reclaim(self, satisfied, keep=(), *, allow_partial=True, allow_cache=True):
+    def _reclaim(self, satisfied, keep=()):
         """按代价由低到高释放显存，任一级满足 satisfied() 即停：
         闲置缓冲 → 闲置 AI 会话 → 帧内保留结果 → 驻留缓存。"""
         if satisfied():
@@ -827,22 +874,20 @@ class GpuBackend:
             self.routes.make_room(satisfied, keep)
             if satisfied():
                 return True
-        if allow_partial:
-            with self._cache.lock:
-                partial = [key for key, value in self._cache.items()
-                           if getattr(value, "partial", False) and value.carrier.nbytes > RETAINED_BYTES]
-                for key in partial:
-                    self._cache.pop(key)
-            if partial:
-                self._device.trim()
-                if satisfied():
-                    return True
-        if allow_cache and (self._cache or self._scratch_holds):
-            self._cache.clear()
-            self._release_scratch()
+        with self._cache.lock:
+            partial = [key for key, value in self._cache.items()
+                       if getattr(value, "partial", False) and value.carrier.nbytes > RETAINED_BYTES]
+            for key in partial:
+                self._cache.pop(key)
+        if partial:
             self._device.trim()
             if satisfied():
                 return True
+        if self._cache or self._scratch_holds:
+            self._cache.clear()
+            self._release_scratch()
+            self._device.trim()
+            return satisfied()
         return False
 
     def model_device(self):
@@ -1413,7 +1458,7 @@ class GpuBackend:
         return source.gpu_image
 
     def _trim(self, budget, path=None):
-        limit = self.settings.cache_bytes(budget)
+        limit = self.settings.cache_bytes(budget) - self._luts.nbytes
         with self._cache.lock:
             if self._cache.nbytes > limit:
                 count, nbytes = len(self._cache), self._cache.nbytes

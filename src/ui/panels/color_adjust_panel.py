@@ -8,17 +8,17 @@ from typing import Optional
 from PIL import Image
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
 
 from resources.styles.theme_variables import SPACING_SM, px
 from .base_tool_panel import BaseToolPanel
-from ...core.tools.color import COLOR_UI_PARAMETERS, color_look_options, preserve_color_identity, color_ui_contract, reset_color_params
+from ...core.tools.color import COLOR_UI_PARAMETERS, preserve_color_identity, color_ui_contract, reset_color_params
+from ...core.raw_loader import is_raw_file
 from ...core.local_masks import (LOCAL_UI_SCALES, MASK_LIMIT, copy_mask, local_engine_key)
 from ...core.mask_components import (COMPONENT_LIMIT, NODE_COMPONENT_LIMIT, POINT_LIMIT, brush_strokes, new_mask,
                                      prepare_components)
 from ..adapters.tool_adapter import ColorAdjustAdapter
 from ..widgets.apple_button import AppleButton
-from ..widgets.apple_menu import AppleDropDown
 from ..widgets.histogram_widget import HistogramWidget
 from ..widgets.curves_widget import CURVE_CHANNELS, CurvesWidget
 from ..widgets.color_look_controls import ColorLookControls
@@ -30,9 +30,8 @@ from ..widgets.segmented_control import AppleSegmentedControl
 from .mask_panel import MaskPanel
 from ..widgets.color_mixer_widget import MIXER_PARAMETER_LABELS, ColorMixerWidget
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
-from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.chip import ChipGroup
-from ...core.color_adjuster import ColorAdjuster, FilterPreset
+from ...core.color_adjuster import ColorAdjuster
 from ...core.photo_engine import adapt_auto_params_for_ui
 
 logger = logging.getLogger(__name__)
@@ -77,6 +76,7 @@ class ColorAdjustPanel(BaseToolPanel):
     mask_ui_changed = Signal()
     mask_create_requested = Signal(object)
     mask_upgrade_requested = Signal()
+    look_migrate_requested = Signal()
     mask_gesture_started = Signal(object)
     mask_gesture_changed = Signal(object)
     mask_gesture_finished = Signal(object)
@@ -97,11 +97,8 @@ class ColorAdjustPanel(BaseToolPanel):
 
         self._params = self._default_params()
         self._reset_params = self._default_params()
-        self._undo_stack: list[dict] = []
-        self._redo_stack: list[dict] = []
 
 
-        self._parameter_rows: dict[str, ParameterRow] = {}
         self._group_cards: dict[str, CollapsibleCard] = {}
         self._group_modified: dict[str, bool] = {}
 
@@ -182,20 +179,11 @@ class ColorAdjustPanel(BaseToolPanel):
             quick_bar.addWidget(button, 1)
         layout.addLayout(quick_bar)
 
-        # 观感与预设：两行的名称同宽，后面的控件左边对齐
         self._look_controls = ColorLookControls(self)
         self._look_controls.look_edited.connect(self._on_look_edited)
         self._look_controls.upgrade_requested.connect(self._on_exposure_upgrade)
+        self._look_controls.migrate_requested.connect(self.look_migrate_requested.emit)
         layout.addWidget(self._look_controls)
-
-        preset_layout = QHBoxLayout()
-        preset_layout.setSpacing(px(SPACING_SM))
-        self._preset_label = QLabel(self)
-        preset_layout.addWidget(self._preset_label)
-        self._preset_combo = AppleDropDown(self)
-        self._preset_combo.activated.connect(self._on_preset_changed)
-        preset_layout.addWidget(self._preset_combo, 1)
-        layout.addLayout(preset_layout)
 
         self._histogram_widget = HistogramWidget(self)
         layout.addWidget(self._histogram_widget)
@@ -208,7 +196,7 @@ class ColorAdjustPanel(BaseToolPanel):
             rows = QVBoxLayout()
             rows.setSpacing(0)
             for spec in specs:
-                rows.addWidget(self._parameter_row(spec))
+                rows.addWidget(self.parameter_row(spec, self._on_slider_changed))
             self._group_cards[group].add_layout(rows)
 
         # 曲线：上面选要调的那一条，四条曲线都画在同一张图里
@@ -574,23 +562,9 @@ class ColorAdjustPanel(BaseToolPanel):
                 return True
         return False
 
-    def _parameter_row(self, spec: ParameterSpec) -> ParameterRow:
-        row = ParameterRow(spec, self._tr(spec.label_key, spec.label_fallback), self)
-        slider = row.slider
-        self.track_edit_control(slider, started=slider.sliderPressed,
-            finished=slider.sliderReleased, is_active=slider.isSliderDown)
-        row.typing_finished.connect(self.end_edit_group)
-        row.value_edited.connect(lambda value, key=spec.key: self._on_slider_changed(key, value))
-        self._parameter_rows[spec.key] = row
-        return row
-
     def _on_slider_changed(self, key: str, value: int) -> None:
         if not self._commit_params({**self._params, key: value}):
             return
-
-        if hasattr(self, "_preset_combo") and self._preset_combo.currentIndex() != 0:
-            self._preset_combo.setCurrentIndex(0)
-
         self.update_preview()
 
     def _on_curve_changed(self) -> None:
@@ -676,7 +650,15 @@ class ColorAdjustPanel(BaseToolPanel):
 
     def _on_look_edited(self, look):
         self.end_edit_group()
-        self._apply_params({**self._params, "look": look})
+        params = {**self._params, "look": look}
+        # 旧版参数里没有「标准」：改选它时换用能放下它的契约
+        if not self.PARAMETER_CONTRACT.normalize(params, self.PARAMETER_CONTRACT.version).success:
+            self.PARAMETER_CONTRACT = color_ui_contract(params)
+        self._apply_params(params)
+
+    def set_look_migratable(self, migratable):
+        """旧版 OPS 观感能不能改用滤镜，由宿主按整张照片判断。"""
+        self._look_controls.set_migratable(migratable)
 
     def _on_exposure_upgrade(self):
         self.end_edit_group()
@@ -684,7 +666,7 @@ class ColorAdjustPanel(BaseToolPanel):
 
     def _sync_look_controls(self):
         self._look_controls.set_state(self._params["look"], self._params["process_version"],
-                                      version=self.PARAMETER_CONTRACT.version)
+                                      version=self.PARAMETER_CONTRACT.version, raw=is_raw_file(self.image_path or ""))
 
     def _sync_ui_from_params(self) -> None:
         """根据 self._params 同步所有滑块和控件位置。"""
@@ -712,14 +694,12 @@ class ColorAdjustPanel(BaseToolPanel):
         image = self.source_bundle.proxy
         source_format = self.source_bundle.render_source.source_format
         current = copy.deepcopy(self._params)
-        version = self.PARAMETER_CONTRACT.version
         def analyze(snapshot):
             auto_params = ColorAdjuster().analyze_auto_params(snapshot)
             ui = preserve_color_identity(self._from_engine_params(auto_params), current)
             ui = adapt_auto_params_for_ui(ui, snapshot, source_format)
             ui["curves"] = None
             ui["masks"] = copy.deepcopy(current.get("masks"))
-            ui["look"] = color_look_options(current["look"], current["process_version"], version=version)[1]
             return ui
         def ready(params):
             self.end_edit_group()
@@ -743,42 +723,6 @@ class ColorAdjustPanel(BaseToolPanel):
         self.end_edit_group()
         self._apply_params({**self._params, "highlights": -40, "shadows": 50, "clarity_amt": 25, "dehaze_amt": 15})
 
-    def _populate_presets(self) -> None:
-        cur_data = self._preset_combo.currentData()
-        self._preset_combo.clear()
-
-        # 选项一：无 (None)
-        none_label = self._tr("color_adjust.preset_none", "None")
-        self._preset_combo.addItem(none_label, userData=None)
-
-        # 滤镜预设
-        for name in FilterPreset.preset_names():
-            i18n_key = FilterPreset.PRESET_I18N_KEYS.get(name, "")
-            fallback = FilterPreset.PRESET_LABELS.get(name, name)
-            label = self._tr(i18n_key, fallback)
-            self._preset_combo.addItem(label, userData=name)
-
-        idx = self._preset_combo.findData(cur_data)
-        if idx >= 0:
-            self._preset_combo.setCurrentIndex(idx)
-        else:
-            self._preset_combo.setCurrentIndex(0)
-
-    def _on_preset_changed(self, index: int) -> None:
-        preset_name = self._preset_combo.itemData(index)
-        if not preset_name:
-            params = preserve_color_identity(self._default_params(), self._params)
-        else:
-            target = FilterPreset.get_params(preset_name)
-            if not target:
-                return
-            params = preserve_color_identity({**self._params, **self._from_engine_params(target)}, self._params)
-        params["masks"] = copy.deepcopy(self._params.get("masks"))
-        self.end_edit_group()
-        self._apply_params(params)
-
-
-
     # ---- 生命周期与抽象接口实现 ----
     def apply(self):
         try:
@@ -789,8 +733,6 @@ class ColorAdjustPanel(BaseToolPanel):
 
     def reset(self) -> None:
         """重置调整，观感与处理版本取会话基线。"""
-        if hasattr(self, "_preset_combo"):
-            self._preset_combo.setCurrentIndex(0)
         self.end_edit_group()
         self._apply_params(reset_color_params(self._reset_params, self._params), record_stash=False)
 
@@ -805,19 +747,10 @@ class ColorAdjustPanel(BaseToolPanel):
         self._btn_auto.setToolTip(self._tr("color_adjust.mode.auto_tip", "Smart automatic color & exposure"))
         self._btn_bw.setText(self._tr("color_adjust.mode.bw", "B&W").replace("&", "&&"))
         self._btn_hdr.setText(self._tr("color_adjust.mode.hdr", "HDR"))
-        self._preset_label.setText(self._tr("color_adjust.presets", "Presets"))
-        self._populate_presets()
-        # 观感一行自己也订阅语言，这里先让它换好文字，再把两行的名称对齐
-        self._look_controls.retranslate_ui()
-        width = max(self._look_controls.label_width_hint(), self._preset_label.sizeHint().width())
-        self._look_controls.set_label_width(width)
-        self._preset_label.setFixedWidth(width)
         for group, (title_key, title, _expanded) in _GROUPS.items():
             self._group_cards[group].set_title(self._tr(title_key, title))
         for channel in CURVE_CHANNELS:
             self._curve_channels.set_text(channel, self._tr(_CURVE_CHANNEL_KEYS[channel], channel.upper()))
-        for row in self._parameter_rows.values():
-            row.set_label(self._tr(row.spec.label_key, row.spec.label_fallback))
         self._mode.set_segment_text(0, self._tr("mask.global"))
         self._mode.set_segment_text(1, self._tr("mask.title"))
         self._mask_panel.retranslate_ui()
@@ -827,44 +760,8 @@ class ColorAdjustPanel(BaseToolPanel):
     def on_image_path_changed(self, path: str) -> None:
         """切图响应：载入新图代理并恢复暂存。"""
         self._load_source(path)
-        self._undo_stack.clear()
-        self._redo_stack.clear()
         self._restore_initial_params()
         self.update_preview()
-
-    # ---- 撤销 / 重做 ----
-    def _push_undo(self) -> None:
-        if self.external_preview:
-            return
-        if len(self._undo_stack) > 30:
-            self._undo_stack.pop(0)
-        self._undo_stack.append(copy.deepcopy(self._params))
-        self._redo_stack.clear()
-
-    def can_undo(self) -> bool:
-        return bool(self._undo_stack)
-
-    def can_redo(self) -> bool:
-        return bool(self._redo_stack)
-
-    def undo(self) -> None:
-        if not self._undo_stack:
-            return
-        self._redo_stack.append(copy.deepcopy(self._params))
-        self._params = self._undo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()
-
-    def redo(self) -> None:
-        if not self._redo_stack:
-            return
-        self._undo_stack.append(copy.deepcopy(self._params))
-        self._params = self._redo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()
-
 
     def _do_update_preview(self):
         self.preview_panel_image()

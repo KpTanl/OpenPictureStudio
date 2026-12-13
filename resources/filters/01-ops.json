@@ -1,0 +1,9 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.ops",
+ "settings": {
+  "lut": "d91884b1ce4ac01e67b3dbafaf896313b282ec501a889cb654aa254b8d5d1bc7",
+  "strength": 100
+ },
+ "version": 1
+}

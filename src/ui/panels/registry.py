@@ -48,6 +48,7 @@ class PanelTypes(Mapping):
 PANEL_TYPES = PanelTypes()
 for _tool_id, _module, _name, _title_key in (
     ("color_adjust", ".color_adjust_panel", "ColorAdjustPanel", "menu.edit.color_lab"),
+    ("filter", ".filter_panel", "FilterPanel", "menu.edit.filter"),
     ("beauty", ".managed_model_panels", "BeautyPanel", "menu.edit.beauty"),
     ("ai_enhance", ".neural_enhance_panel", "AIEnhancePanel", "menu.edit.ai_enhance"),
     ("bg_remove", ".managed_model_panels", "BGRemovePanel", "menu.edit.remove_bg"),
@@ -79,6 +80,8 @@ class ToolEntry:
 TOOL_ENTRIES: tuple[ToolEntry, ...] = (
     ToolEntry("color", "adjustments-horizontal", "rail.color", "Color",
               (("color_adjust", "rail.color", "Color"),)),
+    ToolEntry("filter", "filters", "rail.filter", "Filters",
+              (("filter", "rail.filter", "Filters"),)),
     ToolEntry("crop", "crop", "rail.crop", "Crop",
               (("crop", "rail.crop.free", "Free"), ("grid_crop", "rail.crop.grid", "Grid"),
                ("shape_crop", "rail.crop.shape", "Shape"))),

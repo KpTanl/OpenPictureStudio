@@ -12,12 +12,10 @@ from ...application.result_types import CoreOperationError
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_button import ApplePrimaryButton
 from ..widgets.collapsible_card import CollapsibleCard
-from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ...core.tools.denoise import DENOISE_PARAMETERS, DenoiseBackendUnavailable
 
 logger = logging.getLogger(__name__)
 
-_FIELDS = {field.name: field for field in DENOISE_PARAMETERS.fields}
 # (参数名, 文案键, 默认文案)
 _STRENGTHS = (
     ("strength", "denoise.strength_label", "Strength"),
@@ -42,10 +40,6 @@ class DenoisePanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._undo_stack: list[dict] = []
-        self._redo_stack: list[dict] = []
-        self._parameter_rows: dict[str, ParameterRow] = {}
-
         super().__init__(image_path, parent=parent, edit_state_store=edit_state_store, **services)
 
         self._restore_initial_params()
@@ -110,8 +104,8 @@ class DenoisePanel(BaseToolPanel):
         layout.addWidget(card_method)
 
         card_params = CollapsibleCard(self._tr("denoise.params_group", "Parameters"), self)
-        for key, label_key, fallback in _STRENGTHS:
-            card_params.add_widget(self._parameter_row(key, label_key, fallback))
+        for key, _label_key, fallback in _STRENGTHS:
+            card_params.add_widget(self.contract_row(key, fallback, self._on_value_edited))
         layout.addWidget(card_params)
 
         layout.addStretch()
@@ -131,18 +125,6 @@ class DenoisePanel(BaseToolPanel):
     def _on_method_changed(self, index: int) -> None:
         if self._commit_params({**self._params, "method": self._method_combo.itemData(index)}):
             self.update_preview()
-
-    def _parameter_row(self, key: str, label_key: str, fallback: str) -> ParameterRow:
-        field = _FIELDS[key]
-        row = ParameterRow(ParameterSpec(key, label_key, fallback, int(field.minimum), int(field.maximum),
-                                         int(field.default)), self._tr(label_key, fallback), self)
-        slider = row.slider
-        self.track_edit_control(slider, started=slider.sliderPressed, finished=slider.sliderReleased,
-                                is_active=slider.isSliderDown)
-        row.typing_finished.connect(self.end_edit_group)
-        row.value_edited.connect(lambda value, name=key: self._on_value_edited(name, value))
-        self._parameter_rows[key] = row
-        return row
 
     def _on_value_edited(self, key: str, value: int) -> None:
         if self._commit_params({**self._params, key: value}):
@@ -177,8 +159,6 @@ class DenoisePanel(BaseToolPanel):
         self._apply_params(self._default_params())
 
     def on_image_path_changed(self, path: str) -> None:
-        self._undo_stack.clear()
-        self._redo_stack.clear()
         self._restore_initial_params()
         self._load_source(path)
 
@@ -194,46 +174,9 @@ class DenoisePanel(BaseToolPanel):
             self._method_combo.setCurrentIndex(curr_idx)
         if hasattr(self, "_run_btn"):
             self._run_btn.setText(self._tr("denoise.run", "Run Denoise"))
-        for row in self._parameter_rows.values():
-            row.set_label(self._tr(row.spec.label_key, row.spec.label_fallback))
-
-    def cleanup(self) -> None:
-        super().cleanup()
-        self._undo_stack.clear()
-        self._redo_stack.clear()
 
     def restore_params(self, params: dict) -> None:
         checked = DENOISE_PARAMETERS.normalize(params, 2)
         if not checked.success:
             raise ValueError("无效降噪参数")
         super().restore_params(checked.data)
-
-    def _push_undo(self) -> None:
-        if len(self._undo_stack) > 30:
-            self._undo_stack.pop(0)
-        self._undo_stack.append(dict(self._params))
-        self._redo_stack.clear()
-
-    def can_undo(self) -> bool:
-        return bool(self._undo_stack)
-
-    def can_redo(self) -> bool:
-        return bool(self._redo_stack)
-
-    def undo(self) -> None:
-        if not self._undo_stack:
-            return
-        self._redo_stack.append(dict(self._params))
-        self._params = self._undo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()
-
-    def redo(self) -> None:
-        if not self._redo_stack:
-            return
-        self._undo_stack.append(dict(self._params))
-        self._params = self._redo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()

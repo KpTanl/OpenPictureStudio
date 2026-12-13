@@ -54,7 +54,7 @@ OpenPictureStudio (OPS) est une plateforme libre de création d’images avec l�
 | Étape | Fonctions |
 | --- | --- |
 | Visualisation et tri | Formats courants et RAW d’appareil photo, pellicule/grille, étoiles et drapeaux, comparaison synchronisée, mots-clés et collections intelligentes |
-| RAW et couleur | Aperçu appareil / Couleurs d’origine / Rendu OPS, exposition et balance des blancs, courbes, mélangeur 8 canaux, 11 préréglages intégrés |
+| RAW et couleur | Aperçu appareil / Couleurs d’origine / Rendu OPS, exposition et balance des blancs, courbes, mélangeur 8 canaux, filtres |
 | Retouche locale | Dégradés, pinceau, gomme, masques sujet et visage ; recadrage, rotation, forme et lasso |
 | Outils IA | Super-résolution, réduction du bruit et du flou, détourage, portrait, photos d’identité et assistant écrit dans l’historique |
 | Traitement groupé | Synchronisation ciblée, décalage d’exposition commun, suggestions de groupes, harmonisation d’exposition et de balance des blancs RAW |
@@ -78,9 +78,9 @@ OpenPictureStudio (OPS) est une plateforme libre de création d’images avec l�
   - Température, teinte, exposition, contraste, hautes lumières, ombres, blancs, noirs.
   - Texture, clarté, correction du voile, vibrance, saturation.
   - Courbes RVB et par canal, mélangeur 8 canaux avec pipette, histogramme temps réel et réglage auto en un clic.
-  - 11 préréglages : Monochrome, Rétro, Frais, Chaud, Froid, Lumière douce, Éclatant, Dramatique, HDR, Argentique et Beauté peau.
+- **Filtres :** 8 filtres intégrés (Rendu OPS, Vif, Chaud, Froid, Argentique, Cinéma, Noir et blanc, N&B contrasté) réglés par un seul curseur d’intensité ; ajoutez par-dessus étalonnage, délavage, halo, vignettage et grain. Importez des LUT `.cube`, enregistrez vos propres filtres et exportez-les vers un autre ordinateur.
 - **Masques locaux :** dégradé linéaire, dégradé radial, pinceau, gomme, sujet, peau du visage, yeux, lèvres, arrière-plan et photo entière, combinables par ajout/soustraction avec réglages propres.
-- **Rendu OPS :** signature colorimétrique définie par OPS pour RAW, JPG, PNG, etc., cumulable avec les réglages et réversible vers Couleurs d’origine.
+- **Rendu OPS :** signature colorimétrique définie par OPS pour RAW, JPG, PNG, etc. C’est un filtre intégré : réglez son intensité, changez de filtre ou retirez-le, et continuez vos réglages par-dessus.
 - **Composition :** recadrage libre et rotation, grille, recadrage en forme et lasso.
 - **Historique et projets :** annuler/rétablir multiniveau, pile d’édition, appui prolongé pour comparer à l’original (avec recadrage et rotation actifs) et projets `.opsproj`.
 
@@ -232,15 +232,31 @@ OPS affiche d’abord l’aperçu intégré par l’appareil puis bascule sur le
 <details>
 <summary><strong>Qu’est-ce que le Rendu OPS ?</strong></summary>
 
-Le Rendu OPS propose une base esthétique de couleur et de contraste définie par OPS pour RAW, JPG, PNG, etc., cumulable avec vos propres retouches et réversible vers Couleurs d’origine.
+Le Rendu OPS propose une base esthétique de couleur et de contraste définie par OPS. C’est un filtre intégré, pour RAW, JPG, PNG, etc.
 
-| Option | Rôle |
+| Où | Rôle |
 | --- | --- |
-| Couleurs d’origine | Part des couleurs décodées du fichier tout en conservant vos réglages |
-| Rendu OPS | Applique la signature tonale et colorimétrique définie par OPS |
-| Préréglages | Applique des ambiances (Rétro, Argentique, HDR…) en complément du rendu actif |
+| Paramètres → Affichage des images | Avec **Rendu OPS**, les photos ouvertes ensuite reçoivent le filtre **Rendu OPS**. Avec **Couleurs d’origine**, non |
+| Filtres | Cliquez sur **Rendu OPS** pour l’ajouter et sur **Aucun** pour le retirer. **Intensité** règle sa force |
+| Couleur → Rendu | Affiché pour les RAW seulement. **Standard** donne au RAW un point de départ proche du JPG de l’appareil. **Couleurs d’origine** s’en passe |
 
-Sélectionnez-le dans le panneau couleur ou par défaut dans **Paramètres → Affichage des images** (traitement local sans modèle IA).
+Comme tout filtre, le Rendu OPS est enregistré dans les projets et appliqué à l’export. Traitement local, sans modèle IA.
+
+Les photos retouchées avec une ancienne version gardent leur aspect, et le panneau couleur affiche **Rendu OPS (ancien)**. Cliquez sur **Utiliser le filtre** pour passer au nouveau filtre. L’image peut changer légèrement.
+
+</details>
+
+<details>
+<summary><strong>Comment utiliser les filtres ?</strong></summary>
+
+Ouvrez **Filtres** dans l’espace de retouche. Les vignettes montrent votre photo avec les réglages de couleur déjà faits.
+
+- Cliquez sur un filtre pour l’ajouter, sur **Aucun** pour le retirer. Chaque clic compte comme une étape de l’historique.
+- **Intensité** règle la force du filtre.
+- L’étalonnage, le délavage, le halo, le vignettage et le grain, en dessous, s’ajoutent au filtre.
+- **Importer…** ajoute une LUT `.cube` ou un filtre `.opsfilter`.
+- **Enregistrer comme filtre…** garde l’effet actuel comme votre propre filtre, avec un nom et une catégorie. Cochez **Inclure les réglages de couleur actuels** pour y ajouter le contraste, les courbes, le mélangeur de couleurs, la vibrance et la saturation.
+- Clic droit sur un de vos filtres, ou **⋯**, pour le renommer, changer sa catégorie, l’exporter ou le supprimer. Exportez en `.opsfilter` pour un autre ordinateur, en `.cube` pour d’autres logiciels.
 
 </details>
 

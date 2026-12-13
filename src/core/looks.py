@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .tools.color import COLOR_LOOK_ALIASES, LEGACY_OPS_LOOK, OPS_LOOK, canonical_look
+from .tools.color import COLOR_LOOK_ALIASES, LEGACY_OPS_LOOK, OPS_LOOK, RAW_BASE_LOOK, canonical_look
 
 TONE_LUT_POINTS = 33
 HUE_SAT_BINS = 12
@@ -89,6 +89,7 @@ OPS_STYLE = LookStage(
 _STAGES: dict[str, dict[str, tuple[LookStage, ...]]] = {
     LEGACY_OPS_LOOK: {"libraw": (LEGACY_OPS,)},
     OPS_LOOK: {"libraw": (RAW_BASE, OPS_STYLE), "srgb-direct": (OPS_STYLE,)},
+    RAW_BASE_LOOK: {"libraw": (RAW_BASE,)},
 }
 
 LOOKS = frozenset(_STAGES) | {"none"} | COLOR_LOOK_ALIASES.keys()

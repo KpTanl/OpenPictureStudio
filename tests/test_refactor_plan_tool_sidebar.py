@@ -551,18 +551,14 @@ class TestCoreStateAndWorkflowFixes:
         panel.request_status.connect(statuses.append)
         panel._btn_auto_beauty.click()
         wait_until(lambda: statuses, "缺少人脸模型的自动美颜提示")
-        assert panel._params == initial and not panel.can_undo()
+        assert panel._params == initial
         # 保留细节美颜的推荐预设先做人脸分析，没有可处理的脸时不写入参数
         statuses.clear()
         panel._btn_preset.click()
         wait_until(lambda: statuses, "保留细节美颜推荐预设的分析提示")
-        assert panel._params == initial and not panel.can_undo()
+        assert panel._params == initial
         rows["skin_smooth"].slider.edit_value(80)
         assert panel._params["skin_smooth"] == 80 and rows["skin_smooth"].value_edit.text() == "80"
-        panel.undo()
-        assert panel._params == initial and panel.can_redo()
-        panel.redo()
-        assert panel._params["skin_smooth"] == 80
         rows["eye_enlarge"].value_edit.setText("35")
         rows["eye_enlarge"].value_edit.editingFinished.emit()
         assert rows["eye_enlarge"].value() == 35

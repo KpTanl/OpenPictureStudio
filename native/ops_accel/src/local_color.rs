@@ -187,7 +187,7 @@ fn local_contrast(output: &mut [f32], values: &[f32]) {
     }
 }
 
-struct Cancellation {
+pub(crate) struct Cancellation {
     callback: Py<PyAny>,
     started: Instant,
     next_poll: AtomicU64,
@@ -195,7 +195,19 @@ struct Cancellation {
     poll_thread: OnceLock<ThreadId>,
 }
 
-fn check(state: &Cancellation) -> PyResult<()> {
+impl Cancellation {
+    pub(crate) fn new(callback: Py<PyAny>) -> Self {
+        Self { callback, started: Instant::now(), next_poll: AtomicU64::new(0), cancelled: AtomicBool::new(false),
+            poll_thread: OnceLock::new() }
+    }
+
+    /// 只有调用这个方法的线程去问 Python 是否取消，其余线程只看已记下的结果。
+    pub(crate) fn poll_here(&self) {
+        let _ = self.poll_thread.set(thread::current().id());
+    }
+}
+
+pub(crate) fn check(state: &Cancellation) -> PyResult<()> {
     if state.cancelled.load(Ordering::Acquire) {
         return Err(pyo3::exceptions::PyInterruptedError::new_err("cancelled"));
     }
@@ -396,10 +408,9 @@ pub fn local_detail_filter<'py>(py: Python<'py>, luma: PyReadonlyArray2<'py, f32
         return Err(pyo3::exceptions::PyValueError::new_err("invalid detail filter specification"));
     }
     let source = luma.as_slice()?;
-    let cancelled = Cancellation { callback: cancelled, started: Instant::now(),
-        next_poll: AtomicU64::new(0), cancelled: AtomicBool::new(false), poll_thread: OnceLock::new() };
+    let cancelled = Cancellation::new(cancelled);
     let output = py.allow_threads(|| thread_pools::install(Some(threads), || {
-        let _ = cancelled.poll_thread.set(thread::current().id());
+        cancelled.poll_here();
         self_guided(source, width, height, radius, eps, subsample, &cancelled)
     }))??;
     PyArray1::from_vec_bound(py, output).reshape([height, width])
@@ -519,10 +530,9 @@ fn render_internal<'py>(py: Python<'py>, pixels: PyReadonlyArray3<'py, f32>, par
     let mixer = MixerSettings { channels };
     let mut buffer = vec![0.; input.len()];
     let mut captured = capture.then(|| vec![0.; input.len()]);
-    let cancelled = Cancellation { callback: cancelled, started: Instant::now(),
-        next_poll: AtomicU64::new(0), cancelled: AtomicBool::new(false), poll_thread: OnceLock::new() };
+    let cancelled = Cancellation::new(cancelled);
     py.allow_threads(|| thread_pools::install(Some(threads), || -> PyResult<()> {
-        let _ = cancelled.poll_thread.set(thread::current().id());
+        cancelled.poll_here();
         let band_size = width * BAND_ROWS;
         let oetf = get_lin_to_srgb_lut();
         let eotf = get_srgb_to_lin_lut();

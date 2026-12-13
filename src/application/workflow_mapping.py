@@ -14,7 +14,7 @@ from ..core.tools.stage_defaults import (is_color_default as _is_color_default, 
                                          is_denoise_default as _is_denoise_default, is_crop_default as _is_crop_default)
 
 CANVAS_TOOLS = ("crop", "shape_crop", "lasso", "id_photo")
-FINAL_STAGES = ("id_photo",)
+FINAL_STAGES = ("filter", "id_photo")
 
 
 class WorkflowParameterError(ValueError):
@@ -190,6 +190,21 @@ def to_workflow(session, editing_tool=None, preview_target=None):
     return WorkflowGraph(nodes=tuple(nodes), schema_version=getattr(session, "_mapped_workflow", WorkflowGraph()).schema_version)
 
 
+def workflow_before(session, tool):
+    """tool 这一步之前那段工作流：有这一步时停在它前面，没有时停在它会插入的位置。"""
+    from types import SimpleNamespace
+    full = to_workflow(session)
+    _, ordered = stage_order(SimpleNamespace(_mapped_workflow=getattr(session, "_mapped_workflow", None),
+                                             tool_params={**session.tool_params, tool: {}}))
+    before = set(ordered[:ordered.index(tool)])
+    nodes = []
+    for node in full.nodes:
+        if node.node_type != "source" and stage_identity(node) not in before:
+            break
+        nodes.append(node)
+    return WorkflowGraph(nodes=tuple(nodes), schema_version=full.schema_version)
+
+
 def restore_workflow(session, workflow):
     color, beauty, denoise, crop, extras = {}, {}, {}, {}, {}
     seen = set()
@@ -228,7 +243,7 @@ def restore_workflow(session, workflow):
             reference = ToolReference.from_dict(node.params)
             if not (reference.params_version in (1, 2)
                     or identity in ("color_adjust", "ai_enhance", "beauty", "bg_remove") and reference.params_version == 3
-                    or identity == "color_adjust" and reference.params_version in (4, 5, 6, COLOR_PARAMETERS.version)):
+                    or identity == "color_adjust" and reference.params_version in (4, 5, 6, 7, COLOR_PARAMETERS.version)):
                 raise ValueError("此工具版本需要专业工作流编辑器")
             settings = copy.deepcopy(node.params["settings"])
             if identity == "beauty":

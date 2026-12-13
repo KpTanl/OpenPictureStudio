@@ -5,13 +5,13 @@ import struct
 from ..core.contracts.gpu import GpuExecutionError
 from ..core.tools.color import color_identity, is_color_neutral
 from ..core.local_masks import LOCAL_KEYS, EFFECTIVE_RANGES, prepare_masks
-from ..core.mask_components import prepare_components, brush_strokes
+from ..core.mask_components import ASSET_TYPE as MASK_ASSET, prepare_components, brush_strokes
 from ..core.looks import look_stages
 from .gpu_geometry import GpuGeometry
 
 
 IMPLEMENTATIONS = frozenset({("color_adjust", 1, "color_adjust", "legacy-1"),
-    *(("color_adjust", version, "color_adjust.float", str(version)) for version in range(2, 8))})
+    *(("color_adjust", version, "color_adjust.float", str(version)) for version in range(2, 9))})
 
 
 def capable(implementation, settings):
@@ -248,7 +248,7 @@ class GpuColor:
             else:
                 if self.assets is None:
                     raise GpuExecutionError("mask_asset", "GPU mask asset store is unavailable")
-                weight = self.backend.mask_asset(component, source, self.assets, cancelled)
+                weight = self.backend.mask_asset(component, source, self.assets.store(MASK_ASSET), cancelled)
                 weight = self.stage(source, "asset.sample", 16, cancelled, auxiliary=weight, source_dependent=False)
             result = self.stage(result, "mask.compose", 14, cancelled, auxiliary=weight,
                                 args=(int(component["op"] == "subtract"),))

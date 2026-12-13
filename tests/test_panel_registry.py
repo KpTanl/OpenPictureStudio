@@ -20,6 +20,7 @@ I18N = Path(__file__).resolve().parents[1] / "resources" / "i18n"
 
 EXPECTED = {
     "color_adjust": "ColorAdjustPanel",
+    "filter": "FilterPanel",
     "beauty": "BeautyPanel",
     "ai_enhance": "AIEnhancePanel",
     "bg_remove": "BGRemovePanel",

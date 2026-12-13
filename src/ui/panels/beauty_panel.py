@@ -12,7 +12,6 @@ from .base_tool_panel import BaseToolPanel
 from ...application.result_types import CoreOperationError
 from ..widgets.apple_button import AppleButton
 from ..widgets.collapsible_card import CollapsibleCard
-from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.status_badge import StatusBadge
 from ...core.tools.beauty import (
     BEAUTY_PARAMETERS,
@@ -60,9 +59,6 @@ class BeautyPanelBase(BaseToolPanel):
         **services,
     ):
         self._group_cards: dict[str, CollapsibleCard] = {}
-        self._parameter_rows: dict[str, ParameterRow] = {}
-        self._undo_stack: list[dict] = []
-        self._redo_stack: list[dict] = []
         self._auto_request_id = 0
         self.beauty_analysis_provider = None
         self._auto_guard = lambda: True
@@ -124,26 +120,13 @@ class BeautyPanelBase(BaseToolPanel):
             # 参数行自带上边距，行与行之间不再另加间距，与调色面板一致
             rows = QVBoxLayout()
             rows.setSpacing(0)
-            for key, label_key, fallback in items:
-                rows.addWidget(self._parameter_row(key, label_key, fallback))
+            for key, _label_key, fallback in items:
+                rows.addWidget(self.contract_row(key, fallback, self._on_slider_changed))
             card.add_layout(rows)
             layout.addWidget(card)
 
         layout.addStretch()
         self.retranslate_ui()
-
-    def _parameter_row(self, key: str, label_key: str, fallback: str) -> ParameterRow:
-        field = _BEAUTY_FIELDS[key]
-        row = ParameterRow(ParameterSpec(key, label_key, fallback, int(field.minimum), int(field.maximum),
-                                         int(field.default), self.PARAMETER_LABELS[key][1]),
-                           "", self)
-        slider = row.slider
-        self.track_edit_control(slider, started=slider.sliderPressed, finished=slider.sliderReleased,
-                                is_active=slider.isSliderDown)
-        row.typing_finished.connect(self.end_edit_group)
-        row.value_edited.connect(lambda value, name=key: self._on_slider_changed(name, value))
-        self._parameter_rows[key] = row
-        return row
 
     def _project_engine(self) -> None:
         """把人脸检测的状态投影到标记、说明与各参数行：用不了的参数置灰，全都用不了时两个快捷操作也不可用。"""
@@ -177,8 +160,6 @@ class BeautyPanelBase(BaseToolPanel):
         self._btn_preset.setText(self._tr("beauty.action.preset", "Recommended Preset"))
         for group, title_key, title, _items in _BEAUTY_GROUPS:
             self._group_cards[group].set_title(self._tr(title_key, title))
-        for row in self._parameter_rows.values():
-            row.set_label(self._tr(row.spec.label_key, row.spec.label_fallback))
         self._project_engine()
 
     def _on_slider_changed(self, key: str, value: int) -> None:
@@ -211,48 +192,12 @@ class BeautyPanelBase(BaseToolPanel):
 
     def on_image_path_changed(self, path: str) -> None:
         self._auto_request_id += 1
-        self._undo_stack.clear()
-        self._redo_stack.clear()
         self._restore_initial_params()
         self._load_source(path)
 
     def cleanup(self) -> None:
         self._auto_request_id += 1
         super().cleanup()
-        self._undo_stack.clear()
-        self._redo_stack.clear()
-
-    def _push_undo(self) -> None:
-        if len(self._undo_stack) > 30:
-            self._undo_stack.pop(0)
-        self._undo_stack.append(dict(self._params))
-        self._redo_stack.clear()
-
-    def can_undo(self) -> bool:
-        return bool(self._undo_stack)
-
-    def can_redo(self) -> bool:
-        return bool(self._redo_stack)
-
-    def undo(self) -> None:
-        if not self._undo_stack:
-            return
-        self._cancel_auto()
-        self._redo_stack.append(dict(self._params))
-        self._params = self._undo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()
-
-    def redo(self) -> None:
-        if not self._redo_stack:
-            return
-        self._cancel_auto()
-        self._undo_stack.append(dict(self._params))
-        self._params = self._redo_stack.pop()
-        self._sync_ui_from_params()
-        self.notify_params_changed(self._params)
-        self.update_preview()
 
 
 def __getattr__(name):

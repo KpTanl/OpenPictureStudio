@@ -77,6 +77,9 @@ def capable(source, graph, order=None, spec=None):
                 x, y, w, h = params["rect"]
                 left, top, right, bottom = crop_box((x, y, min(1, x + w), min(1, y + h)), (width, height))
                 width, height = right - left, bottom - top
+            elif (module := _pixel(node)) is not None:
+                if module.gpu_pixel.halo(params, (width, height)) is None:
+                    return False
             elif kind != "lasso":
                 return False
     except (KeyError, TypeError, ValueError):
@@ -97,6 +100,12 @@ def source_capable(backend, source):
         return (not info["lost"] and max(spec.size) <= 32768
                 and spec.nbytes <= min(info["max_binding_size"], info["max_buffer_size"])
                 and spec.nbytes * 3 <= max(backend._budget(info), backend._reserved_budget()))
+
+
+def _pixel(node):
+    from ..core.contracts.tools import ToolReference
+    from .gpu_pixel_ops import declaration
+    return declaration(ToolReference.from_dict(node.params))
 
 
 def is_strip(source):
@@ -225,14 +234,15 @@ class _Step:
     effects: tuple = ()
 
     def rows(self, top, bottom):
-        if self.kind == "denoise":
+        if self.kind in ("denoise", "pixel"):
             return max(0, top - self.halo), min(self.size[1], bottom + self.halo)
         if self.kind == "rotate_crop":
             return 0, self.rotation[-1]
         return top + self.offset[1], bottom + self.offset[1]
 
-    def run(self, backend, source, top, bottom, cancelled, source_top=None, coefficients=None, mask_slot=None):
-        """mask_slot：形状、套索蒙版跨帧保留时的槽位，不保留时为 None。"""
+    def run(self, backend, source, top, bottom, cancelled, source_top=None, coefficients=None, mask_slot=None,
+            prepared=None):
+        """mask_slot：形状、套索蒙版跨帧保留时的槽位，不保留时为 None；prepared：像素算子 prepare 的结果。"""
         width, count = self.size[0], bottom - top
         if self.kind == "color":
             from .gpu_color import FilterInput, GpuColor
@@ -244,6 +254,22 @@ class _Step:
                 raise GpuExecutionError("strip_capability", "GPU strip filter coefficients are missing") from None
             finally:
                 current_execution.reset(token)
+        if self.kind == "pixel":
+            from .gpu_image_ops import GpuImageOps
+            from .gpu_pixel_ops import declaration
+            source_rows = source.pixels.shape[0]
+            token = current_execution.set(self.execution)
+            try:
+                result = declaration(self.reference).gpu_pixel.run(GpuImageOps(backend, cancelled, self.assets),
+                    source.gpu_image, self.settings, (0, source_top, width, source_top + source_rows), self.size, prepared)
+            finally:
+                current_execution.reset(token)
+            result = GpuGeometry.updated(source, result)
+            if (source_top, source_rows) == (top, count):
+                return result
+            offset = top - source_top
+            return GpuGeometry(backend).view(result, (0, offset, width, offset + count),
+                ("strip.pixel", self.reference, top, bottom), cancelled, formal_size=self.orig)
         if self.kind == "denoise":
             token = current_execution.set(self.execution)
             try:
@@ -304,6 +330,39 @@ class _Step:
     def mask_definition(self):
         """形状、套索蒙版由这几项决定，与上游的调色无关。"""
         return self.kind, self.size, self.shape
+
+
+class _PixelContext:
+    """分条时交给像素算子 prepare 的通用入口：这一步的输入按行现算，跨帧的结果放进显存缓存。"""
+
+    def __init__(self, plan, frame, index, step, cancelled):
+        from .gpu_image_ops import GpuImageOps
+        self.plan, self.frame, self.index, self.cancelled = plan, frame, index, cancelled
+        self.ops = GpuImageOps(plan.backend, cancelled, step.assets)
+        self.size = step.size
+        prefix = tuple(plan._step_key(item) for item in plan.steps[:index])
+        self.key = plan.backend._stages.key("gpu.strip.prepared", (plan.metadata.source_path, plan.resident.identity,
+                                                                   plan.identity, prefix, step.size))[-1]
+
+    def input(self, first, last):
+        return self.plan._run_steps(self.frame, self.index, first, last, self.cancelled).gpu_image
+
+    def rows(self, reserved=0):
+        return self.plan.rows(self.frame, reserved)
+
+    def _slot(self, key):
+        return self.plan.metadata.source_path, "strip.prepared", key
+
+    def recent(self, key):
+        backend = self.plan.backend
+        with backend._hold(self.frame):
+            resident = backend._cache.recent(self._slot(key))
+        return None if resident is None else GpuArtifact(resident, backend, self.plan.family,
+                                                         self.plan.metadata.source_path)
+
+    def keep(self, key, value):
+        self.frame.stable.append((self._slot(key), value.resident))
+        return value
 
 
 @dataclass(frozen=True)
@@ -409,6 +468,7 @@ class StripPlan:
 
     def extend(self, source, reference, settings, assets, cancelled, tool_context=None):
         """登记一个节点，到显示或读回时才逐条计算。"""
+        from .gpu_pixel_ops import declaration
         kind = reference.tool_id
         width, height = self.size
         orig = self.orig
@@ -425,6 +485,12 @@ class StripPlan:
         elif kind == "beauty":
             step = _Step("beauty", (width, height), orig, settings=settings, reference=reference,
                          execution=current_execution.get(), tool_context=tool_context, effects=source.effect_status)
+        elif (module := declaration(reference)) is not None:
+            if module.parameters.is_neutral(settings, module.parameters.version):
+                return source
+            step = _Step("pixel", (width, height), orig, halo=module.gpu_pixel.halo(settings, (width, height)),
+                         settings=settings, reference=reference, assets=assets, execution=current_execution.get(),
+                         effects=source.effect_status)
         elif kind in CONTRACTS and CONTRACTS[kind].is_neutral(settings, 2):
             return source
         elif kind == "crop":
@@ -520,6 +586,18 @@ class StripPlan:
                 self._coefficients(frame, index, step, cancelled)
             elif step.kind == "rotate_crop":
                 self._window(frame, index, step, cancelled)
+            elif step.kind == "pixel":
+                self._prepared(frame, index, step, cancelled)
+
+    def _prepared(self, frame, index, step, cancelled):
+        """第 index 步像素算子 prepare 的结果，同一帧只算一次；没有 prepare 时为 None。"""
+        from .gpu_pixel_ops import declaration
+        slot = "strip.prepared", id(step)
+        if slot not in frame.scratch:
+            prepare = declaration(step.reference).gpu_pixel.prepare
+            frame.scratch[slot] = (prepare(_PixelContext(self, frame, index, step, cancelled), step.settings)
+                                   if prepare is not None else None)
+        return frame.scratch[slot]
 
     def _color_masks(self, frame, step, cancelled):
         """一步调色用到的局部蒙版：放得进额度的先占上整幅那张的显存。键与调色时取用的相同。"""
@@ -729,12 +807,14 @@ class StripPlan:
             return self._beauty(frame, count - 1, step, top, bottom, cancelled)
         coefficients = self._coefficients(frame, count - 1, step, cancelled) if step.kind == "color" else None
         mask_slot = self._mask_slot(frame, count - 1, step, cancelled) if step.kind in ("shape", "lasso") else None
+        prepared = self._prepared(frame, count - 1, step, cancelled) if step.kind == "pixel" else None
         source_top, source_bottom = step.rows(top, bottom)
         source = self._run_steps(frame, count - 1, source_top, source_bottom, cancelled)
         if cancelled():
             raise CancelledError()
         with self.backend.strip_rows(source_top, step.size):
-            return step.run(self.backend, source, top, bottom, cancelled, source_top, coefficients, mask_slot)
+            return step.run(self.backend, source, top, bottom, cancelled, source_top, coefficients, mask_slot,
+                            prepared)
 
     def _beauty(self, frame, prefix_count, step, top, bottom, cancelled):
         slot = "strip.beauty", id(step)

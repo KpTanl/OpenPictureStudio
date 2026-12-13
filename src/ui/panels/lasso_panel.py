@@ -12,13 +12,11 @@ from .canvas_result import ResultViewControl
 from ...core.tools.geometry import LASSO_PARAMETERS
 from ..widgets.apple_button import AppleButton
 from ..widgets.collapsible_card import CollapsibleCard
-from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.segmented_control import AppleSegmentedControl
 from ..overlays.lasso_overlay import LassoOverlay
 
 logger = logging.getLogger(__name__)
 
-_FIELDS = {field.name: field for field in LASSO_PARAMETERS.fields}
 
 
 class LassoPanel(BaseToolPanel):
@@ -99,16 +97,7 @@ class LassoPanel(BaseToolPanel):
         self._keep_segments.activated.connect(self._on_keep_activated)
         self._result_card.add_widget(self._keep_segments)
 
-        feather = _FIELDS["feather"]
-        self._feather_row = ParameterRow(ParameterSpec(
-            "feather", self.PARAMETER_LABELS["feather"][0], "Feather",
-            int(feather.minimum), int(feather.maximum), int(feather.default),
-            self.PARAMETER_LABELS["feather"][1]), "", self)
-        slider = self._feather_row.slider
-        self.track_edit_control(slider, started=slider.sliderPressed, finished=slider.sliderReleased,
-                                is_active=slider.isSliderDown)
-        self._feather_row.typing_finished.connect(self.end_edit_group)
-        self._feather_row.value_edited.connect(self._on_feather_changed)
+        self._feather_row = self.contract_row("feather", "Feather", self._on_feather_changed)
         self._result_card.add_widget(self._feather_row)
         layout.addWidget(self._result_card)
 
@@ -136,7 +125,6 @@ class LassoPanel(BaseToolPanel):
         self._result_card.set_title(self._tr("lasso.group.result", "Result"))
         self._keep_segments.set_segment_text(0, self._tr("lasso.keep.inside", "Keep inside"))
         self._keep_segments.set_segment_text(1, self._tr("lasso.keep.outside", "Remove inside"))
-        self._feather_row.set_label(self._tr("lasso.feather", "Feather"))
         self._project_selection()
 
     def _project_selection(self) -> None:
@@ -163,8 +151,8 @@ class LassoPanel(BaseToolPanel):
         else:
             self.result_view.describe(text, self._tr("lasso.result.reason"))
 
-    def _on_feather_changed(self, value: int) -> None:
-        self._commit_params({**self._params, "feather": value})
+    def _on_feather_changed(self, key: str, value: int) -> None:
+        self._commit_params({**self._params, key: value})
 
     def _on_keep_activated(self, index: int) -> None:
         self._commit_params({**self._params, "keep_inside": index == 0})

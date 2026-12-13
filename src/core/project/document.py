@@ -41,7 +41,7 @@ class ProjectDocument:
     def validate(self):
         from ..workflow.validator import validate_structure
 
-        if type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, 4):
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, 4, 5):
             raise ValueError("不支持的项目版本")
         if not isinstance(self.source, dict) or not isinstance(self.source.get("path"), str):
             raise ValueError("源文件引用无效")
@@ -109,20 +109,10 @@ class ProjectDocument:
         for digest, asset in self.assets.items():
             if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                     or not isinstance(asset, dict) or set(asset) != {"type", "size", "path"}
-                    or asset["type"] != "mask-gray16" or not isinstance(asset["path"], str)
-                    or not asset["path"] or not isinstance(asset["size"], list) or len(asset["size"]) != 2
-                    or any(type(n) is not int or not 1 <= n <= 1600 for n in asset["size"])):
+                    or not isinstance(asset["type"], str) or not asset["type"]
+                    or not isinstance(asset["path"], str) or not asset["path"]):
                 raise ValueError("项目资产清单无效")
-        from ..mask_components import asset_references
-        for graph in (*self.workflows.values(), self.draft):
-            for node in WorkflowGraph.from_dict(graph).nodes:
-                settings = node.params.get("settings", {}) if node.node_type == "tool" else node.params
-                if node.node_type == "color_adjust" or node.node_type == "tool" and node.params.get("tool_id") == "color_adjust":
-                    for digest, expected in asset_references(settings).items():
-                        actual = self.assets.get(digest)
-                        if actual is None or any(actual[key] != value for key, value in expected.items()):
-                            from .assets import ProjectAssetError
-                            raise ProjectAssetError(digest)
+        # 各类型条目的格式、文件内容，以及工作流引用的资源都在清单里，由应用层的资源类型表核对
 
     @classmethod
     def from_dict(cls, data):

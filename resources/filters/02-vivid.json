@@ -1,0 +1,9 @@
+{
+ "format": "ops-filter-entry",
+ "name": "filter.builtin.vivid",
+ "settings": {
+  "lut": "cde771b430c40265f0f4584346434f4da2799f5f4c3c51cae050fcfa62ce8421",
+  "strength": 100
+ },
+ "version": 1
+}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 from functools import partial
 
@@ -13,6 +13,10 @@ from ..core.tools.geometry import (CROP_PARAMETERS, SHAPE_PARAMETERS, LASSO_PARA
 from ..core.tools.id_photo import (ID_PHOTO_RESOURCE_FEATURES, MANAGED_ID_PHOTO_PARAMETERS,
                                   id_photo_required_resources)
 from ..core.nodes.color_adjust_node import execute as execute_color
+from ..core.mask_components import ASSET_TYPE as MASK_ASSET, asset_references as mask_references
+from ..core.tools import filter as filter_tool
+from .color_initialization import BASELINE_TOOLS
+from . import gpu_filter
 from ..core.photo_engine import mask_working_memory, minimum_render_threads
 from ..core.tools.region_ops import (crop_size, crop_input, preserve, shape_size, shape_input, shape_region,
                                     lasso_region, color_input, color_region)
@@ -39,15 +43,30 @@ class ToolModule:
     region_input: Callable | None = None
     execute_region: Callable | None = None
     region_memory: Callable | None = None
+    # 参数引用的项目资源：settings -> {摘要: {"type", "size"}}；项目保存、打开、导出按它收集
+    asset_references: Callable | None = None
+    # 执行前的准备：资源类型表 -> 准备函数（tool_runtime 绑定到本进程的资源仓）
+    prepare_execution: Callable | None = None
+    # 显卡像素算子的声明（gpu_pixel_ops.GpuPixelOp）；没有时这一步只在 CPU 上算
+    gpu_pixel: object = None
+
+
+def _prepare_masks(assets):
+    return assets.store(MASK_ASSET).prepare
+
+
+def _prepare_luts(assets):
+    return assets.store(filter_tool.ASSET_TYPE).prepare
 
 
 MODULES = {
     "color_adjust": ToolModule(COLOR_PARAMETERS, execute_color, ImageCapabilities(),
                                minimum_threads=minimum_render_threads, uses_thread_limit=True,
                                uses_cancellation=True, working_memory=mask_working_memory,
-                               tool_version="7", implementation_version="7",
+                               tool_version="8", implementation_version="8",
                                sampling_behavior="capture", uses_sampling=True,
-                               output_size=lambda params, size: size, region_input=color_input, execute_region=color_region),
+                               output_size=lambda params, size: size, region_input=color_input, execute_region=color_region,
+                               asset_references=mask_references, prepare_execution=_prepare_masks),
     "crop": ToolModule(CROP_PARAMETERS, execute_crop, ImageCapabilities(alpha="transform", geometry="resize"),
                        working_memory=crop_working_memory,
                        sampling_behavior="transport", uses_sampling=True,
@@ -60,13 +79,22 @@ MODULES = {
                         sampling_behavior="transport", uses_sampling=True,
                         output_size=lambda params, size: size, region_input=lambda params, bounds, size: bounds,
                         execute_region=lasso_region, region_memory=lambda params, size: size[0]*size[1]*10),
+    "filter": ToolModule(filter_tool.FILTER_PARAMETERS, filter_tool.execute, ImageCapabilities(),
+                         uses_thread_limit=True, uses_cancellation=True, tool_version="1", implementation_version="1",
+                         sampling_behavior="preserve", output_size=lambda params, size: size,
+                         region_input=filter_tool.region_input, execute_region=filter_tool.execute_region,
+                         asset_references=filter_tool.asset_references, prepare_execution=_prepare_luts,
+                         gpu_pixel=gpu_filter.FILTER),
 }
 
 MODULE_VERSIONS = {
-    "color_adjust": tuple(ToolModule(LEGACY_COLOR_PARAMETERS[version], execute_color, ImageCapabilities(),
+    "color_adjust": (replace(MODULES["color_adjust"], parameters=LEGACY_COLOR_PARAMETERS[7], tool_version="7",
+                             implementation_version="7"),
+                     *(ToolModule(LEGACY_COLOR_PARAMETERS[version], execute_color, ImageCapabilities(),
         minimum_threads=minimum_render_threads, uses_thread_limit=True, uses_cancellation=True,
         working_memory=mask_working_memory, tool_version=str(version), implementation_version=str(version),
-        sampling_behavior="capture", uses_sampling=True) for version in (6, 5, 4)),
+        sampling_behavior="capture", uses_sampling=True,
+        prepare_execution=_prepare_masks if version == 6 else None) for version in (6, 5, 4))),
 }
 
 
@@ -107,7 +135,7 @@ def current_resource_definitions():
 
     definitions = [ToolDefinition(ToolDescriptor(tool_id, module.tool_version, 1, module.parameters.version,
         tool_id + ".float", module.implementation_version, module.image), module.parameters, None,
-        can_disable=tool_id != "color_adjust", resource_features=(ResourceFeature("basic"),),
+        can_disable=tool_id not in BASELINE_TOOLS, resource_features=(ResourceFeature("basic"),),
         sampling_behavior=module.sampling_behavior)
         for tool_id, module in MODULES.items()]
     for tool_id, tool_version, implementation, implementation_version, contract, features, collect, sampling_behavior in (
@@ -170,4 +198,5 @@ def create_module_executor(tool_id, resources, execution_threads):
         return FunctionExecutor(color, uses_thread_limit=True, uses_cancellation=True, uses_sampling=True, uses_execution_input=True)
     module = MODULES[tool_id]
     return FunctionExecutor(module.execute, uses_thread_limit=module.uses_thread_limit,
-                            uses_cancellation=module.uses_cancellation, uses_sampling=module.uses_sampling)
+                            uses_cancellation=module.uses_cancellation, uses_sampling=module.uses_sampling,
+                            uses_execution_input=module.prepare_execution is not None)

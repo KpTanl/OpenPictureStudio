@@ -890,12 +890,17 @@ class MainWindow(BaseWindow):
         self._toast_dock.place()
 
     def _check_gpu_probe(self, gpu):
-        """显卡自检结束后，这次测出降噪与 CPU 不一致时提示一次。"""
+        """显卡自检结束后，这次测出降噪或像素算子与 CPU 不一致时提示一次。"""
         if gpu.snapshot().state == "probing":
             return
         self._gpu_probe_timer.stop()
-        if gpu.capabilities()["denoise_mismatch"]:
+        capabilities = gpu.capabilities()
+        if capabilities["denoise_mismatch"]:
             self.show_toast(self._tr("settings.compute.denoise_mismatch"), 8000)
+        if capabilities["pixel_mismatch"]:
+            self.show_toast(self._tr("settings.compute.pixel_mismatch", features=self._tr(
+                "settings.compute.status.separator").join(self._tr("settings.compute.feature." + name)
+                                                          for name in capabilities["pixel_mismatch"])), 8000)
 
     def _open_assistant(self):
         self.switch_to_studio()

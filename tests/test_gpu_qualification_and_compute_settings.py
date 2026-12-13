@@ -61,9 +61,9 @@ def test_gpu_qualification_storage_roundtrip_and_invalidation():
     inputs = frozenset({("pixels", 3, 8, "little", "srgb"), ("png-filtered", 4, 8, "little", "srgb")})
 
     for denoise_passed in (True, False):
-        store_qualification(key, qual, inputs, denoise_passed)
+        store_qualification(key, qual, inputs, denoise_passed, {"filter.float:1": denoise_passed})
         loaded = stored_qualification(key)
-        assert loaded == (qual, inputs, denoise_passed)
+        assert loaded == (qual, inputs, denoise_passed, {"filter.float:1": denoise_passed})
 
     # 驱动、修订号或应用版本任一变化都应使旧自检失效
     assert stored_qualification({**key, "driver": "556.00"}) is None
@@ -71,10 +71,10 @@ def test_gpu_qualification_storage_roundtrip_and_invalidation():
     assert stored_qualification({**key, "application": "0.16.1"}) is None
 
     # 异常数据：max_lsb 超标、denoise 非布尔、JSON 损坏均安全返回 None
-    store_qualification(key, {"max_lsb": 2, "cpu_ms": 5.0, "gpu_ms": 2.0}, inputs, True)
+    store_qualification(key, {"max_lsb": 2, "cpu_ms": 5.0, "gpu_ms": 2.0}, inputs, True, {})
     assert stored_qualification(key) is None
 
-    store_qualification(key, qual, inputs, 1)
+    store_qualification(key, qual, inputs, 1, {})
     assert stored_qualification(key) is None
 
     path = data_root() / "gpu" / "qualification.json"

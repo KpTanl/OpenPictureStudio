@@ -43,6 +43,13 @@ def _tool(node):
         if not checked.success:
             raise ValueError("GPU 工具参数不受支持")
         return ref.tool_id, checked.data
+    from .gpu_pixel_ops import declaration
+    module = declaration(ref)
+    if module is not None:
+        checked = module.parameters.normalize(node.params["settings"], ref.params_version)
+        if not checked.success or not module.gpu_pixel.capable(checked.data):
+            raise ValueError("GPU 像素算子参数不受支持")
+        return ref.tool_id, checked.data
     if implementation not in IMPLEMENTATIONS:
         raise ValueError("GPU 几何实现不受支持")
     checked = CONTRACTS[ref.tool_id].normalize(node.params["settings"], ref.params_version)

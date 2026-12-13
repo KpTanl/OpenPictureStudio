@@ -73,31 +73,26 @@ def test_only_the_common_groups_start_expanded(panel):
     assert widget._curves_widget.isVisible() and widget._mixer_widget.isVisible()
 
 
-def test_look_and_preset_rows_line_up_and_follow_the_language(panel, language):
+def test_look_row_and_quick_buttons_follow_the_language(panel, language):
     widget, changes = panel
     look = widget._look_controls
 
-    def control_edges():
-        return (look._choice.mapTo(widget, QPoint(0, 0)).x(), widget._preset_combo.mapTo(widget, QPoint(0, 0)).x())
-
-    assert widget._preset_label.text() == "预设" and look._label.text() == "观感"
+    assert look._look_row.isHidden()
+    look.set_state(widget._params["look"], widget._params["process_version"], raw=True)
+    assert not look._look_row.isHidden()
+    assert look._label.text() == "观感"
     assert [button.text() for button in (widget._btn_auto, widget._btn_bw, widget._btn_hdr)] == ["自动", "黑白", "HDR"]
-    left, right = control_edges()
-    assert left == right
 
     language.set_language("en")
     widget.retranslate_ui()
     QApplication.processEvents()
-    assert widget._preset_label.text() == language.translate("color_adjust.presets")
-    assert not widget._preset_label.text().endswith((":", "："))
+    assert look._label.text() == language.translate("color_adjust.look.label")
     assert widget._btn_auto.text() == language.translate("color_adjust.mode.auto")
     assert widget._group_cards["curves"].title() == language.translate("color_adjust.group.curves")
     assert widget._curve_channels._chips["g"].text() == language.translate("color_adjust.curves.green")
     assert widget._parameter_rows["contrast_amt"].label() == language.translate("color_adjust.slider.contrast_amt")
-    left, right = control_edges()
-    assert left == right
     assert not changes
-    top = [widget, widget._preset_label, widget._preset_combo, look, *look.findChildren(QWidget),
+    top = [widget, look, *look.findChildren(QWidget),
            widget._btn_auto, widget._btn_bw, widget._btn_hdr, widget._histogram_widget, widget._curves_widget,
            widget._curve_channels]
     assert not any(child.styleSheet() for child in top)

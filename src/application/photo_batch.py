@@ -10,8 +10,8 @@ from ..core.contracts import WorkflowGraph, WorkflowNode
 from ..core.contracts.result import CoreOperationError
 from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_identity, engine_to_ui,
                                 exposure_centiev, normalize_sync_fields, sync_color_settings, sync_field_values,
-                                COLOR_SYNC_COMPATIBILITY, ui_to_engine)
-from .workflow_mapping import to_workflow
+                                COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
+from .workflow_mapping import to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
 
 
@@ -69,6 +69,8 @@ class PhotoBatch:
     raw_display_mode: str = "ops"
     non_raw_display_mode: str = "original"
     expired: bool = False
+    sample_filter: dict | None = None
+    sample_raw: bool = False
 
 
 class PhotoBatchService:
@@ -85,7 +87,7 @@ class PhotoBatchService:
         sample = self.sessions.get(selection.active)
         sample_ui = copy.deepcopy(sample.color_params if sample is not None else {})
         if sample is not None:
-            sample_ui = {**sample.baseline_color_params, **sample_ui}
+            sample_ui = {**sample.baseline_stage("color_adjust"), **sample_ui}
         scope = uuid.uuid4().hex
         context = {"selection": selection, "sample_ui": sample_ui,
                    "sample_version": color_identity(sample_ui, ui=True)[1],
@@ -94,6 +96,8 @@ class PhotoBatchService:
                    "sample_session": sample.core_id if sample is not None else None,
                    "sample_revision": sample.history_revision if sample is not None else "",
                    "sample_state": sample.state_version if sample is not None else None,
+                   "sample_filter": copy.deepcopy(sample.tool_params.get("filter")) if sample is not None else None,
+                   "sample_raw": bool(selection.active) and self.core.image_sources.supports_quick_preview(selection.active),
                    "raw": raw_display_mode, "non_raw": non_raw_display_mode}
         self._contexts[scope] = context
         while len(self._contexts) > 32:
@@ -153,7 +157,8 @@ class PhotoBatchService:
         batch = PhotoBatch(uuid.uuid4().hex, operation, tuple(items), copy.deepcopy(context["sample_ui"]),
                            context["sample_version"], context["sample_name"], tuple(fields), delta, origin,
                            tool_generation=self.core.tools.generation, raw_display_mode=context["raw"],
-                           non_raw_display_mode=context["non_raw"])
+                           non_raw_display_mode=context["non_raw"], sample_filter=copy.deepcopy(context["sample_filter"]),
+                           sample_raw=context["sample_raw"])
         if operation == "exposure":
             # 曝光增减与样板无关：以本批目标中张数最多的处理版本为参照（并列取较新），其余逐张跳过
             versions = []
@@ -191,24 +196,37 @@ class PhotoBatchService:
         item.source = self.core.source_identity(session.core_id)
 
     def _target_identity(self, batch, item):
+        """目标照片的 (调色观感, 处理版本, 滤镜参数或 None, 是不是 RAW)。"""
+        raw = self.core.image_sources.supports_quick_preview(item.path)
         session = self.sessions.get(item.path)
         if session is not None:
             if session.read_only:
                 raise ValueError("studio.project_read_only")
-            return color_identity(session.color_params or session.baseline_color_params, ui=True)
+            look, version = color_identity(session.color_params or session.baseline_stage("color_adjust"), ui=True)
+            return look, version, session.tool_params.get("filter"), raw
         initial = self.sessions.initial_workflow(item.path, drafts=item.drafts,
             raw_display_mode=batch.raw_display_mode, non_raw_display_mode=batch.non_raw_display_mode)
-        return color_identity(item.drafts.get("color_adjust") or baseline_color_settings(initial), ui=True)
+        look, version = color_identity(item.drafts.get("color_adjust") or baseline_color_settings(initial), ui=True)
+        stages = workflow_stages(self.sessions.workflow_from_drafts(initial, item.drafts))
+        return look, version, stages.get("filter"), raw
+
+    @staticmethod
+    def _look_differs(batch, look, filter_settings, raw):
+        """观感不同：滤镜不同；或调色观感不同，而两边都是 RAW、或有一边是旧版观感（JPG 没有「标准」）。"""
+        sample = color_identity(batch.sample_ui, ui=True)[0]
+        compared = raw and batch.sample_raw or is_legacy_look(look) or is_legacy_look(sample)
+        return (filter_settings != batch.sample_filter
+                or compared and canonical_look(look) != canonical_look(sample))
 
     def preflight(self, batch_id):
         batch = self.get(batch_id)
         fields = batch.fields if batch.operation == "sync" else ("exposure_amt",)
         for item in batch.items:
             try:
-                look, version = self._target_identity(batch, item)
+                look, version, filter_settings, raw = self._target_identity(batch, item)
                 if batch.operation == "exposure":
                     self._check_exposure_version(batch, version)
-                elif look != color_identity(batch.sample_ui, ui=True)[0]:
+                elif self._look_differs(batch, look, filter_settings, raw):
                     item.warnings = ("batch.look_difference",)
                 if not set(fields) <= COLOR_SYNC_COMPATIBILITY.get((batch.sample_version, version), frozenset()):
                     raise ValueError("batch.incompatible_version")
@@ -296,7 +314,7 @@ class PhotoBatchService:
     def _candidate(self, batch, session, workflow):
         color_node = next((node for node in workflow.nodes if self._is_color(node)), None)
         original = (color_node.params["settings"] if color_node.node_type == "tool" else color_node.params
-                    ) if color_node is not None else ui_to_engine(session.baseline_color_params)
+                    ) if color_node is not None else ui_to_engine(session.baseline_stage("color_adjust"))
         sample = copy.deepcopy(batch.sample_ui)
         fields = batch.fields
         if batch.operation == "exposure":

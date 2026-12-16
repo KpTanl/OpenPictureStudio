@@ -25,9 +25,10 @@ from src.ui.panels.filter_panel import FilterPanel, _safe_filename  # noqa: E402
 from src.ui.services import filter_controller  # noqa: E402
 from src.ui.services.filter_controller import NONE  # noqa: E402
 from src.ui.theme import ThemeManager  # noqa: E402
-from src.ui.widgets import filter_browser  # noqa: E402
+from src.ui.widgets import preview_card  # noqa: E402
 from src.ui.widgets.chip import Chip, ChipGroup  # noqa: E402
-from src.ui.widgets.filter_browser import FilterBrowser, FilterCard  # noqa: E402
+from src.ui.widgets.filter_browser import FilterBrowser  # noqa: E402
+from src.ui.widgets.preview_card import PreviewCard  # noqa: E402
 from src.ui.widgets.parameter_row import ParameterRow, ParameterSpec  # noqa: E402
 from tests.support import wait_until  # noqa: E402
 
@@ -116,7 +117,7 @@ def test_filter_library_import_handles_bom_long_names_and_write_errors(tmp_path,
 def test_filter_card_does_not_toggle_on_strength_clicks_and_handles_long_category(theme, monkeypatch):
     strength = ParameterRow(STRENGTH_SPEC, "Strength")
     strength.set_inline()
-    card = FilterCard(strength)
+    card = PreviewCard(strength)
     card.resize(256, card.height())
     card.set_content(None, "Portra 400", "Very Long Custom Photography Category Name", True)
     card.show()
@@ -138,13 +139,13 @@ def test_filter_card_does_not_toggle_on_strength_clicks_and_handles_long_categor
     assert toggles == [True]
 
     drawn = []
-    original_draw_text = filter_browser._draw_text
+    original_draw_text = preview_card._draw_text
 
     def record_draw(painter, rect, text, alignment=Qt.AlignmentFlag.AlignLeft):
         drawn.append((text, rect.width()))
         return original_draw_text(painter, rect, text, alignment)
 
-    monkeypatch.setattr(filter_browser, "_draw_text", record_draw)
+    monkeypatch.setattr(preview_card, "_draw_text", record_draw)
     card.grab()
     assert drawn[0][0] == "Portra 400" and drawn[0][1] > 40
     assert drawn[1][0] == "Very Long Custom Photography Category Name" and drawn[1][1] > 0
@@ -160,7 +161,7 @@ def test_filter_browser_scrollbar_wheel_keyboard_and_double_click(theme):
     layout.setContentsMargins(12, 12, 12, 12)
     strength = ParameterRow(STRENGTH_SPEC, "Strength")
     strength.set_inline()
-    card = FilterCard(strength, host)
+    card = PreviewCard(strength, host)
     layout.addWidget(card)
     spacer = QWidget(host)
     spacer.setMinimumHeight(460)

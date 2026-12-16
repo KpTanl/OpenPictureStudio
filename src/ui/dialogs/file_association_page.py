@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidg
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_SM, px
 from ..themed_mixin import ThemedI18nMixin
-from ..widgets import AppleButton, AppleCompactButton, AppleSegmentedControl
+from ..widgets import AppleButton, AppleGhostButton, AppleSegmentedControl
 from ..widgets.message_dialog import show_confirm, show_error, show_info
 from ..widgets.setting_row import SettingRow, SettingSection
 from ..widgets.toggle_switch import ToggleSwitch
@@ -160,10 +160,10 @@ class FileAssociationPage(QWidget, ThemedI18nMixin):
         self.filter_segment.currentIndexChanged.connect(self._on_filter_tab_clicked)
         toolbar.addWidget(self.filter_segment)
         toolbar.addStretch(1)
-        self.btn_enable_all = AppleCompactButton()
+        self.btn_enable_all = AppleGhostButton(compact=True)
         self.btn_enable_all.clicked.connect(self._enable_all)
         toolbar.addWidget(self.btn_enable_all)
-        self.btn_disable_all = AppleCompactButton()
+        self.btn_disable_all = AppleGhostButton(compact=True)
         self.btn_disable_all.clicked.connect(self._disable_all)
         toolbar.addWidget(self.btn_disable_all)
         tools.addLayout(toolbar)

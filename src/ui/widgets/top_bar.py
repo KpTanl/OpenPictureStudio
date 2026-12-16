@@ -16,14 +16,13 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QFont, QFontMetricsF, QIcon, QPainter, QPaintEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QWidget
 
-from resources.styles.theme_variables import (CONTROL_HEIGHT_COMPACT, FONT_SIZE_BODY, SPACING_MD, SPACING_SM,
+from resources.styles.theme_variables import (FONT_SIZE_BODY, SPACING_MD, SPACING_SM,
                                               SPACING_XS, TOP_BAR_HEIGHT, px)
 from ...utils.resource_paths import resolve_app_icon_path
-from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
 from ..window_chrome import CAPTION, CLIENT, MAXIMIZE
 from .action_button import ActionIconButton
-from .apple_button import AppleBrandButton, AppleGhostButton, AppleIconButton
+from .apple_button import AppleGhostButton, AppleIconButton, AppleSplitButton, AppleTintedButton
 from .apple_menu import AppleMenu
 from .segmented_control import AppleSegmentedControl
 from .toggle_button import ToggleButton
@@ -32,8 +31,6 @@ from .window_controls import WindowControls
 
 VIEWER, EDITOR = 0, 1
 _LOGO_SIZE = 28
-_MENU_ICON_SIZE = 20
-_CHEVRON_SIZE = 16
 
 
 @dataclass(frozen=True)
@@ -178,8 +175,7 @@ class TopBar(QWidget):
         left.addWidget(_separator(self._left))
         left.addSpacing(px(SPACING_SM))
 
-        self._open_button = AppleIconButton(themed_icon("folder-open"), parent=self._left)
-        self._open_button.setIconSize(QSize(_MENU_ICON_SIZE, _MENU_ICON_SIZE))
+        self._open_button = AppleIconButton("folder-open", parent=self._left)
         self._open_button.setMenu(_menu(self._open_button, actions.open_menu))
         left.addWidget(self._open_button)
 
@@ -197,12 +193,10 @@ class TopBar(QWidget):
         right.setSpacing(px(SPACING_SM))
         update = QHBoxLayout()
         update.setSpacing(2)
-        self._update_button = AppleGhostButton("", self._right)
-        self._update_button.setObjectName("topBarUpdate")
+        self._update_button = AppleTintedButton("", self._right)
         self._update_button.clicked.connect(self.update_requested.emit)
         update.addWidget(self._update_button)
-        self._update_close = AppleIconButton(themed_icon("x"), CONTROL_HEIGHT_COMPACT, self._right)
-        self._update_close.setIconSize(QSize(_CHEVRON_SIZE, _CHEVRON_SIZE))
+        self._update_close = AppleIconButton("x", AppleIconButton.COMPACT, self._right)
         self._update_close.clicked.connect(self.update_dismissed.emit)
         update.addWidget(self._update_close)
         right.addLayout(update)
@@ -211,20 +205,16 @@ class TopBar(QWidget):
         self._update_texts = ("", "")  # (完整文字, 窗口窄时只写版本号)
         self._update_hint = ""
         self._update_closable = True
-        self._info_toggle = ToggleButton("", "layout-sidebar-right", self._right)
+        self._info_toggle = ToggleButton("", "layout-sidebar-right", self._right, flat=True)
         self._info_toggle.clicked[bool].connect(self.photo_info_toggled.emit)
         right.addWidget(self._info_toggle)
 
-        export = QHBoxLayout()
-        export.setSpacing(2)
-        self._export_button = AppleBrandButton("", self._right)
+        export = AppleSplitButton(self._right)
+        self._export_button = export.primary
+        self._export_options = export.options
         self._export_button.clicked.connect(self._export)
-        export.addWidget(self._export_button)
         self._export_menus = tuple(_menu(self._right, entries) for entries in actions.export_menus)
-        self._export_options = AppleIconButton(themed_icon("chevron-down"), CONTROL_HEIGHT_COMPACT, self._right)
-        self._export_options.setIconSize(QSize(_CHEVRON_SIZE, _CHEVRON_SIZE))
-        export.addWidget(self._export_options)
-        right.addLayout(export)
+        right.addWidget(export)
         for action in actions.export_default:
             action.changed.connect(self._sync_export)
 
@@ -324,7 +314,8 @@ class TopBar(QWidget):
         set_tooltip(self._info_toggle, tr("photo_info.toggle", "Show or hide photo information"))
         self._export_button.setText(tr("toolbar.export", "Export"))
         set_tooltip(self._open_button, tr("toolbar.open", "Open"))
-        set_tooltip(self._export_options, tr("topbar.export_options", "More export options"))
+        self._export_options.setAccessibleName(tr("topbar.export_options", "More export options"))
+        set_tooltip(self._export_options, self._export_options.accessibleName())
         set_tooltip(self._update_close, tr("update.dismiss", "Hide until next launch"))
         self._update_close.setAccessibleName(tr("update.dismiss", "Hide until next launch"))
         self._more_button.setText(tr("topbar.more", "More"))

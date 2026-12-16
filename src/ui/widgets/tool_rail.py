@@ -8,45 +8,11 @@ from __future__ import annotations
 
 from typing import Iterable, Optional, Sequence
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtGui import QPaintEvent
-from PySide6.QtWidgets import QFrame, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_SM, SPACING_XS, TOOL_RAIL_WIDTH, px
-from ..icons import themed_icon
-from .modified_dot import draw_modified_dot
-
-_BUTTON_HEIGHT = 54
-_ICON_SIZE = 22
-
-
-class _RailButton(QToolButton):
-    def __init__(self, icon_name: str, text: str, parent: QWidget):
-        super().__init__(parent)
-        self._modified = False
-        self.setObjectName("toolRailButton")
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        self.setIcon(themed_icon(icon_name, checked_role="accent"))
-        self.setIconSize(QSize(_ICON_SIZE, _ICON_SIZE))
-        self.setFixedSize(TOOL_RAIL_WIDTH - 2 * px(SPACING_SM), _BUTTON_HEIGHT)
-        self.setText(text)
-
-    def modified(self) -> bool:
-        return self._modified
-
-    def set_modified(self, modified: bool) -> None:
-        if modified != self._modified:
-            self._modified = modified
-            self.update()
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        super().paintEvent(event)
-        if not self._modified:
-            return
-        offset = px(SPACING_SM)
-        draw_modified_dot(self, QPointF(self.width() - offset, offset))
+from .navigation_button import NavigationButton
 
 
 class ToolRail(QFrame):
@@ -56,7 +22,7 @@ class ToolRail(QFrame):
         super().__init__(parent)
         self.setObjectName("toolRail")
         self.setFixedWidth(TOOL_RAIL_WIDTH)
-        self._buttons: dict[str, _RailButton] = {}
+        self._buttons: dict[str, NavigationButton] = {}
         self._current = ""
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(px(SPACING_SM), px(SPACING_SM), px(SPACING_SM), px(SPACING_SM))
@@ -70,7 +36,7 @@ class ToolRail(QFrame):
             button.deleteLater()
         self._buttons = {}
         for index, (entry_id, icon_name, text) in enumerate(entries):
-            button = _RailButton(icon_name, text, self)
+            button = NavigationButton(icon_name, text, self)
             button.clicked.connect(lambda _checked=False, name=entry_id: self._on_clicked(name))
             self._layout.insertWidget(index, button)
             self._buttons[entry_id] = button
@@ -79,7 +45,7 @@ class ToolRail(QFrame):
     def entry_ids(self) -> tuple[str, ...]:
         return tuple(self._buttons)
 
-    def button(self, entry_id: str) -> QToolButton:
+    def button(self, entry_id: str) -> NavigationButton:
         return self._buttons[entry_id]
 
     def set_entry_text(self, entry_id: str, text: str) -> None:

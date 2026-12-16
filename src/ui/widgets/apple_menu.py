@@ -35,9 +35,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from resources.styles.theme_variables import CONTROL_HEIGHT, SPACING_SM, px
+from resources.styles.theme_variables import CONTROL_HEIGHT, CONTROL_HEIGHT_COMPACT, SPACING_SM, px
 from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
+from .tooltip import set_tooltip
 
 _ICON = 16
 # 菜单因点击按钮而收起时，这次点击随后会再送到按钮；在此时间内的按下不再弹出，点一下才能收起
@@ -84,7 +85,95 @@ class AppleMenu(QMenu):
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
 
 
-class AppleDropDown(QPushButton):
+class AppleMenuButton(QPushButton):
+    """带箭头的菜单入口，空间不足时优先保留末尾的说明。"""
+
+    def __init__(self, parent: Optional[QWidget] = None, flat: bool = False, *, compact: bool = False):
+        super().__init__(parent)
+        self.setObjectName("appleDropDown")
+        self._flat = flat
+        self._suffix = ""
+        self.setProperty("flat", flat)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        if compact:
+            self.setProperty("compact", True)
+            self.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        elif not self._flat:
+            self.setMinimumHeight(CONTROL_HEIGHT)
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        return QSize(min(CONTROL_HEIGHT_COMPACT, hint.width()), hint.height())
+
+    def set_label(self, name: str, detail: str = "") -> None:
+        self._suffix = " · " + detail if detail else ""
+        self.setText(name + self._suffix)
+        self.setAccessibleName(self.text())
+        set_tooltip(self, self.text())
+
+    def _display_text(self, width: int) -> str:
+        metrics = self.fontMetrics()
+        available = max(0, width - metrics.horizontalAdvance(self._suffix))
+        name = metrics.elidedText(self.text().removesuffix(self._suffix), Qt.TextElideMode.ElideRight, available)
+        if name:
+            return name + self._suffix
+        return metrics.elidedText(self._suffix.removeprefix(" · "), Qt.TextElideMode.ElideRight, width)
+
+    def popup_menu(self, menu: QMenu) -> None:
+        menu.aboutToHide.connect(self._on_menu_about_to_hide, Qt.ConnectionType.SingleShotConnection)
+        self._set_open(True)
+        menu.popup(self.mapToGlobal(QPoint(0, self.height() + 4)))
+
+    def _on_menu_about_to_hide(self) -> None:
+        self._set_open(False)
+
+    def _shown_note(self) -> str:
+        return ""
+
+    def _set_open(self, is_open: bool) -> None:
+        """展开期间按钮保持激活外观。"""
+        if bool(self.property("open")) != is_open:
+            self.setProperty("open", is_open)
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.update()
+
+    def _button_option(self) -> QStyleOptionButton:
+        """空间不足时文本右侧省略；sizeHint 仍按完整文本计算。"""
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        width = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self).width()
+        note = self._shown_note()
+        if note:
+            width -= self.fontMetrics().horizontalAdvance(note) + px(SPACING_SM)
+        # 按钮会把 & 当作助记符，所选项的文字按原样显示
+        option.text = self._display_text(max(0, width)).replace("&", "&&")
+        return option
+
+    def event(self, event: QEvent) -> bool:
+        if (event.type() == QEvent.Type.ToolTip and not self._flat and not self.toolTip()
+                and self._button_option().text.replace("&&", "&") != self.text()):
+            QToolTip.showText(event.globalPos(), self.text(), self)
+            return True
+        return super().event(event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, self._button_option())
+        arrow = QRect(self.width() - _ICON - px(SPACING_SM), (self.height() - _ICON) // 2, _ICON, _ICON)
+        mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
+        themed_icon("chevron-down", role="text_caption").paint(painter, arrow, Qt.AlignmentFlag.AlignCenter, mode)
+        note = self._shown_note()
+        if note:
+            tokens = get_theme_tokens()
+            painter.setPen(to_qcolor(tokens["text_caption" if self.isEnabled() else "text_disabled"]))
+            painter.drawText(QRect(0, 0, arrow.left() - px(SPACING_SM), self.height()),
+                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, note)
+        painter.end()
+
+
+class AppleDropDown(AppleMenuButton):
     """下拉选择，接口与 QComboBox 的常用部分一致。"""
 
     currentIndexChanged = Signal(int)
@@ -93,22 +182,13 @@ class AppleDropDown(QPushButton):
 
     _MIN_VISIBLE_CHARS = 4
 
-    def __init__(self, parent: Optional[QWidget] = None, flat: bool = False):
-        super().__init__(parent)
-        self.setObjectName("appleDropDown")
-        self._flat = flat
+    def __init__(self, parent: Optional[QWidget] = None, flat: bool = False, *, compact: bool = False):
+        super().__init__(parent, flat, compact=compact)
         self._note = ""
-        self.setProperty("flat", flat)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        if not self._flat:
-            self.setMinimumHeight(CONTROL_HEIGHT)
-
         self._items: list[dict[str, Any]] = []
         self._current_index: int = -1
 
         self._menu = AppleMenu(parent=self)
-        self._menu.aboutToHide.connect(self._on_menu_about_to_hide)
         self._menu_hidden = QElapsedTimer()
         self.clicked.connect(self.show_popup)
 
@@ -144,15 +224,7 @@ class AppleDropDown(QPushButton):
 
     def _on_menu_about_to_hide(self) -> None:
         self._menu_hidden.start()
-        self._set_open(False)
-
-    def _set_open(self, is_open: bool) -> None:
-        """展开期间按钮保持激活外观。"""
-        if bool(self.property("open")) != is_open:
-            self.setProperty("open", is_open)
-            self.style().unpolish(self)
-            self.style().polish(self)
-            self.update()
+        super()._on_menu_about_to_hide()
 
     def show_popup(self) -> None:
         """在按钮下方弹出选项，并高亮当前项，方向键从当前项开始移动。"""
@@ -162,9 +234,7 @@ class AppleDropDown(QPushButton):
         btn_width = self.width()
         menu_hint = self._menu.sizeHint()
         self._menu.setMinimumWidth(max(btn_width, menu_hint.width()))
-        global_pos = self.mapToGlobal(QPoint(0, self.height() + 4))
-        self._set_open(True)
-        self._menu.popup(global_pos)
+        self.popup_menu(self._menu)
         if 0 <= self._current_index < len(self._items):
             self._menu.setActiveAction(self._items[self._current_index]["action"])
 
@@ -337,44 +407,10 @@ class AppleDropDown(QPushButton):
         super().keyPressEvent(event)
 
     def minimumSizeHint(self) -> QSize:
-        hint = super().minimumSizeHint()
+        hint = QPushButton.minimumSizeHint(self)
         if self._flat:
             return hint
         metrics = self.fontMetrics()
         chrome = hint.width() - metrics.horizontalAdvance(self.text())
         floor = chrome + metrics.horizontalAdvance("…") + self._MIN_VISIBLE_CHARS * metrics.averageCharWidth()
         return QSize(min(hint.width(), floor), hint.height())
-
-    def _button_option(self) -> QStyleOptionButton:
-        """空间不足时文本右侧省略；sizeHint 仍按完整文本计算。"""
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        width = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self).width()
-        note = self._shown_note()
-        if note:
-            width -= self.fontMetrics().horizontalAdvance(note) + px(SPACING_SM)
-        # 按钮会把 & 当作助记符，所选项的文字按原样显示
-        option.text = self.fontMetrics().elidedText(
-            self.text(), Qt.TextElideMode.ElideRight, max(0, width)).replace("&", "&&")
-        return option
-
-    def event(self, event: QEvent) -> bool:
-        if (event.type() == QEvent.Type.ToolTip and not self._flat and not self.toolTip()
-                and self._button_option().text.replace("&&", "&") != self.text()):
-            QToolTip.showText(event.globalPos(), self.text(), self)
-            return True
-        return super().event(event)
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QStylePainter(self)
-        painter.drawControl(QStyle.ControlElement.CE_PushButton, self._button_option())
-        arrow = QRect(self.width() - _ICON - px(SPACING_SM), (self.height() - _ICON) // 2, _ICON, _ICON)
-        mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
-        themed_icon("chevron-down", role="text_caption").paint(painter, arrow, Qt.AlignmentFlag.AlignCenter, mode)
-        note = self._shown_note()
-        if note:
-            tokens = get_theme_tokens()
-            painter.setPen(to_qcolor(tokens["text_caption" if self.isEnabled() else "text_disabled"]))
-            painter.drawText(QRect(0, 0, arrow.left() - px(SPACING_SM), self.height()),
-                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, note)
-        painter.end()

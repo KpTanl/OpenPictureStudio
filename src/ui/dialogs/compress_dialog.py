@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QListWidget, 
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_SM, SPACING_XL, px
 from ..base_window import BaseDialog
-from ..widgets.apple_button import AppleBrandButton, AppleButton, AppleCompactButton
+from ..widgets.apple_button import AppleBrandButton, AppleButton, AppleGhostButton
 from ..widgets.apple_dropdown import AppleDropDown
 from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.setting_row import SettingRow, SettingSection, plain_label
@@ -170,7 +170,7 @@ class ImageProcessingDialog(BaseDialog):
         self.input_edit = QLineEdit()
         self.input_edit.textChanged.connect(self._on_input_changed)
         self.source_row = self.source_group.add_row(SettingRow(self.source_group, leading=self.input_edit))
-        self.btn_browse = AppleCompactButton()
+        self.btn_browse = AppleGhostButton(compact=True)
         self.btn_browse.clicked.connect(self._browse_input)
         self.source_row.add_control(self.btn_browse)
         root_layout.addWidget(self.source_group)
@@ -229,9 +229,9 @@ class ImageProcessingDialog(BaseDialog):
         batch_buttons = QHBoxLayout()
         batch_buttons.setContentsMargins(0, px(SPACING_SM), 0, 0)
         batch_buttons.setSpacing(px(SPACING_SM))
-        self.btn_add = AppleCompactButton()
+        self.btn_add = AppleGhostButton(compact=True)
         self.btn_add.clicked.connect(self._add_multi_files)
-        self.btn_clear = AppleCompactButton()
+        self.btn_clear = AppleGhostButton(compact=True)
         self.btn_clear.clicked.connect(self._clear_list)
         batch_buttons.addWidget(self.btn_add)
         batch_buttons.addWidget(self.btn_clear)

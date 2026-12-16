@@ -5,11 +5,10 @@ from PySide6.QtGui import QDesktopServices, QTextDocument
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
                             QTextBrowser, QVBoxLayout, QWidget)
 
-from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_LG, SPACING_MD, SPACING_SM, px
+from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM, px
 from ...application.assistant_tools import LOCKS, TOOLS, grouped
 from ..edit_descriptions import parameter_name, value_text
-from ..icons import themed_icon
-from .apple_button import AppleCompactButton, AppleGhostButton, AppleIconButton
+from .apple_button import AppleGhostButton, AppleIconButton
 from .change_card import ChangeCard, ChangeRow
 from .collapsible_card import CollapsibleCard
 from .empty_state import EmptyState
@@ -234,20 +233,16 @@ class AssistantMessage(QWidget):
         actions = QHBoxLayout(self.actions)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(px(SPACING_SM))
-        self.primary_action = AppleGhostButton(parent=self.actions)
-        self.primary_action.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.primary_action = AppleGhostButton(parent=self.actions, compact=True)
         self.primary_action.clicked.connect(lambda: self.action_requested.emit(
             self._id, "edit" if self._message["role"] == "user" else "copy"))
-        self.retry = AppleGhostButton(parent=self.actions)
-        self.retry.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.retry = AppleGhostButton(parent=self.actions, compact=True)
         self.retry.clicked.connect(lambda: self.action_requested.emit(self._id, "retry"))
-        self.plan = AppleGhostButton(parent=self)
-        self.plan.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.plan = AppleGhostButton(parent=self, compact=True)
         self.plan.clicked.connect(lambda: self.action_requested.emit(self._id, "apply_plan"))
-        self.settings = AppleGhostButton(parent=self)
-        self.settings.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.settings = AppleGhostButton(parent=self, compact=True)
         self.settings.clicked.connect(lambda: self.action_requested.emit(self._id, "settings"))
-        self.more = AppleIconButton(themed_icon("dots"), CONTROL_HEIGHT_COMPACT, self.actions)
+        self.more = AppleIconButton("dots", AppleIconButton.COMPACT, self.actions)
         self.more.clicked.connect(lambda: self.action_requested.emit(self._id, "more"))
         for button in (self.plan, self.settings):
             column.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
@@ -419,28 +414,28 @@ class AssistantRunCard(QWidget):
         self.usage.setObjectName("mutedText")
         self.usage.setWordWrap(True)
         layout.addWidget(self.usage)
-        self.compare = AppleCompactButton(parent=self)
+        self.compare = AppleGhostButton(parent=self, compact=True)
         self.compare.setCheckable(True)
         self.compare.clicked.connect(lambda: self._request("compare"))
         layout.addWidget(self.compare)
-        self.save_style = AppleCompactButton(parent=self)
+        self.save_style = AppleGhostButton(parent=self, compact=True)
         self.save_style.clicked.connect(lambda: self._request("save_style"))
         layout.addWidget(self.save_style)
         actions = QHBoxLayout()
         actions.setSpacing(px(SPACING_SM))
-        self.undo = AppleCompactButton(parent=self)
+        self.undo = AppleGhostButton(parent=self, compact=True)
         self.undo.clicked.connect(lambda: self._request("undo_adjustment"))
-        self.redo = AppleCompactButton(parent=self)
+        self.redo = AppleGhostButton(parent=self, compact=True)
         self.redo.clicked.connect(lambda: self._request("redo_adjustment"))
-        self.stop = AppleCompactButton(parent=self)
+        self.stop = AppleGhostButton(parent=self, compact=True)
         self.stop.clicked.connect(lambda: self._request("stop"))
-        self.retry = AppleCompactButton(parent=self)
+        self.retry = AppleGhostButton(parent=self, compact=True)
         self.retry.clicked.connect(lambda: self.action_requested.emit(self._messages[0]["id"],
             "continue" if self._run.get("reason") in ("max_calls", "time_limit", "interrupted") else "retry"))
         for button in (self.undo, self.redo, self.stop, self.retry):
             actions.addWidget(button)
-        self.batch_undo = AppleCompactButton(parent=self)
-        self.batch_redo = AppleCompactButton(parent=self)
+        self.batch_undo = AppleGhostButton(parent=self, compact=True)
+        self.batch_redo = AppleGhostButton(parent=self, compact=True)
         self.batch_undo.clicked.connect(lambda: self._request("batch_undo"))
         self.batch_redo.clicked.connect(lambda: self._request("batch_redo"))
         actions.addWidget(self.batch_undo)

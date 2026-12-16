@@ -3,11 +3,12 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import Qt, QSignalBlocker, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from resources.styles.semantic_colors import MIXER_CHANNEL_COLORS, mixer_track_colors
-from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_MD, SPACING_SM, SPACING_XS, px
-from .apple_button import AppleCompactButton
+from resources.styles.semantic_colors import MIXER_CHANNEL_COLORS, color_channels, mixer_track_colors
+from resources.styles.theme_variables import SPACING_MD, SPACING_SM, SPACING_XS, px
+from .apple_button import AppleGhostButton
+from .color_swatch import ColorSwatch
 from .parameter_row import ParameterRow, ParameterSpec
 from ...core.mixer_sampling import hue_of_rgb8, nearest_mixer_channel
 
@@ -56,7 +57,7 @@ class ColorMixerWidget(QWidget):
         self._values: dict[str, dict[str, int]] = {
             ch[0]: {"hue": 0, "sat": 0, "lum": 0} for ch in _MIXER_CHANNELS
         }
-        self._channel_buttons: dict[str, QPushButton] = {}
+        self._channel_buttons: dict[str, ColorSwatch] = {}
         self._rows: dict[str, ParameterRow] = {}
         self._init_ui()
 
@@ -67,17 +68,14 @@ class ColorMixerWidget(QWidget):
 
         # 8色选择行
         btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(px(SPACING_SM))
+        btn_layout.setSpacing(px(SPACING_XS))
         btn_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         for key, i18n_k, fallback in _MIXER_CHANNELS:
-            btn = QPushButton()
-            btn.setObjectName("mixerChannelDot")
-            btn.setProperty("channel", key)
-            btn.setCheckable(True)
+            btn = ColorSwatch(self, circular=True, checkable=True)
+            btn.set_color(color_channels(MIXER_CHANNEL_COLORS[key])[:3])
             btn.setChecked(key == "red")
-            btn.setFixedSize(CONTROL_HEIGHT_COMPACT, CONTROL_HEIGHT_COMPACT)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(self._tr(i18n_k, fallback))
+            btn.setAccessibleName(btn.toolTip())
             btn.clicked.connect(lambda checked, ch=key: self._on_channel_selected(ch))
             btn_layout.addWidget(btn)
             self._channel_buttons[key] = btn
@@ -92,13 +90,13 @@ class ColorMixerWidget(QWidget):
         header_row.addWidget(self._ch_title_label)
         header_row.addStretch()
 
-        self._btn_eyedropper = AppleCompactButton(self._tr("color_adjust.mixer.eyedropper", "Pick Color"))
+        self._btn_eyedropper = AppleGhostButton(self._tr("color_adjust.mixer.eyedropper", "Pick Color"), compact=True)
         self._btn_eyedropper.setCheckable(True)
         self._btn_eyedropper.setToolTip(self._tr("color_adjust.mixer.eyedropper_tip", "Click the photo to select the channel of its color before the mixer"))
         self._btn_eyedropper.toggled.connect(self._on_eyedropper_toggled)
         header_row.addWidget(self._btn_eyedropper)
 
-        self._btn_reset_ch = AppleCompactButton(self._tr("color_adjust.mixer.reset_channel", "Reset Channel"))
+        self._btn_reset_ch = AppleGhostButton(self._tr("color_adjust.mixer.reset_channel", "Reset Channel"), compact=True)
         self._btn_reset_ch.clicked.connect(self._on_reset_current_channel)
         header_row.addWidget(self._btn_reset_ch)
         layout.addLayout(header_row)
@@ -121,7 +119,9 @@ class ColorMixerWidget(QWidget):
         for key, i18n_k, fallback in _MIXER_CHANNELS:
             if key == self._current_channel:
                 self._ch_title_label.setText(self._tr(i18n_k, fallback))
-            self._channel_buttons[key].setToolTip(self._tr(i18n_k, fallback))
+            button = self._channel_buttons[key]
+            button.setToolTip(self._tr(i18n_k, fallback))
+            button.setAccessibleName(button.toolTip())
         self._update_eyedropper_text()
         self._btn_reset_ch.setText(self._tr("color_adjust.mixer.reset_channel", "Reset Channel"))
         for row in self._rows.values():

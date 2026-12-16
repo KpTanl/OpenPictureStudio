@@ -417,7 +417,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         right_layout = QVBoxLayout(self.right_sidebar)
         right_layout.setContentsMargins(0, margin, 0, 0)
         right_layout.setSpacing(px(SPACING_SM))
-        self.sidebar_tabs = AppleSegmentedControl(self.right_sidebar)
+        self.sidebar_tabs = AppleSegmentedControl(self.right_sidebar, tabs=True)
         self.sidebar_tabs.add_segments([self._tr("assistant.adjust", "Adjust"), self._tr("history.title", "History"),
                                         self._tr("assistant.title", "AI Assistant")])
         tabs_layout = QVBoxLayout()

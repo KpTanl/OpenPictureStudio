@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QSize
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QInputDialog,
-                             QLabel, QLineEdit, QScrollArea, QSpinBox, QTabWidget,
+                             QLabel, QLineEdit, QScrollArea, QTabWidget,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_XL, px
@@ -17,6 +17,7 @@ from ..base_window import BaseDialog
 from ..image_viewer import ImageViewer
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
+from ..widgets.apple_spin_box import AppleSpinBox
 
 
 class PhotoExportDialog(BaseDialog):
@@ -69,7 +70,7 @@ class PhotoExportDialog(BaseDialog):
             self._format.addItem(info.label, info.extension)
         self._format.activated.connect(self._format_changed)
         field("format", self._format)
-        self._quality = QSpinBox(self)
+        self._quality = AppleSpinBox(self)
         self._quality.setRange(*IMAGE_QUALITY_RANGE)
         field("quality", self._quality)
         self._width, self._height = QLineEdit(self), QLineEdit(self)

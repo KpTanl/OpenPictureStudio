@@ -4,7 +4,7 @@ from PySide6.QtCore import QByteArray, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from resources.styles.theme_variables import ASSISTANT_REFERENCE_EDGE, CONTROL_HEIGHT_COMPACT, SPACING_SM, px
+from resources.styles.theme_variables import ASSISTANT_REFERENCE_EDGE, SPACING_SM, px
 from ..icons import themed_icon
 from .apple_button import AppleIconButton
 from .tooltip import set_tooltip
@@ -53,7 +53,7 @@ class AssistantReference(QWidget):
         column.addWidget(self.name)
         column.addWidget(self.note)
         layout.addLayout(column, 1)
-        self.remove = AppleIconButton(themed_icon("x"), CONTROL_HEIGHT_COMPACT, self)
+        self.remove = AppleIconButton("x", AppleIconButton.COMPACT, self)
         self.remove.clicked.connect(self.removed)
         self.remove.setVisible(removable)
         layout.addWidget(self.remove)

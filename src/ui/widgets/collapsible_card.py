@@ -5,36 +5,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, SPACING_XS, px
-from ..icons import themed_icon
-from .modified_dot import DOT_RADIUS, draw_modified_dot
-
-_ARROW_SIZE = 16
-
-
-class _HeaderButton(QPushButton):
-    """标题按钮，需要时在右端画「有改动」的圆点。"""
-
-    marked = False
-
-    def set_marked(self, marked: bool) -> None:
-        if marked != self.marked:
-            self.marked = marked
-            self.update()
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        if self.marked:
-            draw_modified_dot(self, QPointF(self.width() - px(SPACING_XS) - DOT_RADIUS, self.height() / 2))
+from .navigation_button import DisclosureButton
 
 
 class CollapsibleCard(QFrame):
     toggled = Signal(bool)
 
-    def __init__(self, title: str, parent=None, is_expanded: bool = True):
+    def __init__(self, title: str, parent=None, is_expanded: bool = True, *, tall: bool = False):
         super().__init__(parent)
         self._is_expanded = is_expanded
         self._modified = False
@@ -52,12 +33,8 @@ class CollapsibleCard(QFrame):
         self._header_layout.setContentsMargins(0, 0, 0, 0)
         self._header_layout.setSpacing(px(SPACING_XS))
 
-        self._header_btn = _HeaderButton(self._header)
+        self._header_btn = DisclosureButton(self._header, tall=tall)
         self.set_title(title)
-        self._header_btn.setObjectName("collapsibleHeaderBtn")
-        self._header_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._header_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._header_btn.setIconSize(QSize(_ARROW_SIZE, _ARROW_SIZE))
         self._header_btn.clicked.connect(self.toggle)
         self._header_layout.addWidget(self._header_btn, 1)
         layout.addWidget(self._header)
@@ -105,8 +82,7 @@ class CollapsibleCard(QFrame):
     def _sync_expanded(self):
         self._content_widget.setVisible(self._is_expanded)
         self._header_btn.set_marked(self._modified and not self._is_expanded)
-        self._header_btn.setIcon(
-            themed_icon("chevron-down" if self._is_expanded else "chevron-right", role="text_caption"))
+        self._header_btn.set_expanded(self._is_expanded)
 
     def add_widget(self, widget: QWidget, stretch: int = 0):
         self._content_layout.addWidget(widget, stretch)

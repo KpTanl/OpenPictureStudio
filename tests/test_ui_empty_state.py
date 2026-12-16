@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.i18n import TranslationService, get_translation_service, set_translation_service  # noqa: E402
 from src.ui.theme import ThemeManager, get_theme_tokens, to_qcolor  # noqa: E402
-from src.ui.widgets.apple_button import ApplePrimaryButton  # noqa: E402
+from src.ui.widgets.apple_button import AppleGhostButton  # noqa: E402
 from src.ui.widgets.empty_state import EmptyState  # noqa: E402
 
 THEMES = ("dark", "light", "beige")
@@ -74,16 +74,17 @@ def test_shows_a_sentence_and_hides_what_it_was_not_given(theme):
     empty.close()
 
 
-def test_actions_report_their_keys_and_only_the_first_is_filled(theme):
+def test_actions_report_their_keys_and_look_the_same(theme):
     empty = _shown(EmptyState("photo", actions=("open_file", "open_folder"), drop_target=True))
     empty.set_text("把图片或文件夹拖到这里")
     empty.set_action_text("open_file", "打开图片")
     empty.set_action_text("open_folder", "打开文件夹")
+    QApplication.processEvents()
     seen = []
     empty.action_triggered.connect(seen.append)
     first, second = empty.action_button("open_file"), empty.action_button("open_folder")
     assert (first.text(), second.text()) == ("打开图片", "打开文件夹")
-    assert isinstance(first, ApplePrimaryButton) and not isinstance(second, ApplePrimaryButton)
+    assert type(first) is type(second) is AppleGhostButton and first.width() == second.width()
     assert first.geometry().right() < second.geometry().left()
     QTest.mouseClick(second, Qt.MouseButton.LeftButton)
     QTest.mouseClick(first, Qt.MouseButton.LeftButton)

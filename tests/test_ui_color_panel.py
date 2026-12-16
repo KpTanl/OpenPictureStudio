@@ -89,7 +89,7 @@ def test_look_row_and_quick_buttons_follow_the_language(panel, language):
     assert look._label.text() == language.translate("color_adjust.look.label")
     assert widget._btn_auto.text() == language.translate("color_adjust.mode.auto")
     assert widget._group_cards["curves"].title() == language.translate("color_adjust.group.curves")
-    assert widget._curve_channels._chips["g"].text() == language.translate("color_adjust.curves.green")
+    assert widget._curve_channels._segments[2]["text"] == language.translate("color_adjust.curves.green")
     assert widget._parameter_rows["contrast_amt"].label() == language.translate("color_adjust.slider.contrast_amt")
     assert not changes
     top = [widget, look, *look.findChildren(QWidget),
@@ -98,15 +98,16 @@ def test_look_row_and_quick_buttons_follow_the_language(panel, language):
     assert not any(child.styleSheet() for child in top)
 
 
-def test_curve_channel_chips_choose_which_curve_is_edited(panel):
+def test_curve_channel_segments_choose_which_curve_is_edited(panel):
     widget, changes = panel
     widget._group_cards["curves"].set_expanded(True)
-    chips, curve = widget._curve_channels, widget._curves_widget
-    assert chips.current() == "rgb" and curve.active_channel() == "rgb"
-    assert [chips._chips[channel].text() for channel in CURVE_CHANNELS] == ["RGB", "红", "绿", "蓝"]
+    QApplication.processEvents()
+    channels, curve = widget._curve_channels, widget._curves_widget
+    assert channels.currentData() == "rgb" and curve.active_channel() == "rgb"
+    assert [segment["text"] for segment in channels._segments] == ["RGB", "红", "绿", "蓝"]
 
     # 切换通道是界面状态，不是参数
-    QTest.mouseClick(chips._chips["r"], Qt.MouseButton.LeftButton)
+    QTest.mouseClick(channels, Qt.MouseButton.LeftButton, pos=channels._segment_rect(1).center().toPoint())
     assert curve.active_channel() == "r" and not changes
 
     rect = curve._graph_rect()
@@ -120,7 +121,7 @@ def test_curve_channel_chips_choose_which_curve_is_edited(panel):
     widget.restore_params({**widget.parameters, "curves": None})
     assert len(changes) == count and curve.get_curves()["r"] == _IDENTITY
     # 回填不改变正在看的通道
-    assert curve.active_channel() == "r" and chips.current() == "r"
+    assert curve.active_channel() == "r" and channels.currentData() == "r"
 
 
 def test_a_single_channel_curve_only_moves_that_channel():

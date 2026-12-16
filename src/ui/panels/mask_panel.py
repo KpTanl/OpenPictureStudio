@@ -9,7 +9,6 @@ from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM,
 from ...core.local_masks import MASK_LIMIT, LOCAL_UI_FIELDS, EFFECTIVE_RANGES, local_ui_values
 from ...core.mask_components import COMPONENT_LIMIT, NODE_COMPONENT_LIMIT, POINT_LIMIT, brush_strokes
 from ..base_window import BaseDialog
-from ..icons import themed_icon
 from ..widgets.apple_button import AppleButton, AppleGhostButton, AppleIconButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleMenu
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
@@ -129,7 +128,7 @@ class MaskPanel(QWidget):
         head = QHBoxLayout()
         self._list_title = _section_title(self)
         self._new = AppleButton(parent=self)
-        self._new.setIcon(themed_icon("plus"))
+        self._new.set_icon_name("plus")
         self._new.clicked.connect(lambda: self._area_menu(self._new, "add", None))
         head.addWidget(self._list_title, 1)
         head.addWidget(self._new)
@@ -224,8 +223,8 @@ class MaskPanel(QWidget):
         areas.addWidget(self._areas_empty)
         actions = QHBoxLayout()
         self._add, self._subtract = AppleButton(parent=self._areas), AppleButton(parent=self._areas)
-        self._add.setIcon(themed_icon("plus"))
-        self._subtract.setIcon(themed_icon("minus"))
+        self._add.set_icon_name("plus")
+        self._subtract.set_icon_name("minus")
         self._add.clicked.connect(lambda: self._area_menu(self._add, "add", self._selected))
         self._subtract.clicked.connect(lambda: self._area_menu(self._subtract, "subtract", self._selected))
         actions.addWidget(self._add, 1)
@@ -471,11 +470,11 @@ class MaskPanel(QWidget):
                 row.clicked.connect(lambda _index, item=identity, widget=row: (self.selected.emit(item), widget.setFocus()))
                 row.double_clicked.connect(lambda _index, item=identity: (self.selected.emit(item), self._begin_rename()))
                 enabled = mask.get("enabled", True)
-                toggle = AppleIconButton(themed_icon("eye" if enabled else "eye-off"), parent=host)
+                toggle = AppleIconButton("eye" if enabled else "eye-off", parent=host)
                 set_tooltip(toggle, self._tr("mask.turn_off" if enabled else "mask.turn_on"))
                 toggle.clicked.connect(lambda _checked=False, item=identity, value=not enabled:
                                        self.edit_requested.emit("enabled", (item, value)))
-                more = AppleIconButton(themed_icon("dots"), parent=host)
+                more = AppleIconButton("dots", parent=host)
                 more.clicked.connect(lambda _checked=False, item=identity, btn=more: self._mask_menu(item, btn))
                 bar.addWidget(row, 1)
                 bar.addWidget(toggle)
@@ -509,11 +508,11 @@ class MaskPanel(QWidget):
                 row.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
                 row.installEventFilter(self)
                 row.clicked.connect(lambda _index, identity=item["id"], widget=row: (self.component_selected.emit(identity), widget.setFocus()))
-                toggle = AppleIconButton(themed_icon("eye" if item["enabled"] else "eye-off"), parent=host)
+                toggle = AppleIconButton("eye" if item["enabled"] else "eye-off", parent=host)
                 set_tooltip(toggle, self._tr("mask.area_off" if item["enabled"] else "mask.area_on"))
                 toggle.clicked.connect(lambda _checked=False, identity=item["id"], value=not item["enabled"]:
                                        self.edit_requested.emit("component_enabled", (identity, value)))
-                more = AppleIconButton(themed_icon("dots"), parent=host)
+                more = AppleIconButton("dots", parent=host)
                 more.clicked.connect(lambda _checked=False, identity=item["id"], button=more: self._component_menu(identity, button))
                 bar.addWidget(row, 1)
                 bar.addWidget(toggle)

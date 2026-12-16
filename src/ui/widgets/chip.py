@@ -11,17 +11,22 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QGridLayout, QPushButton, QSizePolicy, QWidget
 
 from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_SM, px
+from ..icons import themed_icon
 from .apple_button import bold_text_extra
 
 
 class Chip(QPushButton):
-    def __init__(self, text: str = "", parent: Optional[QWidget] = None, *, checkable: bool = False):
+    def __init__(self, text: str = "", parent: Optional[QWidget] = None, *, checkable: bool = False, flat: bool = False):
         super().__init__(text.replace("&", "&&"), parent)
         self.setObjectName("chip")
+        self.setProperty("flat", flat)
         self.setCheckable(checkable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+
+    def set_icon_name(self, name: str) -> None:
+        self.setIcon(themed_icon(name, checked_role="accent"))
 
     def setText(self, text: str) -> None:
         super().setText(text.replace("&", "&&"))
@@ -43,9 +48,10 @@ class ChipGroup(QWidget):
 
     current_changed = Signal(str)
 
-    def __init__(self, columns: int = 0, parent: Optional[QWidget] = None):
+    def __init__(self, columns: int = 0, parent: Optional[QWidget] = None, *, flat: bool = False):
         super().__init__(parent)
         self._columns = columns
+        self._flat = flat
         self._chips: dict[str, Chip] = {}
         self._current = ""
         self._group = QButtonGroup(self)
@@ -67,7 +73,7 @@ class ChipGroup(QWidget):
         self._chips = {}
         self._current = ""
         for index, (key, text) in enumerate(items):
-            chip = Chip(text, self, checkable=True)
+            chip = Chip(text, self, checkable=True, flat=self._flat)
             self._chips[key] = chip
             self._group.addButton(chip)
             if self._columns > 0:

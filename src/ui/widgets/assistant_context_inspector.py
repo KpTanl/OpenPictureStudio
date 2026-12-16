@@ -3,7 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from resources.styles.theme_variables import (ASSISTANT_CONTEXT_EDIT_HEIGHT, CONTROL_HEIGHT_COMPACT,
+from resources.styles.theme_variables import (ASSISTANT_CONTEXT_EDIT_HEIGHT,
                                               SPACING_MD, SPACING_SM, px)
 from .apple_button import AppleGhostButton
 from .apple_choice import AppleCheckBox
@@ -41,8 +41,7 @@ class ContextInspector(QScrollArea):
         header = QHBoxLayout()
         self.title = QLabel(content)
         self.title.setObjectName("toolSidebarTitle")
-        self.close = AppleGhostButton(parent=content)
-        self.close.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.close = AppleGhostButton(parent=content, compact=True)
         self.close.clicked.connect(self.close_requested)
         header.addWidget(self.title, 1)
         header.addWidget(self.close)

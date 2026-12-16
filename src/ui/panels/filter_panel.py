@@ -23,10 +23,11 @@ from ...core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..dialogs.name_dialog import ask_name
 from ..services.filter_controller import FILTER_APPLY, NONE, FilterController
 from ..widgets.action_button import plain_action_text
-from ..widgets.apple_button import AppleCompactButton
+from ..widgets.apple_button import AppleGhostButton
 from ..widgets.apple_menu import AppleMenu
 from ..widgets.collapsible_card import CollapsibleCard
-from ..widgets.filter_browser import FilterBrowser, FilterCard
+from ..widgets.filter_browser import FilterBrowser
+from ..widgets.preview_card import PreviewCard
 from ..widgets.message_dialog import confirm_destructive
 from ..widgets.segmented_control import AppleSegmentedControl
 
@@ -98,7 +99,7 @@ class FilterPanel(BaseToolPanel):
         self._shown = NONE  # 卡片上是哪个滤镜的缩略图
         strength = self.contract_row("strength", "Strength", self._on_value_edited)
         strength.set_inline()
-        self._current = FilterCard(strength, self)
+        self._current = PreviewCard(strength, self)
         self._current.clicked.connect(self._set_browser_open)
         self._current.cleared.connect(self.reset)
         layout.addWidget(self._current)
@@ -122,12 +123,11 @@ class FilterPanel(BaseToolPanel):
         self._effects_label = QLabel(self)
         self._effects_label.setObjectName("filterTitle")
         effects.addWidget(self._effects_label, 1)
-        self._save_button = AppleCompactButton(parent=self)
+        self._save_button = AppleGhostButton(parent=self, compact=True)
         self._save_button.clicked.connect(self._on_save)
         effects.addWidget(self._save_button)
         layout.addLayout(effects)
         groups = QWidget(self)
-        groups.setObjectName("filterEffects")
         group_layout = QVBoxLayout(groups)
         group_layout.setContentsMargins(0, 0, 0, 0)
         group_layout.setSpacing(0)
@@ -163,7 +163,7 @@ class FilterPanel(BaseToolPanel):
         self.retranslate_ui()
 
     def _card(self, title_key, title, keys):
-        card = CollapsibleCard("", self, is_expanded=False)
+        card = CollapsibleCard("", self, is_expanded=False, tall=True)
         self._cards.append((card, title_key, title))
         self.track_group(card, lambda: self.rows_modified(keys))
         return card

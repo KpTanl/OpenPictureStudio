@@ -12,16 +12,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from resources.styles.semantic_colors import BRAND_GRADIENT  # noqa: E402
+from resources.styles.semantic_colors import BRAND_GRADIENT, mix  # noqa: E402
 from resources.styles.theme_variables import (CONTROL_HEIGHT, CONTROL_HEIGHT_COMPACT, TOOL_BUTTON_SIZE,  # noqa: E402
                                               get_theme_qss)
 from src.ui.theme import ThemeManager, get_theme_tokens  # noqa: E402
-from src.ui.widgets import (AppleBrandButton, AppleButton, AppleCompactButton, AppleDestructiveButton,  # noqa: E402
-                            AppleGhostButton, AppleIconButton, ApplePrimaryButton, AppleSegmentedControl)
+from src.ui.widgets import (AppleBrandButton, AppleButton, AppleDestructiveButton,  # noqa: E402
+                            AppleGhostButton, AppleIconButton, ApplePrimaryButton, AppleSegmentedControl,
+                            AppleTintedButton)
 
 THEMES = ("dark", "light", "beige")
-TEXT_BUTTONS = (AppleBrandButton, ApplePrimaryButton, AppleButton, AppleGhostButton, AppleDestructiveButton)
-ALL_BUTTONS = (*TEXT_BUTTONS, AppleCompactButton, AppleIconButton)
+TEXT_BUTTONS = (AppleBrandButton, ApplePrimaryButton, AppleButton, AppleGhostButton,
+                AppleTintedButton, AppleDestructiveButton)
+ALL_BUTTONS = (*TEXT_BUTTONS, AppleIconButton)
 
 
 @pytest.fixture
@@ -74,7 +76,7 @@ def test_buttons_carry_no_inline_style(theme, cls):
 def test_button_heights_follow_the_scale(theme):
     hosts = [_shown(cls("示例")) for cls in TEXT_BUTTONS]
     assert [host.children()[0].height() for host in hosts] == [CONTROL_HEIGHT] * len(TEXT_BUTTONS)
-    assert AppleCompactButton("示例").height() == CONTROL_HEIGHT_COMPACT
+    assert AppleGhostButton("示例", compact=True).height() == CONTROL_HEIGHT_COMPACT
     icon = AppleIconButton()
     assert (icon.width(), icon.height()) == (TOOL_BUTTON_SIZE, TOOL_BUTTON_SIZE)
 
@@ -93,11 +95,12 @@ def test_filled_buttons_take_their_color_from_the_theme_and_follow_changes(theme
     host.close()
 
 
-def test_secondary_and_text_buttons_show_the_surface_behind_them(theme):
-    for cls in (AppleButton, AppleGhostButton):
+def test_secondary_buttons_sit_on_a_neutral_fill_and_text_buttons_show_the_surface(theme):
+    tokens = get_theme_tokens()
+    for cls, color in ((AppleButton, mix(tokens["surface"], tokens["control"], 0.88)), (AppleGhostButton, tokens["surface"])):
         button = cls("示例")
         host = _shown(button, 120)
-        assert _pixel(button, 8, button.height() // 2) == QColor(get_theme_tokens()["surface"]).name()
+        assert _pixel(button, 8, button.height() // 2) == QColor(color).name()
         host.close()
 
 

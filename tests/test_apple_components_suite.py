@@ -9,7 +9,6 @@ from src.ui.widgets import (
     AppleBrandButton,
     AppleButton,
     ApplePrimaryButton,
-    AppleCompactButton,
     AppleGhostButton,
     AppleSegmentedControl,
     AppleSlider,
@@ -31,13 +30,13 @@ def test_apple_button_hierarchy(qapp):
     """验证 AppleButton 家族层级、对象名与光标。"""
     btn_std = AppleButton("Standard")
     btn_pri = ApplePrimaryButton("Primary")
-    btn_cpt = AppleCompactButton("Compact")
+    btn_cpt = AppleGhostButton("Compact", compact=True)
     btn_gst = AppleGhostButton("Ghost")
 
     try:
         assert btn_std.objectName() == "appleButton"
         assert btn_pri.objectName() == "applePrimaryButton"
-        assert btn_cpt.objectName() == "appleCompactButton"
+        assert btn_cpt.objectName() == "appleGhostButton" and btn_cpt.property("compact")
         assert btn_gst.objectName() == "appleGhostButton"
 
         from resources.styles.theme_variables import CONTROL_HEIGHT, CONTROL_HEIGHT_COMPACT
@@ -136,7 +135,7 @@ def test_image_processing_dialog_components(qapp):
         assert isinstance(dlg.format_combo, AppleDropDown) and dlg.format_combo.currentData() == "png"
         assert isinstance(dlg.quality_slider, AppleSlider) and dlg.quality_row.value() == 95
         assert isinstance(dlg.btn_action, AppleBrandButton)
-        assert isinstance(dlg.btn_clear, AppleCompactButton)
+        assert isinstance(dlg.btn_clear, AppleGhostButton) and dlg.btn_clear.property("compact")
     finally:
         dlg.close()
 
@@ -272,17 +271,18 @@ def test_image_processing_dialog_status_and_quality_projection(qapp):
 
 
 def test_settings_dialog_shortcut_compact_buttons(qapp):
-    """验证 SettingsDialog 中快捷键列表的所有重置按钮规范均为 AppleCompactButton。"""
+    """验证 SettingsDialog 中快捷键列表的所有重置按钮规范均为紧凑文字按钮。"""
     from src.ui.dialogs.settings_dialog import SettingsValues
     from src.ui.window_actions import ShortcutRow
     dlg = SettingsDialog(values=SettingsValues(shortcuts=(
         ShortcutRow("File/Open File", "File", "Open Files", "Ctrl+O", "Ctrl+O"),
         ShortcutRow("Edit/Manual Crop", "Edit", "Crop", "", "Ctrl+Shift+C"))))
     try:
-        compact_buttons = dlg.findChildren(AppleCompactButton)
+        compact_buttons = [reset for _, _, reset in dlg._shortcut_widgets.values()]
         assert len(compact_buttons) > 0
         from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT
         for b in compact_buttons:
+            assert isinstance(b, AppleGhostButton) and b.property("compact")
             assert b.height() == CONTROL_HEIGHT_COMPACT
             assert not b.styleSheet()
     finally:

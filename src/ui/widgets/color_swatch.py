@@ -18,9 +18,12 @@ _WIDTH = 44
 
 
 class ColorSwatch(QAbstractButton):
-    def __init__(self, parent: Optional[QWidget] = None):
+    def __init__(self, parent: Optional[QWidget] = None, *, circular: bool = False, checkable: bool = False):
         super().__init__(parent)
         self._color = (255, 255, 255)
+        self._circular = circular
+        self.setCheckable(checkable)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -36,7 +39,7 @@ class ColorSwatch(QAbstractButton):
             self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(_WIDTH, CONTROL_HEIGHT_COMPACT)
+        return QSize(CONTROL_HEIGHT_COMPACT if self._circular else _WIDTH, CONTROL_HEIGHT_COMPACT)
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -45,12 +48,21 @@ class ColorSwatch(QAbstractButton):
         tokens = get_theme_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        focused = self.hasFocus()
-        border = to_qcolor(tokens["accent" if focused else "hairline_solid"])
-        painter.setPen(QPen(border, 2 if focused else 1))
-        painter.setBrush(QColor(*self._color))
         if not self.isEnabled():
             painter.setOpacity(0.4)
-        radius = px(RADIUS_SMALL)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), radius, radius)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        role = "accent" if self.hasFocus() else "text_primary" if self.isChecked() else "control_border"
+        border = QPen(to_qcolor(tokens[role]), 2 if self.hasFocus() or self.isChecked() else 1)
+        if self._circular:
+            if self.isChecked() or self.hasFocus() or (self.isEnabled() and self.underMouse()):
+                painter.setPen(border)
+                painter.drawEllipse(rect)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(*self._color))
+            painter.drawEllipse(rect.adjusted(3, 3, -3, -3))
+        else:
+            painter.setPen(border)
+            painter.setBrush(QColor(*self._color))
+            radius = px(RADIUS_SMALL)
+            painter.drawRoundedRect(rect, radius, radius)
         painter.end()

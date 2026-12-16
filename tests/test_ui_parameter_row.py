@@ -227,9 +227,10 @@ def test_mixer_rows_follow_the_channel_without_reporting_edits(theme):
     assert len(mixer.edit_controls()) == 3
 
 
-def test_mixer_channel_dots_are_colored_by_the_stylesheet(theme):
+def test_mixer_channel_swatches_show_the_channel_colors(theme):
     mixer = ColorMixerWidget(lambda key, fallback=None: fallback or key)
-    qss = get_theme_qss("dark")
     for channel, color in MIXER_CHANNEL_COLORS.items():
-        assert not mixer._channel_buttons[channel].styleSheet()
-        assert f'QPushButton#mixerChannelDot[channel="{channel}"] {{ background-color: {color}; }}' in qss
+        button = mixer._channel_buttons[channel]
+        assert not button.styleSheet()
+        assert button.isCheckable()
+        assert QColor(*button.color()).name() == color

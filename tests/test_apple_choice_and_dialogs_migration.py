@@ -13,7 +13,7 @@ from src.ui.widgets.apple_choice import AppleCheckBox, AppleRadioButton
 from src.ui.widgets.apple_button import (
     AppleBrandButton,
     AppleButton,
-    AppleCompactButton,
+    AppleGhostButton,
     AppleDestructiveButton,
     AppleIconButton,
 )
@@ -182,10 +182,10 @@ def test_compress_dialog_components(qapp, sample_image_path):
     """图片格式处理窗口：行内操作是紧凑按钮，质量是参数行，右下角是取消与唯一的主操作。"""
     dlg = ImageProcessingDialog(sample_image_path)
     try:
-        assert isinstance(dlg.btn_browse, AppleCompactButton)
-        assert isinstance(dlg.btn_add, AppleCompactButton)
+        assert isinstance(dlg.btn_browse, AppleGhostButton) and dlg.btn_browse.property("compact")
+        assert isinstance(dlg.btn_add, AppleGhostButton) and dlg.btn_add.property("compact")
         # 清空列表不是不可撤回的操作，不用危险按钮
-        assert isinstance(dlg.btn_clear, AppleCompactButton)
+        assert isinstance(dlg.btn_clear, AppleGhostButton) and dlg.btn_clear.property("compact")
         assert isinstance(dlg.quality_slider, AppleSlider) and dlg.quality_row.slider is dlg.quality_slider
         assert isinstance(dlg.btn_action, AppleBrandButton) and type(dlg.btn_cancel) is AppleButton
         assert not dlg.findChildren(QGroupBox) and not dlg.styleSheet()
@@ -214,13 +214,13 @@ def test_wallpaper_dialog_components(qapp, sample_image_path):
 
 
 def test_file_association_page_components(qapp):
-    """验证设置里的文件关联页集成 AppleSegmentedControl 与 AppleCompactButton，没有实底按钮。"""
+    """验证设置里的文件关联页集成 AppleSegmentedControl 与紧凑文字按钮，没有实底按钮。"""
     dlg = FileAssociationPage()
     try:
         assert isinstance(dlg.filter_segment, AppleSegmentedControl)
         assert dlg.filter_segment.count() >= 3
-        assert isinstance(dlg.btn_enable_all, AppleCompactButton)
-        assert isinstance(dlg.btn_disable_all, AppleCompactButton)
+        assert isinstance(dlg.btn_enable_all, AppleGhostButton) and dlg.btn_enable_all.property("compact")
+        assert isinstance(dlg.btn_disable_all, AppleGhostButton) and dlg.btn_disable_all.property("compact")
         assert type(dlg.btn_system) is AppleButton
     finally:
         dlg.close()

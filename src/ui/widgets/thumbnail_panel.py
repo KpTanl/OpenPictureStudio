@@ -20,11 +20,11 @@ from ...i18n import get_translation_service
 from ..theme import get_theme_tokens, to_qcolor
 from .action_button import ActionIconButton
 from .apple_menu import AppleDropDown
-from .apple_button import AppleCompactButton
+from .apple_button import AppleGhostButton, AppleIconButton
 from .rating_filters import RATING_FILTERS
 from .tooltip import set_tooltip
 from resources.styles.theme_variables import (
-    CANVAS_COLORS, CONTROL_HEIGHT_COMPACT, FILMSTRIP_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS,
+    CANVAS_COLORS, FILMSTRIP_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS,
     THUMBNAIL_CACHE_SIZE, px,
 )
 
@@ -375,15 +375,14 @@ class ThumbnailPanel(QWidget):
         self.list_widget.currentItemChanged.connect(lambda *_: self._update_position())
         self._layout.addWidget(self.list_widget, 1)
 
-        self._filter_dropdown = AppleDropDown(self)
-        self._filter_dropdown.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self._filter_dropdown = AppleDropDown(self, compact=True)
         self._filter_dropdown.activated.connect(
             lambda index: self.rating_filter_requested.emit(self._filter_dropdown.itemData(index)))
         self._layout.addWidget(self._filter_dropdown)
-        self._batch_button = AppleCompactButton(self._tr("batch.title", "Batch Adjustments…"), self)
+        self._batch_button = AppleGhostButton(self._tr("batch.title", "Batch Adjustments…"), self, compact=True)
         self._batch_button.clicked.connect(self.batch_requested)
         self._layout.addWidget(self._batch_button)
-        self._browser_button = AppleCompactButton(self._tr("browser.title", "Photo Selection"), self)
+        self._browser_button = AppleGhostButton(self._tr("browser.title", "Photo Selection"), self, compact=True)
         self._browser_button.clicked.connect(self.browser_requested)
         self._layout.addWidget(self._browser_button)
         self._populate_filters()
@@ -410,8 +409,8 @@ class ThumbnailPanel(QWidget):
         """在缩略图两端放上一张、下一张的按钮；动作由调用方提供。"""
         if self._navigation_buttons:
             return
-        before = ActionIconButton(previous, "chevron-left", self, size=CONTROL_HEIGHT_COMPACT)
-        after = ActionIconButton(following, "chevron-right", self, size=CONTROL_HEIGHT_COMPACT)
+        before = ActionIconButton(previous, "chevron-left", self, size=AppleIconButton.COMPACT)
+        after = ActionIconButton(following, "chevron-right", self, size=AppleIconButton.COMPACT)
         self._layout.insertWidget(0, before)
         self._layout.insertWidget(self._layout.indexOf(self._filter_dropdown), after)
         self._navigation_buttons = [before, after]

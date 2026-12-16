@@ -55,7 +55,7 @@ from src.ui.widgets.assistant_transcript import AssistantTranscript  # noqa: E40
 from src.ui.widgets.change_card import ChangeCard, ChangeRow  # noqa: E402
 from src.ui.widgets.edit_stack import EditStackView, StackRow  # noqa: E402
 from src.ui.widgets.history_list import HistoryList, HistoryStep  # noqa: E402
-from src.ui.dialogs.settings_dialog import ShortcutEdit  # noqa: E402
+from src.ui.widgets.shortcut_edit import ShortcutEdit  # noqa: E402
 from src.ui.widgets.message_dialog import DialogButton, MessageDialog  # noqa: E402
 from src.ui.widgets.progress_dialog import ProgressDialog  # noqa: E402
 from src.ui.widgets.setting_row import SettingRow, SettingSection  # noqa: E402
@@ -65,12 +65,13 @@ from src.ui.widgets.toggle_section import ToggleSection  # noqa: E402
 from src.ui.widgets.tool_rail import ToolRail  # noqa: E402
 from src.ui.widgets.window_controls import WindowControls  # noqa: E402
 from src.ui.widgets.canvas_toolbar import CanvasToolbar, CanvasToolbarActions, EDITOR  # noqa: E402
-from src.ui.widgets import (AppleCheckBox, AppleDropDown, AppleRadioButton, AppleSpinBox, LabeledToggle,  # noqa: E402
+from src.ui.widgets import (AppleCheckBox, AppleDropDown, AppleMenu, AppleRadioButton, AppleSpinBox, LabeledToggle,  # noqa: E402
                             ToggleSwitch)
 from src.ui.widgets import (Chip, ChipGroup, ColorSwatch, GroupedOptionCard, NoticeBar, StatusBadge,  # noqa: E402
                             ToggleButton, set_tooltip)
-from src.ui.widgets import (AppleBrandButton, AppleButton, AppleCompactButton, AppleDestructiveButton,  # noqa: E402
-                            AppleGhostButton, AppleIconButton, ApplePrimaryButton, AppleSegmentedControl)
+from src.ui.widgets import (AppleBrandButton, AppleButton, AppleDestructiveButton,  # noqa: E402
+                            AppleGhostButton, AppleIconButton, ApplePrimaryButton, AppleSegmentedControl,
+                            AppleSplitButton, AppleTintedButton)
 
 THEMES = (("dark", "深色", "Dark"), ("light", "浅色", "Light"), ("beige", "米黄色", "Beige"))
 LANGUAGES = (("zh", "中文"), ("en", "English"))
@@ -112,35 +113,42 @@ def buttons_section(text) -> list[QWidget]:
         (text("主操作", "Main action"), AppleBrandButton, text("导出", "Export")),
         (text("确认", "Confirm"), ApplePrimaryButton, text("应用", "Apply")),
         (text("次要", "Secondary"), AppleButton, text("另存为…", "Save as…")),
+        (text("浅强调", "Tinted"), AppleTintedButton, text("有新版本", "Update available")),
         (text("文字", "Text"), AppleGhostButton, text("重置本工具", "Reset this tool")),
         (text("危险", "Danger"), AppleDestructiveButton, text("清除缓存", "Clear cache")),
     )
     rows = [_row(_caption(name), cls(sample), _disabled(cls(sample))) for name, cls, sample in variants]
-    rows.append(_row(_caption(text("文字（选中）", "Text (checked)")),
-                     _checked(AppleGhostButton(text("照片信息", "Photo info"))),
-                     _checked(AppleCompactButton(text("适应", "Fit")))))
-    rows.append(_row(_caption(text("紧凑", "Compact")), AppleCompactButton(text("自动", "Auto")),
-                     AppleCompactButton(text("重置当前通道", "Reset channel")),
-                     _disabled(AppleCompactButton(text("自动", "Auto")))))
-    icons = [AppleIconButton(themed_icon(name)) for name in ("zoom-in", "zoom-out", "rotate-clockwise", "flip-horizontal")]
-    for button in icons:
-        button.setIconSize(QSize(20, 20))
-    checked = _checked(AppleIconButton(themed_icon("layout-bottombar", role="accent")))
-    checked.setIconSize(QSize(20, 20))
-    off = _disabled(AppleIconButton(themed_icon("arrow-back-up")))
-    off.setIconSize(QSize(20, 20))
-    rows.append(_row(_caption(text("图标", "Icon")), *icons, checked, off))
+    split = AppleSplitButton()
+    split.primary.setText(text("导出", "Export"))
+    split.options.setAccessibleName(text("导出选项", "Export options"))
+    menu = AppleMenu(split)
+    menu.addAction(text("另存为…", "Save as…"))
+    menu.addAction(text("导出 PDF…", "Export PDF…"))
+    split.options.setMenu(menu)
+    rows.append(_row(_caption(text("组合操作", "Split action")), split))
+    rows.append(_row(_caption(text("无框开关", "Flat toggle")),
+                     ToggleButton(text("照片信息", "Photo info"), "layout-sidebar-right", flat=True),
+                     _checked(ToggleButton(text("照片信息", "Photo info"), "layout-sidebar-right", flat=True))))
+    rows.append(_row(_caption(text("紧凑", "Compact")),
+                     AppleGhostButton(text("重置当前通道", "Reset channel"), compact=True),
+                     _checked(AppleGhostButton(text("取色", "Pick color"), compact=True)),
+                     _disabled(AppleGhostButton(text("重置", "Reset"), compact=True))))
+    icons = [AppleIconButton(name, circular=True) for name in ("zoom-in", "zoom-out", "rotate-clockwise", "flip-horizontal")]
+    checked = _checked(AppleIconButton("layout-bottombar", circular=True))
+    off = _disabled(AppleIconButton("arrow-back-up"))
+    send = AppleIconButton("arrow-up", AppleIconButton.COMPACT, circular=True, filled=True)
+    rows.append(_row(_caption(text("图标", "Icon")), *icons, checked, off, send))
     with_icon = AppleButton(text("打开", "Open"))
-    with_icon.setIcon(themed_icon("folder-open", role="text_primary"))
+    with_icon.set_icon_name("folder-open")
     brand_icon = AppleBrandButton(text("导出", "Export"))
-    brand_icon.setIcon(themed_icon("upload", role="on_brand"))
+    brand_icon.set_icon_name("upload")
     rows.append(_row(_caption(text("带图标", "With icon")), with_icon, brand_icon))
     return rows
 
 
 def segmented_section(text) -> list[QWidget]:
-    def control(labels, current=0, enabled=True):
-        segmented = AppleSegmentedControl()
+    def control(labels, current=0, enabled=True, *, tabs=False):
+        segmented = AppleSegmentedControl(tabs=tabs)
         segmented.add_segments(labels)
         segmented.setCurrentIndex(current)
         segmented.setEnabled(enabled)
@@ -151,7 +159,7 @@ def segmented_section(text) -> list[QWidget]:
         _row(_caption(text("工作区", "Workspace")), control([text("看图", "View"), text("编辑", "Edit")])),
         _row(_caption(text("视图", "View")), control([text("适应", "Fit"), "1:1"], 1)),
         _row(_caption(text("侧栏标签", "Sidebar tabs")),
-             control([text("调整", "Adjust"), text("历史", "History"), text("AI 助手", "AI assistant")], 1)),
+             control([text("调整", "Adjust"), text("历史", "History"), text("AI 助手", "AI assistant")], 1, tabs=True)),
         _row(_caption(text("四段", "Four segments")),
              control([text("自由", "Free"), text("网格", "Grid"), text("形状", "Shape"), text("套索", "Lasso")], 2)),
         _row(_caption(text("禁用", "Disabled")), control([text("看图", "View"), text("编辑", "Edit")], enabled=False)),
@@ -445,8 +453,7 @@ def small_widgets_section(text) -> list[QWidget]:
     with_text.setFormat("52.1 / 124.0 MB")
     with_text.setFixedWidth(220)
 
-    tip_button = AppleIconButton(themed_icon("rotate-clockwise"))
-    tip_button.setIconSize(QSize(20, 20))
+    tip_button = AppleIconButton("rotate-clockwise")
     set_tooltip(tip_button, text("顺时针旋转 90°", "Rotate 90° clockwise"), "R")
 
     prompts = QWidget()
@@ -508,8 +515,7 @@ def lists_section(text) -> list[QWidget]:
     def group(title, expanded, with_action=False):
         card = CollapsibleCard(title, is_expanded=expanded)
         if with_action:
-            reset = AppleIconButton(themed_icon("refresh", role="text_caption"), size=28)
-            reset.setIconSize(QSize(16, 16))
+            reset = AppleIconButton("refresh", AppleIconButton.COMPACT)
             reset.setToolTip(text("重置本组", "Reset this group"))
             card.add_header_widget(reset)
         spec = ParameterSpec("sample", "", title, -100, 100, 0, "int_signed", ())
@@ -878,7 +884,7 @@ def setting_rows_section(text) -> list[QWidget]:
         if state == "recording":
             edit.click()
         row.add_control(edit)
-        reset = AppleCompactButton(text("重置", "Reset"))
+        reset = AppleGhostButton(text("重置", "Reset"), compact=True)
         reset.setEnabled(state == "set" and bool(message))
         row.add_control(reset)
         row.set_message(message, "warning")
@@ -1583,7 +1589,7 @@ def photo_calibration_section(text) -> list[QWidget]:
     from types import SimpleNamespace
     from PySide6.QtCore import QObject, Signal
     from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
-    from PySide6.QtWidgets import QCheckBox, QLineEdit, QTreeWidget, QTreeWidgetItem
+    from PySide6.QtWidgets import QLineEdit, QTreeWidget, QTreeWidgetItem
     from src.ui.dialogs.photo_calibration_dialog import CalibrationPreview
 
     tr = lambda key, **values: get_translation_service().translate(key, **values)
@@ -1621,7 +1627,7 @@ def photo_calibration_section(text) -> list[QWidget]:
     root.addLayout(controls)
     row = QHBoxLayout()
     for key in ("exposure", "white_balance"):
-        check = QCheckBox(tr("calibration." + key))
+        check = AppleCheckBox(tr("calibration." + key))
         check.setChecked(True)
         row.addWidget(check)
     row.addStretch()

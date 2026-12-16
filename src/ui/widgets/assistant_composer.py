@@ -2,22 +2,19 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QSizePolicy,
-                            QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout)
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout
 
 from resources.styles.theme_variables import (ASSISTANT_INPUT_HEIGHT, ASSISTANT_INPUT_MAX_HEIGHT,
-                                              ASSISTANT_USAGE_DIAMETER, ASSISTANT_USAGE_STROKE,
-                                              CONTROL_HEIGHT_COMPACT, SPACING_SM, SPACING_XS, px)
+                                              SPACING_SM, SPACING_XS, px)
 from ...application.assistant_models import IMAGE_SOURCES
-from ..icons import themed_icon
-from ..theme import get_theme_tokens, to_qcolor
-from .apple_button import AppleGhostButton, AppleIconButton
-from .apple_menu import AppleDropDown, AppleMenu
+from .apple_button import AppleIconButton
+from .apple_menu import AppleDropDown, AppleMenu, AppleMenuButton
 from .assistant_commands import AssistantCommandMenu
 from .assistant_reference import AssistantReference
 from .chip import Chip
+from .progress_ring_button import ProgressRingButton
 from .tooltip import set_tooltip
 
 
@@ -130,91 +127,45 @@ class AssistantTextEdit(QPlainTextEdit):
         self.focus_changed.emit(False)
 
 
-class AssistantMenuButton(AppleGhostButton):
-    def __init__(self, parent=None):
-        super().__init__(parent=parent)
-        self._full_text = ""
-        self.setMinimumWidth(0)
-        self.setFixedHeight(CONTROL_HEIGHT_COMPACT)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-
-    def set_label(self, text):
-        self._full_text = text
-        self.setText(text.replace("&", "&&"))
-        self.setAccessibleName(text)
-        set_tooltip(self, text)
-
-    def _display_text(self, width):
-        return self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideRight, width)
-
-    def minimumSizeHint(self):
-        return QSize(CONTROL_HEIGHT_COMPACT, CONTROL_HEIGHT_COMPACT)
-
-    def paintEvent(self, event):
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        width = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, self).width()
-        option.text = self._display_text(max(0, width)).replace("&", "&&")
-        painter = QStylePainter(self)
-        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
-
-
-class AssistantModelPicker(AssistantMenuButton):
+class AssistantModelMenu(QObject):
     model_selected = Signal(str)
     effort_selected = Signal(str)
     settings_requested = Signal()
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("assistantModelPicker")
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    def __init__(self, button: AppleMenuButton):
+        super().__init__(button)
+        self.button = button
         self._state, self._tr = {}, None
-        self._model_label, self._effort_label = "", ""
-        self.clicked.connect(self._show_menu)
+        button.clicked.connect(self.show_menu)
 
     def set_state(self, state, translate):
         self._state, self._tr = state, translate
         preferences = (state.get("conversation") or {}).get("preferences", {})
         model = next((model for model in state.get("models", ()) if model["id"] == preferences.get("model_id")), None)
-        if model:
-            effort = preferences.get("effort", "")
-            label = model["name"] or model["model"] or translate("assistant.select_model")
-            self._model_label = label
-            self._effort_label = ""
-            if model["reasoning"] != "none":
-                self._effort_label = translate("assistant.thinking_label", effort=self.effort_text(effort, translate))
-                label += " · " + self._effort_label
-        else:
-            label = translate("assistant.select_model")
-            self._model_label, self._effort_label = label, ""
-        self.set_label(label)
+        name = (model["name"] or model["model"]) if model else ""
+        name = name or translate("assistant.select_model")
+        detail = ""
+        if model and model["reasoning"] != "none":
+            effort = self.effort_text(preferences.get("effort", ""), translate)
+            detail = translate("assistant.thinking_label", effort=effort)
+        self.button.set_label(name, detail)
         connection = next((item for item in state.get("connections", ())
                            if model and item["id"] == model["connection_id"]), {})
         host = urlsplit(connection.get("endpoint", "")).hostname or translate("assistant.service_unset")
         capability = "" if model and model.get("tool_calling") else translate("assistant.agent_tools_disabled")
-        set_tooltip(self, "\n".join(item for item in (label, host, capability) if item))
-        self.setAccessibleDescription(capability)
-        self.updateGeometry()
-
-    def _display_text(self, width):
-        if not getattr(self, "_effort_label", ""):
-            return super()._display_text(width)
-        suffix = " · " + self._effort_label
-        name_width = width - self.fontMetrics().horizontalAdvance(suffix)
-        name = self.fontMetrics().elidedText(self._model_label, Qt.TextElideMode.ElideRight, max(0, name_width))
-        return name + suffix if name else self.fontMetrics().elidedText(
-            self._effort_label, Qt.TextElideMode.ElideRight, width)
+        set_tooltip(self.button, "\n".join(item for item in (self.button.text(), host, capability) if item))
+        self.button.setAccessibleDescription(capability)
 
     @staticmethod
     def effort_text(effort, translate):
         return translate("assistant.effort." + (effort or "default"), effort or translate("assistant.effort.default"))
 
-    def _show_menu(self, _checked=False, *, effort_only=False):
+    def show_menu(self, _checked=False, *, effort_only=False):
         if self._tr is None:
             return
         tr, state = self._tr, self._state
         preferences = (state.get("conversation") or {}).get("preferences", {})
-        menu = AppleMenu(self)
+        menu = AppleMenu(self.button)
         for connection in (() if effort_only else state.get("connections", ())):
             models = [model for model in state.get("models", ()) if model["connection_id"] == connection["id"]]
             if not models:
@@ -242,34 +193,7 @@ class AssistantModelPicker(AssistantMenuButton):
             note.setEnabled(False)
         menu.addAction(tr("assistant.manage_connections"), self.settings_requested.emit)
         menu.aboutToHide.connect(menu.deleteLater)
-        menu.popup(self.mapToGlobal(QPoint(0, self.height())))
-
-
-class AssistantContextUsage(AppleIconButton):
-    def __init__(self, parent=None):
-        super().__init__(size=CONTROL_HEIGHT_COMPACT, parent=parent)
-        self._ratio = None
-
-    def set_usage(self, estimate):
-        self._ratio = (min(1.0, max(0.0, estimate["estimated_tokens"] / estimate["window"]))
-                       if estimate and estimate.get("window") else None)
-        self.update()
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        tokens = get_theme_tokens()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        diameter = ASSISTANT_USAGE_DIAMETER
-        ring = QRectF((self.width() - diameter) / 2, (self.height() - diameter) / 2, diameter, diameter)
-        painter.setPen(QPen(to_qcolor(tokens["track" if self.isEnabled() else "control_disabled"]),
-                            ASSISTANT_USAGE_STROKE))
-        painter.drawEllipse(ring)
-        if self._ratio:
-            painter.setPen(QPen(to_qcolor(tokens["accent" if self.isEnabled() else "text_disabled"]),
-                                ASSISTANT_USAGE_STROKE))
-            painter.drawArc(ring, 90 * 16, -round(self._ratio * 360 * 16))
-        painter.end()
+        self.button.popup_menu(menu)
 
 
 class AssistantComposer(QFrame):
@@ -301,9 +225,7 @@ class AssistantComposer(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(px(SPACING_SM), px(SPACING_SM), px(SPACING_SM), px(SPACING_SM))
         layout.setSpacing(px(SPACING_SM))
-        self.mode = AppleDropDown(self, flat=True)
-        self.mode.setObjectName("assistantMode")
-        self.mode.setFixedHeight(CONTROL_HEIGHT_COMPACT)
+        self.mode = AppleDropDown(self, flat=True, compact=True)
         for mode in self.MODES:
             self.mode.addItem(mode, mode)
         self.mode.activated.connect(lambda index: self.mode_selected.emit(self.MODES[index]))
@@ -317,7 +239,7 @@ class AssistantComposer(QFrame):
         self.lock.clicked.connect(self._lock_menu)
         self.scope = Chip(parent=self)
         self.scope.clicked.connect(self._scope_menu)
-        self.context = AssistantContextUsage(self)
+        self.context = ProgressRingButton(self)
         self.context.clicked.connect(self.context_requested)
         scope_row = QHBoxLayout()
         scope_row.addWidget(self.scope)
@@ -327,7 +249,7 @@ class AssistantComposer(QFrame):
         for chip in (self.photo, self.analysis):
             chips.addWidget(chip)
         chips.addStretch()
-        self.add_reference = AppleIconButton(themed_icon("plus"), CONTROL_HEIGHT_COMPACT, self)
+        self.add_reference = AppleIconButton("plus", AppleIconButton.COMPACT, self)
         self.add_reference.clicked.connect(self.reference_requested)
         chips.addWidget(self.add_reference)
         layout.addLayout(chips)
@@ -350,9 +272,9 @@ class AssistantComposer(QFrame):
         layout.addWidget(self.input)
         controls = QHBoxLayout()
         controls.setSpacing(px(SPACING_XS))
-        self.model = AssistantModelPicker(self)
-        self.send = AppleIconButton(themed_icon("arrow-up", role="on_accent"), CONTROL_HEIGHT_COMPACT, self)
-        self.send.setObjectName("assistantSend")
+        self.model = AppleMenuButton(self, flat=True, compact=True)
+        self.model_menu = AssistantModelMenu(self.model)
+        self.send = AppleIconButton("arrow-up", AppleIconButton.COMPACT, self, circular=True, filled=True)
         self.send.clicked.connect(lambda: self.stopped.emit() if self._busy and not self.input.toPlainText().strip()
                                   else self.submitted.emit())
         controls.addWidget(self.mode)
@@ -403,7 +325,7 @@ class AssistantComposer(QFrame):
         self.mode.setCurrentIndex(self.MODES.index(self._mode))
         self.mode.setAccessibleName(translate("assistant.mode_picker"))
         self.photo.setVisible(True)
-        self.photo.setIcon(themed_icon("photo"))
+        self.photo.set_icon_name("photo")
         self.photo.setText(translate("assistant.photo." + (self._image or "off")) if self._image_supported
                            else translate("assistant.photo.unsupported"))
         set_tooltip(self.photo, translate("assistant.photo.tip" if self._image_supported
@@ -422,11 +344,12 @@ class AssistantComposer(QFrame):
         set_tooltip(self.context, tip + "\n" + budget)
         self.context.setAccessibleName(tip)
         self.context.setAccessibleDescription(budget)
-        self.context.set_usage(estimate)
+        ratio = estimate["estimated_tokens"] / estimate["window"] if estimate and estimate.get("window") else None
+        self.context.set_ratio(ratio)
         self.input.setPlaceholderText(translate("assistant.placeholder." + self._mode))
         set_tooltip(self.input, translate("assistant.input_hint"))
         self._update_send()
-        self.model.set_state(state, translate)
+        self.model_menu.set_state(state, translate)
         running = any(item.get("run") and not item["run"].get("reason") for item in state.get("messages", ()))
         self.commands.set_state(record.get("id"), translate, effort=model.get("reasoning", "none") != "none", running=running)
 
@@ -437,14 +360,14 @@ class AssistantComposer(QFrame):
         text = self._tr("assistant.stop" if stop else "assistant.agent_steer" if self._busy else "assistant.send")
         set_tooltip(self.send, text)
         self.send.setAccessibleName(text)
-        self.send.setIcon(themed_icon("player-stop" if stop else "arrow-up", role="on_accent"))
+        self.send.set_icon_name("player-stop" if stop else "arrow-up")
         self.send.setEnabled(stop or self._can_send)
 
     def _command(self, command):
         if command in self.MODES:
             self.mode_selected.emit(command)
         elif command in ("model", "effort"):
-            self.model._show_menu(effort_only=command == "effort")
+            self.model_menu.show_menu(effort_only=command == "effort")
         elif command == "context":
             self.context_requested.emit()
         elif command == "stop":

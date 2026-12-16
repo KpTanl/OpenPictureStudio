@@ -1,6 +1,7 @@
 """空状态：一块区域里还没有内容时，居中显示图标、一句话、可选的说明和一到两个操作。
 
-操作以键声明，点按钮只发出 ``action_triggered``；文字由使用方给出。``drop_target`` 为拖放区域预留留白，
+操作以键声明，点按钮只发出 ``action_triggered``；文字由使用方给出。几个操作同等重要，都用文字按钮，等宽。
+按钮只在按 Tab 时拿到焦点：窗口刚打开时焦点停在空状态本身，不在按钮上留焦点框。``drop_target`` 为拖放区域预留留白，
 使用方通过 ``set_drag_active()`` 记录拖放状态；``on_canvas`` 表示它占的是画布的位置，铺画布底色。
 文字外观在全局样式表里，图标在绘制时读取当前主题。
 """
@@ -10,12 +11,12 @@ from __future__ import annotations
 from typing import Optional, Sequence
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
-from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtGui import QPainter, QPaintEvent, QShowEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XL, SPACING_XS, px
 from ..icons import themed_icon
-from .apple_button import AppleButton, ApplePrimaryButton
+from .apple_button import AppleButton, AppleGhostButton
 
 _ICON_SIZE = 40
 _MAX_ACTIONS = 2
@@ -91,15 +92,20 @@ class EmptyState(QWidget):
         row.setContentsMargins(0, px(SPACING_MD), 0, 0)
         row.setSpacing(px(SPACING_SM))
         row.addStretch(1)
-        for index, key in enumerate(actions):
-            button = (ApplePrimaryButton if index == 0 else AppleButton)("", self._actions)
-            button.setMinimumWidth(px(SPACING_LG) * 6)
+        for key in actions:
+            button = AppleGhostButton("", self._actions, on_canvas=on_canvas)
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             button.clicked.connect(lambda _checked=False, key=key: self.action_triggered.emit(key))
             self._buttons[key] = button
             row.addWidget(button)
         row.addStretch(1)
         layout.addWidget(self._actions)
         self._actions.setVisible(bool(actions))
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if self._buttons and self.window().focusWidget() is None:
+            self.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def set_icon(self, name: str) -> None:
         self._icon.set_name(name)
@@ -120,6 +126,12 @@ class EmptyState(QWidget):
 
     def set_action_text(self, key: str, text: str) -> None:
         self._buttons[key].setText(text)
+        # 几个操作等宽，按最长的文字算；先套上样式表，内边距才算在宽度里
+        for button in self._buttons.values():
+            button.ensurePolished()
+        width = max(px(SPACING_LG) * 6, *(button.sizeHint().width() for button in self._buttons.values()))
+        for button in self._buttons.values():
+            button.setMinimumWidth(width)
 
     def is_drag_active(self) -> bool:
         return bool(self._card.property("dragActive"))

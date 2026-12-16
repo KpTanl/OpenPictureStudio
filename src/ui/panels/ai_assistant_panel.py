@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, Q
                             QStackedWidget, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import (ASSISTANT_CONTEXT_WIDTH, ASSISTANT_NAVIGATION_WIDTH,
-                                              ASSISTANT_READING_WIDTH, ASSISTANT_VARIANT_HEIGHT, CONTROL_HEIGHT_COMPACT,
+                                              ASSISTANT_READING_WIDTH, ASSISTANT_VARIANT_HEIGHT,
                                               SPACING_MD, SPACING_SM, SPACING_XS, px)
 from ...application.assistant_actions import AssistantActionService
 from ...application.assistant_context import AssistantContextBuilder
@@ -19,13 +19,12 @@ from ...application.assistant_models import (AssistantContext as AssistantContex
 from ...core.constants import SUPPORTED_FORMATS
 from ...application.assistant_variants import variant_groups, variant_summary
 from ..dialogs.assistant_dialogs import AssistantExportDialog, AssistantNameDialog
-from ..icons import themed_icon
 from ..services.ui_thread_relay import UiThreadRelay
 from ..edit_descriptions import parameter_name, value_text
 from ..themed_mixin import ThemedI18nMixin
 from ..widgets.apple_button import AppleButton, AppleGhostButton, AppleIconButton
-from ..widgets.apple_menu import AppleMenu
-from ..widgets.assistant_composer import AssistantComposer, AssistantMenuButton
+from ..widgets.apple_menu import AppleMenu, AppleMenuButton
+from ..widgets.assistant_composer import AssistantComposer
 from ..widgets.assistant_context_inspector import ContextInspector, disclosure_text
 from ..widgets.assistant_conversation_list import ConversationList
 from ..widgets.assistant_transcript import AssistantTranscript, assistant_error_text
@@ -135,12 +134,12 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         layout.setSpacing(px(SPACING_SM))
         header = QHBoxLayout()
         header.setSpacing(px(SPACING_XS))
-        self.title = AssistantMenuButton(self.chat)
+        self.title = AppleMenuButton(self.chat, flat=True, compact=True)
         self.title.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.title.clicked.connect(self._open_conversations)
-        self.new_chat = AppleIconButton(themed_icon("plus"), CONTROL_HEIGHT_COMPACT, self.chat)
+        self.new_chat = AppleIconButton("plus", AppleIconButton.COMPACT, self.chat)
         self.new_chat.clicked.connect(lambda: self._new_chat(False))
-        self.expand = AppleIconButton(themed_icon("arrows-maximize"), CONTROL_HEIGHT_COMPACT, self.chat)
+        self.expand = AppleIconButton("arrows-maximize", AppleIconButton.COMPACT, self.chat)
         self.expand.clicked.connect(lambda: self.expanded_requested.emit(not self._expanded))
         header.addWidget(self.title, 1)
         header.addWidget(self.new_chat)
@@ -202,9 +201,9 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         self.composer.stopped.connect(self.cancel_request)
         self.composer.context_requested.connect(self._open_context)
         self.composer.mode_selected.connect(lambda mode: self._preferences({"mode": mode}))
-        self.composer.model.model_selected.connect(lambda identity: self._preferences({"model_id": identity}))
-        self.composer.model.effort_selected.connect(lambda effort: self._preferences({"effort": effort}))
-        self.composer.model.settings_requested.connect(self.settings_requested)
+        self.composer.model_menu.model_selected.connect(lambda identity: self._preferences({"model_id": identity}))
+        self.composer.model_menu.effort_selected.connect(lambda effort: self._preferences({"effort": effort}))
+        self.composer.model_menu.settings_requested.connect(self.settings_requested)
         self.composer.settings_requested.connect(self.settings_requested)
         self.composer.image_selected.connect(lambda source: self._preferences(
             {"context": {"image": bool(source), "image_source": source or "current"}}))
@@ -523,7 +522,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         set_tooltip(self.expand, self._tr("assistant.collapse" if self._expanded else "assistant.expand"))
         self.new_chat.setAccessibleName(self._tr("assistant.new_chat"))
         self.expand.setAccessibleName(self._tr("assistant.collapse" if self._expanded else "assistant.expand"))
-        self.expand.setIcon(themed_icon("layout-sidebar-right" if self._expanded else "arrows-maximize"))
+        self.expand.set_icon_name("layout-sidebar-right" if self._expanded else "arrows-maximize")
 
     def _context_count(self, preferences, photo):
         context = preferences.get("context", {})

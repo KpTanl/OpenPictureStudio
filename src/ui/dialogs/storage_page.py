@@ -11,8 +11,7 @@ from resources.styles.theme_variables import DIALOG_SIZES, SPACING_LG, SPACING_M
 from ...application.storage_paths import (LOCATION_KEYS, TEMP_KEYS, data_root, read_settings,
                                          register_project, update_settings)
 from ..base_window import BaseDialog
-from ..icons import themed_icon
-from ..widgets.apple_button import (AppleCompactButton, AppleDestructiveButton, AppleGhostButton,
+from ..widgets.apple_button import (AppleDestructiveButton, AppleGhostButton,
                                     AppleIconButton, ApplePrimaryButton)
 from ..widgets.apple_choice import AppleCheckBox
 from ..widgets.apple_menu import AppleMenu
@@ -71,7 +70,7 @@ class StorageListDialog(BaseDialog):
         self.location_text = management_label(self.location, "managementCaption", selectable=True)
         self.location_text.setText(translate("storage.location", path=location))
         place.addWidget(self.location_text, 1)
-        locate = AppleIconButton(themed_icon("folder-open"), parent=self.location)
+        locate = AppleIconButton("folder-open", parent=self.location)
         locate.setToolTip(translate("storage.open"))
         locate.clicked.connect(lambda _checked=False: open_path(location))
         place.addWidget(locate, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -110,8 +109,8 @@ class StorageListDialog(BaseDialog):
         self.pager = QWidget(self)
         pager = QHBoxLayout(self.pager)
         pager.setContentsMargins(0, 0, 0, 0)
-        self.previous = AppleIconButton(themed_icon("chevron-left"), parent=self.pager)
-        self.next = AppleIconButton(themed_icon("chevron-right"), parent=self.pager)
+        self.previous = AppleIconButton("chevron-left", parent=self.pager)
+        self.next = AppleIconButton("chevron-right", parent=self.pager)
         self.position = management_label(self.pager, "managementCaption", wrap=False)
         self.previous.clicked.connect(lambda: self.change_page(-1))
         self.next.clicked.connect(lambda: self.change_page(1))
@@ -208,7 +207,7 @@ class StorageListDialog(BaseDialog):
             row = SettingRow(self.content, leading=leading)
             row.setProperty("first", index == start)
             if path:
-                locate = AppleIconButton(themed_icon("folder-open"), parent=row)
+                locate = AppleIconButton("folder-open", parent=row)
                 locate.setToolTip(self.tr("storage.open"))
                 locate.clicked.connect(lambda _checked=False, path=path: open_path(path))
                 row.add_control(locate)
@@ -289,11 +288,11 @@ class StoragePage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(px(SPACING_LG))
         self.summary = SettingRow(self)
-        self._buttons["refresh"] = AppleCompactButton(parent=self.summary)
+        self._buttons["refresh"] = AppleGhostButton(parent=self.summary, compact=True)
         self._buttons["refresh"].clicked.connect(self.refresh)
-        self._buttons["cancel_scan"] = AppleCompactButton(parent=self.summary)
+        self._buttons["cancel_scan"] = AppleGhostButton(parent=self.summary, compact=True)
         self._buttons["cancel_scan"].clicked.connect(lambda: self.runner.cancel())
-        self.more = AppleIconButton(themed_icon("dots"), parent=self.summary)
+        self.more = AppleIconButton("dots", parent=self.summary)
         self.more.clicked.connect(self.show_menu)
         for button in (self._buttons["refresh"], self._buttons["cancel_scan"], self.more):
             if header_actions is None:
@@ -347,7 +346,7 @@ class StoragePage(QWidget):
     def add_cache_section(self, key, section, usage_row):
         self._cache_keys.add(key)
         self.cache_layout.addWidget(section)
-        button = AppleIconButton(themed_icon("dots"), parent=usage_row)
+        button = AppleIconButton("dots", parent=usage_row)
         button.clicked.connect(lambda: self.show_category_menu(key, button))
         usage_row.add_control(button)
         self._cache_actions[key] = button
@@ -443,10 +442,10 @@ class StoragePage(QWidget):
                 visible.add(item.key)
                 if item.key not in self._rows:
                     row = self._limits[item.key] if item.key in TEMP_KEYS else SettingRow(card)
-                    button = AppleCompactButton(parent=row)
+                    button = AppleGhostButton(parent=row, compact=True)
                     button.clicked.connect(lambda _checked=False, key=item.key: self.open_category(key))
                     row.add_control(button)
-                    more = AppleIconButton(themed_icon("dots"), parent=row)
+                    more = AppleIconButton("dots", parent=row)
                     more.clicked.connect(lambda _checked=False, key=item.key, anchor=more: self.show_category_menu(key, anchor))
                     row.add_control(more)
                     card.add_widget(row)

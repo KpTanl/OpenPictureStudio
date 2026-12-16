@@ -11,7 +11,7 @@ from ..base_window import BaseDialog
 from ..panels.registry import PANEL_TYPES, tool_entry_for
 from ..services.model_task_runner import ModelTaskRunner
 from ..themed_mixin import ThemedI18nMixin
-from ..widgets.apple_button import AppleButton, AppleCompactButton, AppleGhostButton, ApplePrimaryButton
+from ..widgets.apple_button import AppleButton, AppleGhostButton, ApplePrimaryButton
 from ..widgets.action_button import plain_action_text
 from ..widgets.collapsible_card import CollapsibleCard
 from ..widgets.management_page import (ManagementListGroup, ManagementListItem, ManagementPage,
@@ -41,7 +41,7 @@ class _ResourceRow(QWidget):
         row = QHBoxLayout()
         self._name = management_label(self, "managementSubheading")
         row.addWidget(self._name, 1)
-        self._view = AppleCompactButton(parent=self)
+        self._view = AppleGhostButton(parent=self, compact=True)
         self._view.clicked.connect(lambda checked=False: self.view_requested.emit(self._resource))
         row.addWidget(self._view)
         layout.addLayout(row)

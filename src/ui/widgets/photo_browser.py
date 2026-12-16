@@ -4,10 +4,11 @@ import os
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QItemSelectionModel, QModelIndex, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLabel,
                              QListView, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
+from .apple_choice import AppleCheckBox
 from ..image_viewer import ImageViewer
 from .apple_button import AppleButton
 from .apple_menu import AppleDropDown
@@ -118,8 +119,8 @@ class PhotoBrowserWorkspace(QWidget):
             filters.addWidget(control, (index // 3) * 2 + 1, index % 3)
         root.addLayout(filters)
         preferences = QHBoxLayout()
-        self.advance = QCheckBox(self)
-        self.link = QCheckBox(self)
+        self.advance = AppleCheckBox(parent=self)
+        self.link = AppleCheckBox(parent=self)
         self.advance.setChecked(settings.value("advance", False, type=bool) if settings is not None else False)
         self.link.setChecked(settings.value("link", True, type=bool) if settings is not None else True)
         self.advance.clicked[bool].connect(lambda value: self._save_preference("advance", value))

@@ -60,27 +60,21 @@ class TestModernBorderlessToolbar:
             assert re.search(rf"^QPushButton{state}[,\s]", qss, re.MULTILINE), state
 
         # 主要按钮
-        assert "QPushButton#primary" in qss or "QPushButton#primaryBtn" in qss
+        assert "QPushButton#applePrimaryButton" in qss
 
-        # 紧凑工具按钮
-        assert "QPushButton#compactBtn" in qss
-        assert "QPushButton#fitThumbBtn" in qss
-        assert "QPushButton#fitBtn" in qss
-        assert "QPushButton#resetBtn" in qss
-        assert "QPushButton#appleCompactButton" in qss
+        # 紧凑按钮
+        assert 'QPushButton#appleGhostButton[compact="true"]' in qss
 
-        # 幽灵按钮
-        assert "QPushButton#ghostBtn" in qss
+        # 文字按钮
+        assert "QPushButton#appleGhostButton" in qss
 
     @pytest.mark.parametrize("theme_dict", [DARK, LIGHT, BEIGE])
-    def test_compact_and_reset_button_borderless_pill(self, theme_dict):
-        """验证所有主题下 compact/reset/appleCompactButton 均为无边框胶囊规范。"""
+    def test_compact_text_button_states(self, theme_dict):
+        """验证紧凑文字按钮沿用文字按钮的交互状态。"""
         qss = _build_qss(theme_dict)
 
-        assert "QPushButton#appleCompactButton" in qss
-        assert "QPushButton#resetBtn" in qss
-        assert "QPushButton#compactBtn" in qss
-        assert "QPushButton#appleCompactButton:hover" in qss
-        assert "QPushButton#appleCompactButton:pressed" in qss
-        assert "QPushButton#appleCompactButton:disabled" in qss
+        assert 'QPushButton#appleGhostButton[compact="true"]' in qss
+        assert "QPushButton#appleGhostButton:hover" in qss
+        assert "QPushButton#appleGhostButton:pressed" in qss
+        assert "QPushButton#appleGhostButton:disabled" in qss
         assert theme_dict["control"] in qss

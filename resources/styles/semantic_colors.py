@@ -81,6 +81,10 @@ def translucent(color: str, alpha: float) -> str:
     return f"rgba({red}, {green}, {blue}, {alpha:.2f})"
 
 
+# 主操作按下时压暗的程度；分体按钮的两半按下时叠一层同样深的阴影
+BRAND_PRESSED_SHADE = translucent("#000000", 0.14)
+
+
 def _semantic(*, canvas, surface, page, control, well, segment_selected, hairline, text_primary,
               text_secondary, text_caption, track, accent, accent_soft, on_accent, success,
               warning, warning_surface, danger) -> dict[str, str]:

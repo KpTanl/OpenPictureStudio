@@ -5,14 +5,13 @@
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFocusEvent, QKeyEvent
-from PySide6.QtWidgets import QPushButton, QSpinBox
+from PySide6.QtWidgets import QSpinBox
 
 from resources.styles.theme_variables import CONTROL_HEIGHT
-from ..icons import themed_icon
+from .apple_button import AppleIconButton
 from .value_editing import ValueEditMixin
 
-_BUTTON_WIDTH = 30
-_ICON = 16
+_BUTTON_WIDTH = AppleIconButton.INSET
 
 
 class AppleSpinBox(QSpinBox, ValueEditMixin):
@@ -33,12 +32,8 @@ class AppleSpinBox(QSpinBox, ValueEditMixin):
         self.valueChanged.connect(self._sync_buttons)
         self._sync_buttons()
 
-    def _step_button(self, icon: str, steps: int) -> QPushButton:
-        button = QPushButton(self)
-        button.setObjectName("stepperButton")
-        button.setIcon(themed_icon(icon))
-        button.setIconSize(QSize(_ICON, _ICON))
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
+    def _step_button(self, icon: str, steps: int) -> AppleIconButton:
+        button = AppleIconButton(icon, _BUTTON_WIDTH, self)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         # 放在对话框里时不能成为默认按钮，否则按回车会触发加减
         button.setAutoDefault(False)

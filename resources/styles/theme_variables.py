@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from resources.styles.semantic_colors import (CANVAS_BACKGROUNDS, MIXER_CHANNEL_COLORS, SEMANTIC_BEIGE,
-                                              SEMANTIC_DARK, SEMANTIC_LIGHT, brand_gradient_states)
+from resources.styles.semantic_colors import (BRAND_PRESSED_SHADE, CANVAS_BACKGROUNDS, SEMANTIC_BEIGE, SEMANTIC_DARK,
+                                              SEMANTIC_LIGHT, brand_gradient_states, mix, translucent)
 
 # =============================================================================
 # 字体
@@ -67,8 +67,8 @@ ASSISTANT_INPUT_MAX_HEIGHT = 152
 ASSISTANT_REFERENCE_EDGE = 48
 ASSISTANT_VARIANT_HEIGHT = 280
 ASSISTANT_VARIANT_SUMMARY_HEIGHT = 72
-ASSISTANT_USAGE_DIAMETER = 14
-ASSISTANT_USAGE_STROKE = 2
+PROGRESS_RING_DIAMETER = 14
+PROGRESS_RING_STROKE = 2
 ASSISTANT_COMMAND_WIDTH = 300
 ASSISTANT_CONTEXT_EDIT_HEIGHT = 112
 ASSISTANT_MODEL_LIST_HEIGHT = 176
@@ -79,7 +79,7 @@ ASSISTANT_READING_WIDTH = 720
 ASSISTANT_NAVIGATION_BREAKPOINT = 700
 ASSISTANT_CONTEXT_BREAKPOINT = 1080
 TOOL_RAIL_WIDTH = 72
-FILTER_CARD_HEIGHT = 76
+PREVIEW_CARD_HEIGHT = 76
 # 样式表的 min-height 作用于内容区：总高减去 1px 边框，输入框再减去上下各 4px 内边距
 CONTROL_INNER = f"{CONTROL_HEIGHT - 2}px"
 COMPACT_INNER = f"{CONTROL_HEIGHT_COMPACT - 2}px"
@@ -341,9 +341,8 @@ def _build_qss(theme: dict) -> str:
     """根据主题变量字典生成完整 QSS 字符串。"""
     t = theme
     brand = {state: _gradient(stops) for state, stops in brand_gradient_states(t["surface"]).items()}
-    mixer_dots = "".join(
-        f'\nQPushButton#mixerChannelDot[channel="{channel}"] {{ background-color: {color}; }}\n'
-        for channel, color in MIXER_CHANNEL_COLORS.items())
+    # 画布上的按钮底色：文字颜色的浅层。画布底色可另选，用不透明的控件色会和画布混在一起
+    on_canvas = {state: translucent(t["text_primary"], alpha) for state, alpha in (("hover", 0.10), ("pressed", 0.16))}
     return f"""
 QWidget {{
     font-family: {FONT_FAMILY};
@@ -589,12 +588,12 @@ QGroupBox::title {{
     color: {t["text_secondary"]};
 }}
 
-/* 次要按钮（描边）：未指定对象名的按钮同此 */
+/* 按钮 */
 QPushButton,
 QPushButton#appleButton {{
-    background-color: transparent;
+    background-color: {mix(t["surface"], t["control"], 0.88)};
     color: {t["text_primary"]};
-    border: 1px solid {t["control_border"]};
+    border: 1px solid transparent;
     border-radius: {RADIUS_CONTROL};
     padding: 0 {SPACING_MD};
     min-height: {CONTROL_INNER};
@@ -603,12 +602,12 @@ QPushButton#appleButton {{
 
 QPushButton:hover,
 QPushButton#appleButton:hover {{
-    background-color: {t["control"]};
+    background-color: {mix(t["control"], t["control_border"], 0.24)};
 }}
 
 QPushButton:pressed,
 QPushButton#appleButton:pressed {{
-    background-color: {t["well"]};
+    background-color: {mix(t["control"], t["control_border"], 0.44)};
 }}
 
 QPushButton:focus,
@@ -618,14 +617,12 @@ QPushButton#appleButton:focus {{
 
 QPushButton:disabled,
 QPushButton#appleButton:disabled {{
-    background-color: transparent;
+    background-color: {t["control_disabled"]};
     color: {t["text_disabled"]};
-    border-color: {t["hairline_solid"]};
+    border-color: transparent;
 }}
 
 /* 确认按钮（强调色） */
-QPushButton#primary,
-QPushButton#primaryBtn,
 QPushButton#applePrimaryButton {{
     background-color: {t["accent"]};
     color: {t["on_accent"]};
@@ -633,28 +630,20 @@ QPushButton#applePrimaryButton {{
     font-weight: 600;
 }}
 
-QPushButton#primary:hover,
-QPushButton#primaryBtn:hover,
 QPushButton#applePrimaryButton:hover {{
     background-color: {t["accent_hover"]};
     border-color: {t["accent_hover"]};
 }}
 
-QPushButton#primary:pressed,
-QPushButton#primaryBtn:pressed,
 QPushButton#applePrimaryButton:pressed {{
     background-color: {t["accent_pressed"]};
     border-color: {t["accent_pressed"]};
 }}
 
-QPushButton#primary:focus,
-QPushButton#primaryBtn:focus,
 QPushButton#applePrimaryButton:focus {{
     border-color: {t["text_primary"]};
 }}
 
-QPushButton#primary:disabled,
-QPushButton#primaryBtn:disabled,
 QPushButton#applePrimaryButton:disabled {{
     background-color: {t["accent_disabled"]};
     color: {t["on_accent_disabled"]};
@@ -690,8 +679,6 @@ QPushButton#appleBrandButton:disabled {{
 }}
 
 /* 危险按钮 */
-QPushButton#dangerBtn,
-QPushButton#danger,
 QPushButton#appleDestructiveButton {{
     background-color: {t["danger"]};
     color: {t["on_danger"]};
@@ -699,141 +686,214 @@ QPushButton#appleDestructiveButton {{
     font-weight: 600;
 }}
 
-QPushButton#dangerBtn:hover,
-QPushButton#danger:hover,
 QPushButton#appleDestructiveButton:hover,
-QPushButton#dangerBtn:pressed,
-QPushButton#danger:pressed,
 QPushButton#appleDestructiveButton:pressed {{
     background-color: {t["danger_hover"]};
     border-color: {t["danger_hover"]};
 }}
 
-QPushButton#dangerBtn:focus,
-QPushButton#danger:focus,
 QPushButton#appleDestructiveButton:focus {{
     border-color: {t["text_primary"]};
 }}
 
-QPushButton#dangerBtn:disabled,
-QPushButton#danger:disabled,
 QPushButton#appleDestructiveButton:disabled {{
     background-color: {t["danger_disabled"]};
     color: {t["on_filled_disabled"]};
     border-color: {t["danger_disabled"]};
 }}
 
-/* 文字按钮、紧凑按钮与图标按钮：无底无边，悬停才显底色 */
-QPushButton#ghostBtn,
+QPushButton#appleTintedButton {{
+    background-color: {t["accent_soft"]};
+    color: {t["accent"]};
+    border-color: transparent;
+    font-weight: 600;
+}}
+
+QPushButton#appleTintedButton:hover {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#appleTintedButton:pressed {{
+    background-color: {translucent(t["accent"], 0.24)};
+}}
+
+QPushButton#appleTintedButton:focus {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#appleTintedButton:disabled {{
+    color: {t["text_disabled"]};
+    background-color: {t["control_disabled"]};
+    border-color: transparent;
+}}
+
+QFrame#appleSplitButton {{
+    background: {brand["rest"]};
+    border: none;
+    border-radius: {RADIUS_CONTROL};
+}}
+
+QPushButton#appleSplitAction,
+QPushButton#appleSplitMenu {{
+    background: transparent;
+    color: {t["on_brand"]};
+    border-color: transparent;
+    border-radius: 0px;
+    font-weight: 600;
+}}
+
+QPushButton#appleSplitAction {{
+    border-top-left-radius: {RADIUS_CONTROL};
+    border-bottom-left-radius: {RADIUS_CONTROL};
+}}
+
+QPushButton#appleSplitMenu {{
+    padding: 0px;
+    border-left-color: {translucent(t["on_brand"], 0.35)};
+    border-top-right-radius: {RADIUS_CONTROL};
+    border-bottom-right-radius: {RADIUS_CONTROL};
+}}
+
+QPushButton#appleSplitAction:hover,
+QPushButton#appleSplitMenu:hover {{
+    background-color: {translucent(t["on_brand"], 0.12)};
+}}
+
+QPushButton#appleSplitAction:pressed,
+QPushButton#appleSplitMenu:pressed {{
+    background-color: {BRAND_PRESSED_SHADE};
+}}
+
+QPushButton#appleSplitAction:focus,
+QPushButton#appleSplitMenu:focus {{
+    border-color: {t["on_brand"]};
+}}
+
+QFrame#appleSplitButton[muted="true"] {{
+    background: {brand["disabled"]};
+}}
+
+QPushButton#appleSplitAction:disabled,
+QPushButton#appleSplitMenu[muted="true"] {{
+    color: {t["on_filled_disabled"]};
+}}
+
+QPushButton#appleSplitAction:disabled {{
+    border-color: transparent;
+}}
+
+QPushButton#appleSplitMenu:disabled {{
+    color: {t["on_filled_disabled"]};
+    background-color: {translucent(t["surface"], 0.65)};
+    border-color: transparent;
+}}
+
+/* 文字和图标 */
 QPushButton#appleGhostButton,
-QPushButton#compactBtn,
-QPushButton#actionBtn,
-QPushButton#resetBtn,
-QPushButton#fitBtn,
-QPushButton#fitThumbBtn,
-QPushButton#appleCompactButton,
-QPushButton#appleIconButton,
-QPushButton#thumbCollapseBtn {{
+QPushButton#appleIconButton {{
     background-color: transparent;
     color: {t["text_secondary"]};
     border-color: transparent;
 }}
 
-QPushButton#ghostBtn:hover,
 QPushButton#appleGhostButton:hover,
-QPushButton#compactBtn:hover,
-QPushButton#actionBtn:hover,
-QPushButton#resetBtn:hover,
-QPushButton#fitBtn:hover,
-QPushButton#fitThumbBtn:hover,
-QPushButton#appleCompactButton:hover,
-QPushButton#appleIconButton:hover,
-QPushButton#thumbCollapseBtn:hover {{
+QPushButton#appleIconButton:hover {{
     background-color: {t["control"]};
     color: {t["text_primary"]};
 }}
 
-QPushButton#ghostBtn:pressed,
 QPushButton#appleGhostButton:pressed,
-QPushButton#compactBtn:pressed,
-QPushButton#actionBtn:pressed,
-QPushButton#resetBtn:pressed,
-QPushButton#fitBtn:pressed,
-QPushButton#fitThumbBtn:pressed,
-QPushButton#appleCompactButton:pressed,
-QPushButton#appleIconButton:pressed,
-QPushButton#thumbCollapseBtn:pressed {{
+QPushButton#appleIconButton:pressed {{
     background-color: {t["well"]};
     color: {t["text_primary"]};
 }}
 
-QPushButton#ghostBtn:checked,
 QPushButton#appleGhostButton:checked,
-QPushButton#compactBtn:checked,
-QPushButton#actionBtn:checked,
-QPushButton#resetBtn:checked,
-QPushButton#fitBtn:checked,
-QPushButton#fitThumbBtn:checked,
-QPushButton#appleCompactButton:checked,
 QPushButton#appleIconButton:checked {{
     background-color: {t["accent_soft"]};
     color: {t["accent"]};
 }}
 
-QPushButton#ghostBtn:focus,
 QPushButton#appleGhostButton:focus,
-QPushButton#compactBtn:focus,
-QPushButton#actionBtn:focus,
-QPushButton#resetBtn:focus,
-QPushButton#fitBtn:focus,
-QPushButton#fitThumbBtn:focus,
-QPushButton#appleCompactButton:focus,
-QPushButton#appleIconButton:focus,
-QPushButton#thumbCollapseBtn:focus {{
+QPushButton#appleIconButton:focus {{
     border-color: {t["accent"]};
 }}
 
-QPushButton#ghostBtn:disabled,
 QPushButton#appleGhostButton:disabled,
-QPushButton#compactBtn:disabled,
-QPushButton#actionBtn:disabled,
-QPushButton#resetBtn:disabled,
-QPushButton#fitBtn:disabled,
-QPushButton#fitThumbBtn:disabled,
-QPushButton#appleCompactButton:disabled,
-QPushButton#appleIconButton:disabled,
-QPushButton#thumbCollapseBtn:disabled {{
+QPushButton#appleIconButton:disabled {{
     background-color: transparent;
     color: {t["text_disabled"]};
     border-color: transparent;
 }}
 
-QPushButton#compactBtn,
-QPushButton#actionBtn,
-QPushButton#resetBtn,
-QPushButton#fitBtn,
-QPushButton#fitThumbBtn,
-QPushButton#appleCompactButton {{
+QPushButton#appleBrandButton[compact="true"],
+QPushButton#appleDestructiveButton[compact="true"],
+QPushButton#appleTintedButton[compact="true"],
+QPushButton#appleGhostButton[compact="true"],
+QPushButton#appleButton[compact="true"],
+QPushButton#applePrimaryButton[compact="true"] {{
     border-radius: {RADIUS_SMALL};
     padding: 0 {SPACING_SM};
     min-height: {COMPACT_INNER};
     font-size: {FONT_SIZE_CAPTION};
 }}
 
-QPushButton#appleIconButton,
-QPushButton#thumbCollapseBtn {{
+QPushButton#appleIconButton {{
     border-radius: {RADIUS_SMALL};
     padding: 0px;
     min-height: 0px;
     min-width: 0px;
 }}
 
-/* 开关按钮与标签：描边，选中为强调色浅底 */
+QPushButton#appleIconButton[circular="true"] {{
+    min-width: {TOOL_BUTTON_SIZE - 2}px;
+    min-height: {TOOL_BUTTON_SIZE - 2}px;
+    border-radius: {TOOL_BUTTON_SIZE // 2 - 1}px;
+}}
+
+QPushButton#appleIconButton[circular="true"][compact="true"] {{
+    min-width: {COMPACT_INNER};
+    min-height: {COMPACT_INNER};
+    border-radius: {COMPACT_PILL};
+}}
+
+QPushButton#appleIconButton[filled="true"] {{
+    background-color: {t["accent"]};
+    border-color: transparent;
+}}
+
+QPushButton#appleIconButton[filled="true"]:hover {{
+    background-color: {t["accent_hover"]};
+}}
+
+QPushButton#appleIconButton[filled="true"]:pressed {{
+    background-color: {t["accent_pressed"]};
+}}
+
+QPushButton#appleIconButton[filled="true"]:focus {{
+    border-color: {t["text_primary"]};
+}}
+
+QPushButton#appleIconButton[filled="true"]:disabled {{
+    background-color: {t["accent_disabled"]};
+    border-color: transparent;
+}}
+
+/* 画布上的空状态用文字按钮，悬停与按下的底色取文字颜色的浅层，任何画布底色上都看得出 */
+QPushButton#appleGhostButton[onCanvas="true"]:enabled:hover {{
+    background-color: {on_canvas["hover"]};
+}}
+
+QPushButton#appleGhostButton[onCanvas="true"]:enabled:pressed {{
+    background-color: {on_canvas["pressed"]};
+}}
+
+/* 开关按钮与标签 */
 QPushButton#toggleButton,
 QPushButton#chip {{
-    background-color: transparent;
-    color: {t["text_secondary"]};
-    border: 1px solid {t["hairline_solid"]};
+    background-color: {mix(t["surface"], t["control"], 0.88)};
+    color: {t["text_primary"]};
+    border: 1px solid transparent;
     font-weight: 400;
 }}
 
@@ -844,27 +904,37 @@ QPushButton#toggleButton {{
 }}
 
 QPushButton#chip {{
-    border-radius: {COMPACT_PILL};
+    border-radius: {RADIUS_CONTROL};
     padding: 0 {SPACING_MD};
     min-height: {COMPACT_INNER};
 }}
 
+QPushButton#chip[flat="true"] {{
+    padding: 0 {SPACING_SM};
+    font-size: {FONT_SIZE_CAPTION};
+}}
+
+QPushButton#toggleButton[flat="true"],
+QPushButton#chip[flat="true"] {{
+    background-color: transparent;
+    color: {t["text_secondary"]};
+}}
+
 QPushButton#toggleButton:hover,
 QPushButton#chip:hover {{
-    background-color: {t["control"]};
+    background-color: {mix(t["control"], t["control_border"], 0.24)};
     color: {t["text_primary"]};
 }}
 
 QPushButton#toggleButton:pressed,
 QPushButton#chip:pressed {{
-    background-color: {t["well"]};
+    background-color: {mix(t["control"], t["control_border"], 0.44)};
     color: {t["text_primary"]};
 }}
 
 QPushButton#toggleButton:checked,
 QPushButton#chip:checked {{
     background-color: {t["accent_soft"]};
-    border-color: {t["accent"]};
     color: {t["accent"]};
     font-weight: 600;
 }}
@@ -876,9 +946,207 @@ QPushButton#chip:focus {{
 
 QPushButton#toggleButton:disabled,
 QPushButton#chip:disabled {{
+    background-color: {t["control_disabled"]};
+    color: {t["text_disabled"]};
+}}
+
+QPushButton#toggleButton[flat="true"]:disabled,
+QPushButton#chip[flat="true"]:disabled {{
     background-color: transparent;
+}}
+
+QPushButton#appleDropDown {{
+    background-color: {t["page"]};
+    color: {t["text_primary"]};
+    border: 1px solid {t["control_border"]};
+    border-radius: {RADIUS_CONTROL};
+    padding: 0 28px 0 {SPACING_MD};
+    text-align: left;
+    font-weight: 400;
+    min-height: {CONTROL_INNER};
+}}
+
+QPushButton#appleDropDown:hover,
+QPushButton#appleDropDown:pressed {{
+    background-color: {t["page"]};
+    border-color: {t["text_caption"]};
+}}
+
+QPushButton#appleDropDown:focus {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#appleDropDown:disabled {{
+    background-color: {t["surface"]};
     color: {t["text_disabled"]};
     border-color: {t["hairline_solid"]};
+}}
+
+/* 无框的下拉：只显示文字与箭头符号，用于筛选这类行内选择 */
+QPushButton#appleDropDown[flat="true"] {{
+    background-color: transparent;
+    border-color: transparent;
+    border-radius: {RADIUS_SMALL};
+    padding: 0 28px 0 {SPACING_SM};
+    font-weight: 600;
+    min-height: {COMPACT_INNER};
+}}
+
+QPushButton#appleDropDown[flat="true"]:hover,
+QPushButton#appleDropDown[flat="true"]:pressed {{
+    background-color: {t["control"]};
+    border-color: transparent;
+}}
+
+QPushButton#appleDropDown[flat="true"]:focus {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#appleDropDown[flat="true"]:disabled {{
+    background-color: transparent;
+    border-color: transparent;
+}}
+
+QPushButton#appleDropDown[compact="true"] {{
+    min-height: {COMPACT_INNER};
+    padding: 0 {COMBO_DROPDOWN_WIDTH} 0 {SPACING_SM};
+    font-size: {FONT_SIZE_CAPTION};
+    border-radius: {RADIUS_SMALL};
+}}
+
+QPushButton#appleDropDown[flat="true"][compact="true"] {{
+    color: {t["text_secondary"]};
+    font-weight: 400;
+    padding-left: {SPACING_XS};
+}}
+
+QPushButton#appleDropDown[flat="true"][compact="true"]:disabled {{
+    color: {t["text_disabled"]};
+}}
+
+QPushButton#appleDropDown[open="true"] {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#appleDropDown[flat="true"][open="true"] {{
+    background-color: {t["control"]};
+    border-color: transparent;
+}}
+
+QPushButton#disclosureButton {{
+    background-color: transparent;
+    color: {t["text_primary"]};
+    border: 1px solid transparent;
+    border-radius: {RADIUS_SMALL};
+    text-align: left;
+    padding: 0px;
+    min-height: 0px;
+    font-weight: 600;
+}}
+
+QPushButton#disclosureButton[tall="true"] {{
+    min-height: {CONTROL_HEIGHT + 2}px;
+}}
+
+QPushButton#disclosureButton:hover {{
+    background-color: {t["control"]};
+}}
+
+QPushButton#disclosureButton:pressed {{
+    background-color: {t["well"]};
+}}
+
+QPushButton#disclosureButton:disabled {{
+    color: {t["text_disabled"]};
+    background-color: transparent;
+}}
+
+QPushButton#disclosureButton:focus {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#previewCard {{
+    min-height: {PREVIEW_CARD_HEIGHT - 2}px;
+    max-height: {PREVIEW_CARD_HEIGHT - 2}px;
+    padding: 0px;
+    background-color: {t["surface"]};
+    border: 1px solid {t["hairline_solid"]};
+    border-radius: {RADIUS_PANEL};
+}}
+
+QPushButton#previewCard:hover,
+QPushButton#previewCard:pressed {{
+    border-color: {t["control_border"]};
+}}
+
+QPushButton#previewCard:checked {{
+    background-color: transparent;
+    border-color: transparent;
+}}
+
+QPushButton#previewCard:focus {{
+    border-color: {t["accent"]};
+}}
+
+QPushButton#previewCard:disabled {{
+    border-color: {t["hairline_solid"]};
+    background-color: {t["control_disabled"]};
+}}
+
+QPushButton::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+
+QToolButton {{
+    color: {t["text_secondary"]};
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: {RADIUS_CONTROL};
+    padding: 0 {SPACING_SM};
+    min-height: {CONTROL_INNER};
+    font-weight: 400;
+}}
+
+QToolButton:hover {{
+    background-color: {t["control"]};
+    border-color: transparent;
+    color: {t["text_primary"]};
+}}
+
+QToolButton:pressed {{
+    background-color: {t["well"]};
+    border-color: transparent;
+    color: {t["text_primary"]};
+}}
+
+QToolButton:checked {{
+    background-color: {t["accent_soft"]};
+    border-color: transparent;
+    color: {t["accent"]};
+}}
+
+QToolButton:focus {{
+    border-color: {t["accent"]};
+}}
+
+QToolButton:disabled {{
+    color: {t["text_disabled"]};
+    background-color: transparent;
+}}
+
+QToolButton::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+
+QToolButton#navigationButton {{
+    font-size: {FONT_SIZE_CAPTION};
+    padding: {SPACING_XS} 0;
+}}
+
+QToolButton#navigationButton:checked {{
+    font-weight: 600;
 }}
 
 /* 提示条：警告与信息两种 */
@@ -1108,28 +1376,9 @@ QFrame#topBarSeparator {{
     border: none;
 }}
 
-/* 顶栏的新版本提醒：强调色浅底，右边紧跟一个 × */
-QPushButton#topBarUpdate {{
-    background-color: {t["accent_soft"]};
-    color: {t["accent"]};
-    border-color: transparent;
-    font-weight: 600;
-}}
-
-QPushButton#topBarUpdate:hover,
-QPushButton#topBarUpdate:pressed,
-QPushButton#topBarUpdate:focus {{
-    border-color: {t["accent"]};
-}}
-
 QWidget#windowNotices {{
     background-color: {t["surface"]};
     border-bottom: 1px solid {t["hairline_solid"]};
-}}
-
-QPushButton::menu-indicator {{
-    image: none;
-    width: 0px;
 }}
 
 QMenu,
@@ -1167,67 +1416,6 @@ QMenu#appleMenu::separator {{
     margin: 4px 6px;
 }}
 
-QPushButton#appleDropDown {{
-    background-color: {t["page"]};
-    color: {t["text_primary"]};
-    border: 1px solid {t["control_border"]};
-    border-radius: {RADIUS_CONTROL};
-    padding: 0 28px 0 {SPACING_MD};
-    text-align: left;
-    font-weight: 400;
-    min-height: {CONTROL_INNER};
-}}
-
-QPushButton#appleDropDown:hover,
-QPushButton#appleDropDown:pressed {{
-    background-color: {t["page"]};
-    border-color: {t["text_caption"]};
-}}
-
-QPushButton#appleDropDown:focus {{
-    border-color: {t["accent"]};
-}}
-
-QPushButton#appleDropDown:disabled {{
-    background-color: {t["surface"]};
-    color: {t["text_disabled"]};
-    border-color: {t["hairline_solid"]};
-}}
-
-/* 无框的下拉：只显示文字与箭头符号，用于筛选这类行内选择 */
-QPushButton#appleDropDown[flat="true"] {{
-    background-color: transparent;
-    border-color: transparent;
-    border-radius: {RADIUS_SMALL};
-    padding: 0 28px 0 {SPACING_SM};
-    font-weight: 600;
-    min-height: {COMPACT_INNER};
-}}
-
-QPushButton#appleDropDown[flat="true"]:hover,
-QPushButton#appleDropDown[flat="true"]:pressed {{
-    background-color: {t["control"]};
-    border-color: transparent;
-}}
-
-QPushButton#appleDropDown[flat="true"]:focus {{
-    border-color: {t["accent"]};
-}}
-
-QPushButton#appleDropDown[flat="true"]:disabled {{
-    background-color: transparent;
-    border-color: transparent;
-}}
-
-QPushButton#appleDropDown[open="true"] {{
-    border-color: {t["accent"]};
-}}
-
-QPushButton#appleDropDown[flat="true"][open="true"] {{
-    background-color: {t["control"]};
-    border-color: transparent;
-}}
-
 /* 步进器：数值居中，两侧是减与加 */
 QSpinBox#appleStepper {{
     background-color: {t["page"]};
@@ -1251,27 +1439,6 @@ QSpinBox#appleStepper:disabled {{
     background-color: {t["surface"]};
     color: {t["text_disabled"]};
     border-color: {t["hairline_solid"]};
-}}
-
-QPushButton#stepperButton {{
-    background-color: transparent;
-    border: none;
-    border-radius: {RADIUS_SMALL};
-    padding: 0px;
-    min-height: 0px;
-    min-width: 0px;
-}}
-
-QPushButton#stepperButton:hover {{
-    background-color: {t["control"]};
-}}
-
-QPushButton#stepperButton:pressed {{
-    background-color: {t["well"]};
-}}
-
-QPushButton#stepperButton:disabled {{
-    background-color: transparent;
 }}
 
 QLabel#toggleDescription {{
@@ -1319,40 +1486,6 @@ QFrame#toolRail {{
     border-right: 1px solid {t["hairline_solid"]};
 }}
 
-QToolButton#toolRailButton {{
-    background-color: transparent;
-    color: {t["text_secondary"]};
-    border: 1px solid transparent;
-    border-radius: {RADIUS_CONTROL};
-    font-size: {FONT_SIZE_CAPTION};
-    font-weight: 400;
-    padding: {SPACING_XS} 0;
-}}
-
-QToolButton#toolRailButton:hover {{
-    background-color: {t["control"]};
-    color: {t["text_primary"]};
-}}
-
-QToolButton#toolRailButton:pressed {{
-    background-color: {t["well"]};
-}}
-
-QToolButton#toolRailButton:checked {{
-    background-color: {t["accent_soft"]};
-    color: {t["accent"]};
-    font-weight: 600;
-}}
-
-QToolButton#toolRailButton:focus {{
-    border-color: {t["accent"]};
-}}
-
-QToolButton#toolRailButton:disabled {{
-    background-color: transparent;
-    color: {t["text_disabled"]};
-}}
-
 /* 编辑工作区的右侧栏：与顶栏同一层底色，左沿一条细线；里面的工具面板容器不再另画底色 */
 QFrame#editSidebar {{
     background-color: {t["surface"]};
@@ -1368,20 +1501,6 @@ QWidget#toolSidebarHeader {{
 QLabel#toolSidebarTitle {{
     font-size: {FONT_SIZE_BODY};
     font-weight: 600;
-    color: {t["text_primary"]};
-}}
-
-QPushButton#toolSidebarCloseBtn {{
-    background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: {RADIUS_SMALL};
-    color: {t["text_secondary"]};
-    font-size: {FONT_SIZE_BODY};
-    padding: 2px;
-}}
-
-QPushButton#toolSidebarCloseBtn:hover {{
-    background-color: {t["control"]};
     color: {t["text_primary"]};
 }}
 
@@ -1409,23 +1528,6 @@ QFrame#collapsibleCard {{
     background-color: transparent;
     border: none;
     border-bottom: 1px solid {t["hairline_solid"]};
-}}
-
-QPushButton#collapsibleHeaderBtn,
-QPushButton#collapsibleHeaderBtn:hover,
-QPushButton#collapsibleHeaderBtn:pressed {{
-    background-color: transparent;
-    color: {t["text_primary"]};
-    border: 1px solid transparent;
-    border-radius: {RADIUS_SMALL};
-    text-align: left;
-    padding: 0px;
-    min-height: 0px;
-    font-weight: 600;
-}}
-
-QPushButton#collapsibleHeaderBtn:focus {{
-    border-color: {t["accent"]};
 }}
 
 QWidget#collapsibleContent {{
@@ -1482,51 +1584,11 @@ QWidget#managementPage QSplitter::handle {{
     background-color: {t["hairline_solid"]};
 }}
 
-QToolButton {{
-    color: {t["text_secondary"]};
-    background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: {RADIUS_CONTROL};
-    padding: 0 {SPACING_SM};
-    min-height: {CONTROL_INNER};
-    font-weight: 400;
-}}
-
-QToolButton:hover {{
-    background-color: {t["control"]};
-    border-color: transparent;
-    color: {t["text_primary"]};
-}}
-
-QToolButton:pressed {{
-    background-color: {t["well"]};
-    border-color: transparent;
-    color: {t["text_primary"]};
-}}
-
-QToolButton:checked {{
-    background-color: {t["accent"]};
-    border-color: transparent;
-    color: {t["on_accent"]};
-}}
-
-QToolButton::menu-indicator {{
-    image: none;
-    width: 0px;
-}}
-
 /* 底部工具条：浮在画布下沿的胶囊，阴影由组件按主题设置 */
 QFrame#canvasToolbar {{
     background-color: {t["surface"]};
     border: 1px solid {t["hairline_solid"]};
     border-radius: {CANVAS_TOOLBAR_HEIGHT // 2}px;
-}}
-
-/* 图标按钮的通用规则把最小宽高清零，这里按圆形按钮补回 */
-QFrame#canvasToolbar QPushButton#appleIconButton {{
-    border-radius: {TOOL_BUTTON_SIZE // 2 - 1}px;
-    min-width: {TOOL_BUTTON_SIZE - 2}px;
-    min-height: {TOOL_BUTTON_SIZE - 2}px;
 }}
 
 /* 蒙版：画布下沿的工具条与蒙版页里的小标题、说明 */
@@ -1617,34 +1679,6 @@ ThumbnailPanel QListWidget::item:selected {{
     border-color: {t["accent"]};
 }}
 
-/* 当前滤镜的卡片和选滤镜的下拉窗口；缩略图、文字和每一格由控件自己画 */
-QPushButton#filterCard {{
-    min-height: {FILTER_CARD_HEIGHT - 2}px;
-    max-height: {FILTER_CARD_HEIGHT - 2}px;
-    padding: 0px;
-    background-color: {t["page"]};
-    border: 1px solid {t["hairline_solid"]};
-    border-radius: {RADIUS_PANEL};
-}}
-
-QPushButton#filterCard:hover {{
-    border-color: {t["control_border"]};
-}}
-
-QPushButton#filterCard:checked {{
-    background-color: transparent;
-    border-color: transparent;
-}}
-
-QPushButton#filterCard:focus {{
-    border-color: {t["accent"]};
-}}
-
-/* 一排收起的效果分组：行高放宽，标题在两条线中间 */
-QWidget#filterEffects QPushButton#collapsibleHeaderBtn {{
-    min-height: {CONTROL_HEIGHT + 2}px;
-}}
-
 QLabel#filterTitle {{
     color: {t["text_secondary"]};
     font-size: {FONT_SIZE_CAPTION};
@@ -1656,19 +1690,6 @@ QScrollArea#filterCategories > QWidget,
 QScrollArea#filterCategories > QWidget > QWidget {{
     background-color: transparent;
     border: none;
-}}
-
-/* 分类用轻一点的标签：不描边，只有选中的一个垫底色 */
-QScrollArea#filterCategories QPushButton#chip {{
-    border-color: transparent;
-    padding: 0 {SPACING_SM};
-    font-size: {FONT_SIZE_CAPTION};
-}}
-
-QScrollArea#filterCategories QPushButton#chip:checked {{
-    background-color: {t["control"]};
-    border-color: transparent;
-    color: {t["text_primary"]};
 }}
 
 QListWidget#filterList,
@@ -1960,23 +1981,6 @@ QSlider::handle:horizontal:pressed {{
     background-color: {t["knob_pressed"]};
 }}
 
-QPushButton#mixerChannelDot {{
-    border: 2px solid transparent;
-    border-radius: 14px;
-    padding: 0px;
-    min-height: 0px;
-    min-width: 0px;
-}}
-
-QPushButton#mixerChannelDot:hover,
-QPushButton#mixerChannelDot:focus {{
-    border-color: {t["text_caption"]};
-}}
-
-QPushButton#mixerChannelDot:checked {{
-    border-color: {t["text_primary"]};
-}}
-{mixer_dots}
 QLabel#mixerChannelTitle {{
     color: {t["text_primary"]};
     font-weight: 600;
@@ -1993,117 +1997,6 @@ QSplitter::handle {{
 
 QSplitter::handle:hover {{
     background-color: {t["accent"]};
-}}
-
-QRadioButton {{
-    color: {t["text_primary"]};
-    spacing: 8px;
-    font-size: {FONT_SIZE_BODY};
-}}
-
-QRadioButton::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 9px;
-    border: 2px solid {t["track"]};
-    background-color: {t["page"]};
-}}
-
-QRadioButton::indicator:hover {{
-    border-color: {t["accent"]};
-}}
-
-QRadioButton::indicator:checked {{
-    border: 2px solid {t["accent"]};
-    background-color: {t["accent"]};
-}}
-
-QRadioButton::indicator:checked:hover {{
-    border-color: {t["accent_hover"]};
-    background-color: {t["accent_hover"]};
-}}
-
-QRadioButton:disabled {{
-    color: {t["text_disabled"]};
-}}
-
-QRadioButton::indicator:disabled {{
-    border-color: {t["hairline_solid"]};
-    background-color: {t["control_disabled"]};
-}}
-
-QCheckBox {{
-    color: {t["text_primary"]};
-    spacing: 8px;
-    font-size: {FONT_SIZE_BODY};
-}}
-
-QCheckBox::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 2px solid {t["track"]};
-    background-color: {t["page"]};
-}}
-
-QCheckBox::indicator:hover {{
-    border-color: {t["accent"]};
-}}
-
-QCheckBox::indicator:checked {{
-    border-color: {t["accent"]};
-    background-color: {t["accent"]};
-}}
-
-QCheckBox::indicator:checked:hover {{
-    border-color: {t["accent_hover"]};
-    background-color: {t["accent_hover"]};
-}}
-
-QCheckBox:disabled {{
-    color: {t["text_disabled"]};
-}}
-
-QCheckBox::indicator:disabled {{
-    border-color: {t["hairline_solid"]};
-    background-color: {t["control_disabled"]};
-}}
-
-QRadioButton {{
-    color: {t["text_primary"]};
-    spacing: 8px;
-    font-size: {FONT_SIZE_BODY};
-}}
-
-QRadioButton::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 9px;
-    border: 2px solid {t["track"]};
-    background-color: {t["page"]};
-}}
-
-QRadioButton::indicator:hover {{
-    border-color: {t["accent"]};
-}}
-
-QRadioButton::indicator:checked {{
-    border-color: {t["accent"]};
-    background-color: {t["accent"]};
-}}
-
-QRadioButton::indicator:checked:hover {{
-    border-color: {t["accent_hover"]};
-    background-color: {t["accent_hover"]};
-}}
-
-QRadioButton:disabled {{
-    color: {t["text_disabled"]};
-}}
-
-QRadioButton::indicator:disabled {{
-    border-color: {t["hairline_solid"]};
-    background-color: {t["control_disabled"]};
 }}
 
 QLabel#imageViewerLabel {{
@@ -2215,66 +2108,6 @@ QLabel#assistantMessageStatus {{
 
 QLabel#assistantMessageStatus[kind="error"] {{
     color: {t["danger"]};
-}}
-
-QPushButton#assistantSend {{
-    background: {t["accent"]};
-    border: none;
-    border-radius: {COMPACT_PILL};
-    padding: 0;
-}}
-
-QPushButton#assistantSend:hover {{
-    background: {t["accent_hover"]};
-}}
-
-QPushButton#assistantSend:disabled {{
-    background: {t["control_disabled"]};
-}}
-
-QPushButton#assistantModelPicker {{
-    background: {t["control"]};
-    color: {t["text_secondary"]};
-    border: 1px solid transparent;
-    border-radius: {RADIUS_SMALL};
-    font-size: {FONT_SIZE_CAPTION};
-    min-height: {COMPACT_INNER};
-    padding: 0 {SPACING_SM};
-    text-align: left;
-}}
-
-QPushButton#assistantModelPicker:hover,
-QPushButton#assistantModelPicker:pressed {{
-    background: {t["well"]};
-    color: {t["text_primary"]};
-}}
-
-QPushButton#assistantModelPicker:focus {{
-    border-color: {t["accent"]};
-}}
-
-QPushButton#assistantModelPicker:disabled {{
-    background: {t["control_disabled"]};
-    color: {t["text_disabled"]};
-}}
-
-QPushButton#assistantMode {{
-    background: transparent;
-    color: {t["text_secondary"]};
-    border: 1px solid transparent;
-    border-radius: {RADIUS_SMALL};
-    min-height: {COMPACT_INNER};
-    padding: 0 {COMBO_DROPDOWN_WIDTH} 0 {SPACING_XS};
-    font-size: {FONT_SIZE_CAPTION};
-    text-align: left;
-}}
-
-QPushButton#assistantMode:hover {{
-    background: {t["control"]};
-}}
-
-QPushButton#assistantMode:focus {{
-    border-color: {t["accent"]};
 }}
 
 QFrame#assistantCommandMenu {{

@@ -2,13 +2,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Sequence
 from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QStackedWidget, QScrollArea, QFrame
 )
 
-from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_MD, SPACING_SM, px
+from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from ..themed_mixin import ThemedI18nMixin
-from ..icons import themed_icon
 from .apple_button import AppleIconButton
 from .edit_stack import EditStackView, StackRow
 from .notice_bar import NoticeBar
@@ -109,18 +108,12 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
         header_layout.addStretch()
 
         # 本工具的重置
-        self._reset_btn = AppleIconButton(themed_icon("rotate"), CONTROL_HEIGHT_COMPACT, self._header)
-        self._reset_btn.setIconSize(QSize(18, 18))
+        self._reset_btn = AppleIconButton("rotate", AppleIconButton.COMPACT, self._header)
         self._reset_btn.clicked.connect(self.reset_requested.emit)
         header_layout.addWidget(self._reset_btn)
 
         # 关闭按钮（右侧栏镜像收起图标）
-        self._close_btn = QPushButton(self._header)
-        self._close_btn.setObjectName("toolSidebarCloseBtn")
-        self._close_btn.setFixedSize(28, 28)
-        self._close_btn.setIcon(themed_icon("layout-sidebar-right"))
-        self._close_btn.setIconSize(QSize(18, 18))
-        self._close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._close_btn = AppleIconButton("layout-sidebar-right", AppleIconButton.COMPACT, self._header)
         self._close_btn.clicked.connect(self.close_requested.emit)
         header_layout.addWidget(self._close_btn)
 

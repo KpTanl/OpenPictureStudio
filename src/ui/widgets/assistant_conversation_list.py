@@ -5,8 +5,7 @@ import time
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_MD, SPACING_SM, px
-from ..icons import themed_icon
+from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from .apple_button import AppleGhostButton, AppleIconButton
 from .apple_menu import AppleDropDown
 from .management_page import ManagementList, ManagementListGroup, ManagementListItem
@@ -34,12 +33,12 @@ class ConversationList(QWidget):
         layout.setContentsMargins(px(SPACING_MD), px(SPACING_MD), px(SPACING_MD), px(SPACING_MD))
         layout.setSpacing(px(SPACING_SM))
         top = QHBoxLayout()
-        self.back = AppleIconButton(themed_icon("chevron-left"), CONTROL_HEIGHT_COMPACT, self)
+        self.back = AppleIconButton("chevron-left", AppleIconButton.COMPACT, self)
         self.back.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.back.clicked.connect(self.back_requested)
         self.new = AppleGhostButton(parent=self)
         self.new.clicked.connect(lambda: self.new_requested.emit(False))
-        self.more = AppleIconButton(themed_icon("dots"), CONTROL_HEIGHT_COMPACT, self)
+        self.more = AppleIconButton("dots", AppleIconButton.COMPACT, self)
         self.more.clicked.connect(self.manage_requested)
         top.addWidget(self.back)
         top.addWidget(self.new, 1)

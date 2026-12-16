@@ -4,7 +4,7 @@ import logging
 from typing import Optional
 from PIL import Image
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget, QLabel, QFormLayout
 
 from .base_tool_panel import BaseToolPanel
@@ -111,9 +111,6 @@ class DenoisePanel(BaseToolPanel):
         layout.addStretch()
 
         self._run_btn = ApplePrimaryButton(self._tr("denoise.run", "Run Denoise"), self)
-        self._run_btn.setObjectName("denoiseRunBtn")
-        self._run_btn.setMinimumHeight(34)
-        self._run_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._run_btn.clicked.connect(self._on_run_clicked)
         layout.addWidget(self._run_btn)
 

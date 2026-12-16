@@ -3,14 +3,16 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
-                             QSpinBox, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
+                             QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_XL, px
+from ..widgets.apple_choice import AppleCheckBox
 from ..base_window import BaseDialog
 from ..image_viewer import ImageViewer
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
+from ..widgets.apple_spin_box import AppleSpinBox
 
 
 class CalibrationPreview(QWidget):
@@ -157,11 +159,11 @@ class PhotoCalibrationDialog(BaseDialog):
         time_row = QGridLayout()
         self.minutes_label = QLabel(self)
         time_row.addWidget(self.minutes_label, 0, 0)
-        self.minutes = QSpinBox(self)
+        self.minutes = AppleSpinBox(self)
         self.minutes.setRange(1, 1440)
         self.minutes.setValue(30)
         time_row.addWidget(self.minutes, 0, 1)
-        self.local_time = QCheckBox(self)
+        self.local_time = AppleCheckBox(parent=self)
         time_row.addWidget(self.local_time, 1, 0, 1, 4)
         for name, action in (("suggest_groups", self._suggest), ("use_suggestion", self._use_suggestion)):
             button = AppleButton(parent=self)
@@ -174,7 +176,7 @@ class PhotoCalibrationDialog(BaseDialog):
         self.suggestions.setMaximumHeight(120)
         root.addWidget(self.suggestions)
         operations = QGridLayout()
-        self.exposure, self.white_balance = QCheckBox(self), QCheckBox(self)
+        self.exposure, self.white_balance = AppleCheckBox(parent=self), AppleCheckBox(parent=self)
         self.exposure.setChecked(True)
         self.white_balance.setChecked(True)
         operations.addWidget(self.exposure, 0, 0, 1, 2)

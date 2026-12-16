@@ -83,7 +83,7 @@ def test_stylesheet_styles_the_small_widgets(name):
     tokens = get_theme_tokens_by_name(name)
     for selector in ("QPushButton#toggleButton:checked,", "QPushButton#chip:checked {", "QPushButton#chip:focus {",
                      'QFrame#noticeBar[kind="warning"] {', 'QFrame#noticeBar[kind="info"] {',
-                     "QFrame#collapsibleCard {", "QPushButton#collapsibleHeaderBtn:focus {",
+                     "QFrame#collapsibleCard {", "QPushButton#disclosureButton:focus {",
                      'QProgressBar[textVisible="false"] {', "QToolTip {"):
         assert selector in qss, selector
     assert "toolSidebarStashBanner" not in qss and "collapsibleIndicator" not in qss
@@ -122,7 +122,7 @@ def test_toggle_button_follows_the_theme_and_reports_only_clicks(theme):
         assert _close(_pixel(button, 3, CONTROL_HEIGHT // 2), _over_surface("accent_soft"))
     button.setChecked(False)
     QApplication.processEvents()
-    assert _pixel(button, 3, CONTROL_HEIGHT // 2) == _token("surface")
+    assert _close(_pixel(button, 3, CONTROL_HEIGHT // 2), mix(_token("surface"), _token("control"), 0.88))
     QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     assert clicks == [True] and button.isChecked()
     host.close()

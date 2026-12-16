@@ -47,13 +47,13 @@ class TestThemeGlassTokens:
         assert "QSlider::groove:horizontal" in qss_dark
         assert "QSlider::handle:horizontal" in qss_dark
         assert "QSplitter::handle" in qss_dark
-        assert "QPushButton#primaryBtn" in qss_dark
+        assert "QPushButton#applePrimaryButton" in qss_dark
         assert "QLineEdit:focus" in qss_dark
         assert "QMenu" in qss_dark
 
         qss_light = _build_qss(LIGHT)
         assert "QSlider::groove:horizontal" in qss_light
-        assert "QPushButton#primary" in qss_light
+        assert "QPushButton#applePrimaryButton" in qss_light
 
     def test_get_theme_qss_helpers(self):
         """验证便捷主题 QSS 获取函数。"""

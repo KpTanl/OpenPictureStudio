@@ -57,7 +57,7 @@ def test_stylesheet_styles_dropdown_stepper_and_menu(name):
     for selector in ("QPushButton#appleDropDown {", "QPushButton#appleDropDown:focus {",
                      'QPushButton#appleDropDown[open="true"] {',
                      'QPushButton#appleDropDown[flat="true"] {', "QSpinBox#appleStepper {",
-                     "QSpinBox#appleStepper:focus {", "QPushButton#stepperButton {", "QMenu#appleMenu::item:selected {"):
+                     "QSpinBox#appleStepper:focus {", "QPushButton#appleIconButton {", "QMenu#appleMenu::item:selected {"):
         assert selector in qss, selector
 
 

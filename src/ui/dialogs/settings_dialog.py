@@ -11,12 +11,12 @@ from dataclasses import dataclass
 import time
 from typing import Optional, Sequence
 
-from PySide6.QtCore import QKeyCombination, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeyEvent, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
                              QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from resources.styles.theme_variables import (CONTROL_HEIGHT, DIALOG_SIZES, SPACING_LG, SPACING_MD, SPACING_XL,
+from resources.styles.theme_variables import (DIALOG_SIZES, SPACING_LG, SPACING_MD, SPACING_XL,
                                               SPACING_XS, px)
 from ...application.image_display_settings import ImageDisplaySettings
 from ...application.image_compute_settings import ImageComputeSettings
@@ -28,7 +28,7 @@ from ..base_window import STARTUP_LAST, STARTUP_MAXIMIZED, STARTUP_SIZES, BaseDi
 from .about_page import AboutPage
 from ..theme import ThemeManager
 from ..window_actions import ShortcutRow
-from ..widgets.apple_button import AppleButton, AppleCompactButton
+from ..widgets.apple_button import AppleButton, AppleGhostButton
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_spin_box import AppleSpinBox
 from ..widgets.empty_state import EmptyState
@@ -36,13 +36,13 @@ from ..widgets.management_page import ManagementList, ManagementListGroup, Manag
 from ..widgets.message_dialog import confirm_destructive
 from ..widgets.notice_bar import NoticeBar
 from ..widgets.segmented_control import AppleSegmentedControl
+from ..widgets.shortcut_edit import ShortcutEdit
 from ..widgets.setting_row import SettingRow, SettingSection
 from ..widgets.usage_bar import UsageBar
 from ..widgets.toggle_switch import ToggleSwitch
 
 _NAVIGATION_WIDTH = 232
 _CHOICE_WIDTH = 200
-_SHORTCUT_WIDTH = 150
 _USAGE_WIDTH = 200
 # 连续点加减或逐位键入时，停下这么久才生效一次
 _APPLY_DELAY_MS = 350
@@ -86,89 +86,6 @@ class ComputeStatus:
     threads: object = None
     engine: Optional[str] = None
     ai_tools: tuple = ()
-
-
-class ShortcutEdit(QPushButton):
-    """快捷键录入框：点一下开始录，按下组合键即录入；录入中按 Esc 放弃，按退格或删除清空。
-
-    只有用户录入才发出 sequence_edited，显示的内容由 set_sequence 投影。
-    """
-
-    sequence_edited = Signal(str)
-
-    def __init__(self, parent: Optional[QWidget] = None):
-        super().__init__(parent)
-        self.setObjectName("shortcutEdit")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAutoDefault(False)
-        self.setMinimumHeight(CONTROL_HEIGHT)
-        self.setFixedWidth(_SHORTCUT_WIDTH)
-        self._sequence = ""
-        self._recording = False
-        self._recording_text = ""
-        self._empty_text = ""
-        self.clicked.connect(lambda: self._set_recording(not self._recording))
-        self._refresh()
-
-    def sequence(self) -> str:
-        return self._sequence
-
-    def is_recording(self) -> bool:
-        return self._recording
-
-    def set_sequence(self, sequence: str) -> None:
-        self._sequence = sequence
-        self._set_recording(False)
-
-    def set_texts(self, recording: str, empty: str) -> None:
-        self._recording_text, self._empty_text = recording, empty
-        self._refresh()
-
-    def _set_recording(self, recording: bool) -> None:
-        self._recording = recording
-        self._refresh()
-
-    def _refresh(self) -> None:
-        shown = QKeySequence(self._sequence).toString(QKeySequence.SequenceFormat.NativeText)
-        text = self._recording_text if self._recording else shown or self._empty_text
-        self.setText(text.replace("&", "&&"))
-        state = "recording" if self._recording else "empty" if not shown else "set"
-        if self.property("state") != state:
-            self.setProperty("state", state)
-            self.style().unpolish(self)
-            self.style().polish(self)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if not self._recording:
-            super().keyPressEvent(event)
-            return
-        event.accept()
-        key = event.key()
-        if key in (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_unknown):
-            return
-        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
-        plain = modifiers == Qt.KeyboardModifier.NoModifier
-        self._set_recording(False)
-        if plain and key == Qt.Key.Key_Escape:
-            return
-        if plain and key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
-            self.sequence_edited.emit("")
-            return
-        try:
-            sequence = QKeySequence(QKeyCombination(modifiers, Qt.Key(key)))
-        except ValueError:
-            return
-        self.sequence_edited.emit(sequence.toString(QKeySequence.SequenceFormat.PortableText))
-
-    def keyReleaseEvent(self, event: QKeyEvent) -> None:
-        if self._recording:
-            event.accept()
-        else:
-            super().keyReleaseEvent(event)
-
-    def focusOutEvent(self, event) -> None:
-        self._set_recording(False)
-        super().focusOutEvent(event)
 
 
 class _PathLabel(QLabel):
@@ -424,7 +341,7 @@ class SettingsDialog(BaseDialog):
         self._edit_cache_message_key = ""
         self._cache_connections_active = True
         self._shortcut_rows: tuple[ShortcutRow, ...] = ()
-        self._shortcut_widgets: dict[str, tuple[SettingRow, ShortcutEdit, AppleCompactButton]] = {}
+        self._shortcut_widgets: dict[str, tuple[SettingRow, ShortcutEdit, AppleGhostButton]] = {}
         self._shortcut_sections: list[tuple[str, SettingSection]] = []
         self._resource_pages: dict[str, QWidget] = {}
         self.assistant_page = None
@@ -1167,7 +1084,7 @@ class SettingsDialog(BaseDialog):
             edit = ShortcutEdit(row)
             edit.sequence_edited.connect(lambda sequence, key=item.key: self.shortcut_edited.emit(key, sequence))
             row.add_control(edit)
-            reset = AppleCompactButton(parent=row)
+            reset = AppleGhostButton(parent=row, compact=True)
             reset.setAutoDefault(False)
             reset.clicked.connect(lambda _checked=False, key=item.key: self._reset_shortcut(key))
             row.add_control(reset)

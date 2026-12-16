@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QSize, Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                              QLineEdit, QProxyStyle, QScrollArea, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                              QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -18,11 +18,10 @@ from resources.styles.theme_variables import (CONTROL_HEIGHT, SPACING_LG, SPACIN
                                               SPACING_XS, px)
 from ...application.photo_library_store import RULE_VALUES
 from ..base_window import BaseDialog
-from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
 from ..widgets.apple_button import AppleButton, AppleIconButton, ApplePrimaryButton
 from ..widgets.apple_choice import AppleCheckBox
-from ..widgets.apple_menu import AppleMenu
+from ..widgets.apple_menu import AppleMenu, AppleMenuButton
 from ..widgets.empty_state import EmptyState
 from ..widgets.grouped_list import GroupedOptionCard
 from ..widgets.management_page import management_label
@@ -44,15 +43,6 @@ _TARGET_KINDS = ("photo", "directory", "backup_out", "backup_in")
 
 def _plain(text):
     return text.rstrip("…").rstrip(".")
-
-
-def _menu_button(parent):
-    """点了弹出菜单的按钮：文字右侧一个向下的箭头。"""
-    button = AppleButton(parent=parent)
-    button.setIcon(themed_icon("chevron-down"))
-    button.setIconSize(QSize(14, 14))
-    button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-    return button
 
 
 def _rating_text(tr, value):
@@ -300,7 +290,7 @@ class PhotoLibraryDialog(BaseDialog):
     def _build_collections(self):
         pane, layout, inner = self._pane()
         header, self.collections_title = _pane_header(pane, "")
-        self.new_collection_button = AppleIconButton(themed_icon("plus"), parent=pane)
+        self.new_collection_button = AppleIconButton("plus", parent=pane)
         self.new_collection_button.clicked.connect(self._new_collection_menu)
         header.addWidget(self.new_collection_button)
         inner.addLayout(header)
@@ -311,7 +301,7 @@ class PhotoLibraryDialog(BaseDialog):
         self.verify_button = AppleButton(parent=pane)
         self.verify_button.clicked.connect(lambda: self.runner.scan())
         footer.addWidget(self.verify_button, 1)
-        self.library_more = AppleIconButton(themed_icon("dots"), parent=pane)
+        self.library_more = AppleIconButton("dots", parent=pane)
         self.library_more.clicked.connect(self._library_menu)
         footer.addWidget(self.library_more)
         return pane
@@ -335,7 +325,7 @@ class PhotoLibraryDialog(BaseDialog):
         self.primary.clicked.connect(self._primary_action)
         self.browse_button = AppleButton(parent=body)
         self.browse_button.clicked.connect(self.browse)
-        self.collection_more = AppleIconButton(themed_icon("dots"), parent=body)
+        self.collection_more = AppleIconButton("dots", parent=body)
         self.collection_more.clicked.connect(self._collection_menu)
         for widget in (self.primary, self.browse_button, self.collection_more):
             header.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -389,17 +379,17 @@ class PhotoLibraryDialog(BaseDialog):
         self.selection_label = management_label(body, "managementCaption", wrap=False)
         bar.addWidget(self.selection_label)
         bar.addSpacing(px(SPACING_XS))
-        self.rate_button = _menu_button(body)
+        self.rate_button = AppleMenuButton(body)
         self.rate_button.clicked.connect(lambda: _open_menu(self._rating_menu(), self.rate_button))
-        self.mark_button = _menu_button(body)
+        self.mark_button = AppleMenuButton(body)
         self.mark_button.clicked.connect(lambda: _open_menu(self._mark_menu(), self.mark_button))
         self.remove_member = AppleButton(parent=body)
         self.remove_member.clicked.connect(lambda: self.members("remove"))
-        self.up = AppleIconButton(themed_icon("chevron-up"), parent=body)
+        self.up = AppleIconButton("chevron-up", parent=body)
         self.up.clicked.connect(lambda: self.reorder(-1))
-        self.down = AppleIconButton(themed_icon("chevron-down"), parent=body)
+        self.down = AppleIconButton("chevron-down", parent=body)
         self.down.clicked.connect(lambda: self.reorder(1))
-        self.photo_more = AppleIconButton(themed_icon("dots"), parent=body)
+        self.photo_more = AppleIconButton("dots", parent=body)
         self.photo_more.clicked.connect(lambda: _open_menu(self._photo_menu(), self.photo_more))
         for widget in (self.rate_button, self.mark_button, self.remove_member, self.up, self.down, self.photo_more):
             bar.addWidget(widget)
@@ -408,10 +398,10 @@ class PhotoLibraryDialog(BaseDialog):
         pager = QHBoxLayout(self.pager)
         pager.setContentsMargins(0, 0, 0, 0)
         pager.setSpacing(px(SPACING_XS))
-        self.previous = AppleIconButton(themed_icon("chevron-left"), parent=self.pager)
+        self.previous = AppleIconButton("chevron-left", parent=self.pager)
         self.previous.clicked.connect(lambda: self.page(-1))
         self.position = management_label(self.pager, "managementCaption", wrap=False)
-        self.next = AppleIconButton(themed_icon("chevron-right"), parent=self.pager)
+        self.next = AppleIconButton("chevron-right", parent=self.pager)
         self.next.clicked.connect(lambda: self.page(1))
         for widget in (self.previous, self.position, self.next):
             pager.addWidget(widget)
@@ -422,9 +412,9 @@ class PhotoLibraryDialog(BaseDialog):
     def _build_keywords(self):
         pane, layout, inner = self._pane()
         header, self.keywords_title = _pane_header(pane, "")
-        self.keyword_more = AppleIconButton(themed_icon("dots"), parent=pane)
+        self.keyword_more = AppleIconButton("dots", parent=pane)
         self.keyword_more.clicked.connect(lambda: _open_menu(self._keyword_menu(), self.keyword_more))
-        self.new_keyword_button = AppleIconButton(themed_icon("plus"), parent=pane)
+        self.new_keyword_button = AppleIconButton("plus", parent=pane)
         self.new_keyword_button.clicked.connect(self.new_keyword)
         header.addWidget(self.keyword_more)
         header.addWidget(self.new_keyword_button)

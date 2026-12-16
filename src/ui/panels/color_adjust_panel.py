@@ -30,7 +30,6 @@ from ..widgets.segmented_control import AppleSegmentedControl
 from .mask_panel import MaskPanel
 from ..widgets.color_mixer_widget import MIXER_PARAMETER_LABELS, ColorMixerWidget
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
-from ..widgets.chip import ChipGroup
 from ...core.color_adjuster import ColorAdjuster
 from ...core.photo_engine import adapt_auto_params_for_ui
 
@@ -203,11 +202,13 @@ class ColorAdjustPanel(BaseToolPanel):
         self.track_group(self._group_cards["color_mixer"], self._mixer_modified)
 
         # 曲线：上面选要调的那一条，四条曲线都画在同一张图里
-        self._curve_channels = ChipGroup(len(CURVE_CHANNELS), self)
-        self._curve_channels.set_items([(channel, "") for channel in CURVE_CHANNELS])
+        self._curve_channels = AppleSegmentedControl(self)
+        for channel in CURVE_CHANNELS:
+            self._curve_channels.add_segment("", channel)
         self._curves_widget = CurvesWidget(self)
-        self._curve_channels.set_current(self._curves_widget.active_channel())
-        self._curve_channels.current_changed.connect(self._curves_widget.set_active_channel)
+        self._curve_channels.setCurrentIndex(CURVE_CHANNELS.index(self._curves_widget.active_channel()))
+        self._curve_channels.currentIndexChanged.connect(
+            lambda index: self._curves_widget.set_active_channel(CURVE_CHANNELS[index]))
         self._curves_widget.curves_changed.connect(self._on_curve_changed)
         self.track_edit_control(self._curves_widget,
             started=self._curves_widget.interaction_started,
@@ -738,8 +739,8 @@ class ColorAdjustPanel(BaseToolPanel):
         self._btn_hdr.setText(self._tr("color_adjust.mode.hdr", "HDR"))
         for group, (title_key, title, _expanded) in _GROUPS.items():
             self._group_cards[group].set_title(self._tr(title_key, title))
-        for channel in CURVE_CHANNELS:
-            self._curve_channels.set_text(channel, self._tr(_CURVE_CHANNEL_KEYS[channel], channel.upper()))
+        for index, channel in enumerate(CURVE_CHANNELS):
+            self._curve_channels.set_segment_text(index, self._tr(_CURVE_CHANNEL_KEYS[channel], channel.upper()))
         self._mode.set_segment_text(0, self._tr("mask.global"))
         self._mode.set_segment_text(1, self._tr("mask.title"))
         self._mask_panel.retranslate_ui()

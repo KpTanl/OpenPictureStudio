@@ -18,9 +18,12 @@ _ICON_SIZE = 18
 
 
 class ToggleButton(QPushButton):
-    def __init__(self, text: str = "", icon_name: str = "", parent: Optional[QWidget] = None):
+    def __init__(self, text: str = "", icon_name: str = "", parent: Optional[QWidget] = None, *, flat: bool = False):
         super().__init__(text, parent)
         self.setObjectName("toggleButton")
+        self.setProperty("flat", flat)
+        if flat:
+            self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)

@@ -41,13 +41,14 @@ class AppleSegmentedControl(QWidget):
     currentTextChanged = Signal(str)
     activated = Signal(int)
 
-    def __init__(self, parent: Optional[QWidget] = None):
+    def __init__(self, parent: Optional[QWidget] = None, *, tabs: bool = False):
         super().__init__(parent)
         self.setObjectName("appleSegmentedControl")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(CONTROL_HEIGHT)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._tabs = tabs
+        self.setFixedHeight(CONTROL_HEIGHT + 8 if tabs else CONTROL_HEIGHT)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if tabs else Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
 
         self._segments: list[dict[str, Any]] = []
@@ -71,6 +72,7 @@ class AppleSegmentedControl(QWidget):
     def set_segment_text(self, index: int, text: str) -> None:
         if 0 <= index < len(self._segments):
             self._segments[index]["text"] = text
+            self.updateGeometry()
             self.update()
 
     def clear(self) -> None:
@@ -154,9 +156,10 @@ class AppleSegmentedControl(QWidget):
         if new_hover != self._hover_index:
             self._hover_index = new_hover
             if 0 <= new_hover < len(self._segments):
-                tip = self._segments[new_hover].get("tooltip")
-                if tip:
-                    self.setToolTip(tip)
+                segment = self._segments[new_hover]
+                width = self._segment_rect(new_hover).width()
+                clipped = QFontMetrics(self._text_font(True)).horizontalAdvance(segment["text"]) > width
+                self.setToolTip(segment["tooltip"] or (segment["text"] if clipped else ""))
             self.update()
         super().mouseMoveEvent(event)
 
@@ -193,9 +196,11 @@ class AppleSegmentedControl(QWidget):
         metrics = QFontMetrics(self._text_font(True))
         widest = max((metrics.horizontalAdvance(seg["text"]) for seg in self._segments), default=0)
         segment = widest + 2 * px(SPACING_LG)
-        return QSize(int(len(self._segments) * segment + 2 * _INSET), CONTROL_HEIGHT)
+        return QSize(int(len(self._segments) * segment + 2 * _INSET), self.height())
 
     def minimumSizeHint(self) -> QSize:
+        if self._tabs:
+            return QSize(CONTROL_HEIGHT * len(self._segments), self.height())
         return self.sizeHint()
 
     def focusInEvent(self, event) -> None:
@@ -213,19 +218,31 @@ class AppleSegmentedControl(QWidget):
         enabled = self.isEnabled()
 
         track_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setPen(QPen(QColor(t["accent"] if self.hasFocus() else t["hairline_solid"]), 1.0))
-        painter.setBrush(QColor(t["well"]))
-        painter.drawRoundedRect(track_rect, px(RADIUS_CONTROL), px(RADIUS_CONTROL))
+        if self._tabs:
+            painter.fillRect(QRectF(0, self.height() - 1, self.width(), 1), QColor(t["hairline_solid"]))
+        else:
+            painter.setPen(QPen(QColor(t["accent" if self.hasFocus() else "hairline_solid"]), 1.0))
+            painter.setBrush(QColor(t["well"]))
+            painter.drawRoundedRect(track_rect, px(RADIUS_CONTROL), px(RADIUS_CONTROL))
 
         for index, segment in enumerate(self._segments):
             rect = self._segment_rect(index)
             selected = index == self._current_index
-            if selected or (index == self._hover_index and enabled):
+            if self._tabs and selected:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(t["accent" if enabled else "text_disabled"]))
+                painter.drawRoundedRect(QRectF(rect.center().x() - 16, self.height() - 3, 32, 3), 1.5, 1.5)
+                if self.hasFocus():
+                    painter.setPen(QPen(QColor(t["accent"]), 1.0))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawRoundedRect(rect.adjusted(1, 1, -1, -2), px(RADIUS_SMALL), px(RADIUS_SMALL))
+            elif selected or (index == self._hover_index and enabled):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(t["segment_selected" if selected else "control"]))
                 painter.drawRoundedRect(rect, px(RADIUS_SMALL), px(RADIUS_SMALL))
             role = "text_disabled" if not enabled else "text_primary" if selected else "text_secondary"
             painter.setFont(self._text_font(selected))
             painter.setPen(QColor(t[role]))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, segment["text"])
+            text = painter.fontMetrics().elidedText(segment["text"], Qt.TextElideMode.ElideRight, int(rect.width()))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
         painter.end()

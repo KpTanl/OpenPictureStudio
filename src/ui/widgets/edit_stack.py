@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QIcon, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from resources.styles.theme_variables import (CONTROL_HEIGHT, CONTROL_HEIGHT_COMPACT, FONT_SIZE_BODY,
+from resources.styles.theme_variables import (CONTROL_HEIGHT, FONT_SIZE_BODY,
                                               FONT_SIZE_CAPTION, RADIUS_CONTROL, SPACING_MD, SPACING_SM,
                                               SPACING_XS, px)
 from ..icons import themed_icon
@@ -55,8 +55,7 @@ class _StageRow(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, px(SPACING_XS), 0)
         layout.addStretch(1)
-        self.reset_button = AppleIconButton(themed_icon("rotate"), CONTROL_HEIGHT_COMPACT, self)
-        self.reset_button.setIconSize(QSize(16, 16))
+        self.reset_button = AppleIconButton("rotate", AppleIconButton.COMPACT, self)
         self.reset_button.clicked.connect(lambda: self.reset_clicked.emit(self._row.key))
         layout.addWidget(self.reset_button)
 

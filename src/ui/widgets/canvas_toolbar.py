@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QKeyEvent
+from PySide6.QtGui import QAction, QKeyEvent
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QWidget
 
 from resources.styles.theme_variables import CANVAS_TOOLBAR_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS, px
 from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
-from .action_button import ActionIconButton
-from .apple_button import AppleCompactButton, AppleIconButton
+from .action_button import ActionIconButton, MenuActionButton
+from .apple_button import AppleGhostButton, AppleIconButton
 from ...application.studio_preview_cache import CanvasPreviewState
 from .apple_menu import AppleMenu
 from .segmented_control import AppleSegmentedControl
@@ -95,21 +95,6 @@ def _separator(parent: QWidget) -> QFrame:
     return line
 
 
-class _MenuActionButton(ActionIconButton):
-    """直接点击触发第一个动作；右键列出同组的全部动作。"""
-
-    def __init__(self, actions: Sequence[QAction], icon_name: str, parent: QWidget):
-        super().__init__(actions[0], icon_name, parent)
-        self._menu = AppleMenu(self)
-        for action in actions:
-            self._menu.addAction(action)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(lambda position: self._menu.popup(self.mapToGlobal(position)))
-
-    def menu_actions(self) -> list[QAction]:
-        return self._menu.actions()
-
-
 class CanvasToolbar(QFrame):
     zoom_percent_edited = Signal(int)
     rating_edited = Signal(int)
@@ -148,7 +133,7 @@ class CanvasToolbar(QFrame):
         layout.setContentsMargins(px(SPACING_MD), 0, px(SPACING_MD), 0)
         layout.setSpacing(px(SPACING_XS))
 
-        layout.addWidget(ActionIconButton(actions.zoom_out, "minus", self))
+        layout.addWidget(ActionIconButton(actions.zoom_out, "minus", self, circular=True))
         self._readout = _ZoomReadout(self)
         self._readout.percent_edited.connect(self.zoom_percent_edited.emit)
         layout.addWidget(self._readout)
@@ -157,11 +142,11 @@ class CanvasToolbar(QFrame):
         self._detail_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._detail_status.hide()
         layout.addWidget(self._detail_status)
-        self._preview_label = AppleCompactButton(parent=self)
+        self._preview_label = AppleGhostButton(parent=self, compact=True)
         self._preview_label.setAutoDefault(False)
         self._preview_label.setFixedWidth(180)
         self._preview_label.clicked.connect(self._open_preview_menu)
-        layout.addWidget(ActionIconButton(actions.zoom_in, "plus", self))
+        layout.addWidget(ActionIconButton(actions.zoom_in, "plus", self, circular=True))
         layout.addWidget(self._preview_label)
         self._add_separator(layout)
 
@@ -172,10 +157,9 @@ class CanvasToolbar(QFrame):
         layout.addWidget(self._fit_switch)
         self._add_separator(layout)
 
-        self._rotate_button = _MenuActionButton(actions.rotations, "rotate-clockwise", self)
-        self._flip_button = _MenuActionButton(actions.flips, "flip-horizontal", self)
-        self._compare_button = AppleIconButton(themed_icon("eye"), parent=self)
-        self._compare_button.setIconSize(QSize(_ICON_SIZE, _ICON_SIZE))
+        self._rotate_button = MenuActionButton(actions.rotations, "rotate-clockwise", self, circular=True)
+        self._flip_button = MenuActionButton(actions.flips, "flip-horizontal", self, circular=True)
+        self._compare_button = AppleIconButton("eye", parent=self, circular=True)
         self._compare_button.pressed.connect(self.compare_pressed.emit)
         self._compare_button.released.connect(self.compare_released.emit)
         for button in (self._rotate_button, self._flip_button, self._compare_button):
@@ -187,8 +171,7 @@ class CanvasToolbar(QFrame):
         layout.addWidget(self._stars)
         self._add_separator(layout)
 
-        self._filmstrip_button = AppleIconButton(themed_icon("layout-bottombar", checked_role="accent"), parent=self)
-        self._filmstrip_button.setIconSize(QSize(_ICON_SIZE, _ICON_SIZE))
+        self._filmstrip_button = AppleIconButton("layout-bottombar", parent=self, circular=True)
         self._filmstrip_button.setCheckable(True)
         self._filmstrip_button.setChecked(True)
         self._filmstrip_button.clicked[bool].connect(self.filmstrip_toggled.emit)
@@ -240,7 +223,7 @@ class CanvasToolbar(QFrame):
         narrow = self._preview_available_width < 600
         compact = self._preview_available_width < 800
         width = 28 if narrow else (100 if compact else 180)
-        self._preview_label.setIcon(themed_icon("photo") if narrow else QIcon())
+        self._preview_label.set_icon_name("photo" if narrow else "")
         self._preview_label.setFixedWidth(width)
         visible_text = "" if narrow else (kind if compact else text)
         self._preview_label.setText(self._preview_label.fontMetrics().elidedText(visible_text, Qt.TextElideMode.ElideRight, width - 20))

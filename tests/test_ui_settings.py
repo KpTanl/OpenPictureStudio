@@ -12,7 +12,8 @@ from src.application.studio_preload import StudioPreloadSettings
 from src.core.contracts.image_display import CanvasBackground, RawDisplayMode
 from src.i18n import TranslationService, get_translation_service, set_translation_service
 from src.ui.base_window import STARTUP_MODES
-from src.ui.dialogs.settings_dialog import SettingsDialog, SettingsValues, ShortcutEdit
+from src.ui.dialogs.settings_dialog import SettingsDialog, SettingsValues
+from src.ui.widgets.shortcut_edit import ShortcutEdit
 from src.ui.icons import themed_icon
 from src.ui.theme import ThemeManager, get_theme_manager
 from src.ui.widgets.apple_button import AppleButton

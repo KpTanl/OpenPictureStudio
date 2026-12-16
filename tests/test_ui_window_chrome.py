@@ -18,7 +18,8 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from resources.styles.theme_variables import TOP_BAR_HEIGHT  # noqa: E402
 from src.ui.theme import ThemeManager, get_theme_tokens, to_qcolor  # noqa: E402
 from src.ui.widgets.top_bar import EDITOR, TopBar, TopBarActions  # noqa: E402
-from src.ui.widgets.window_controls import BUTTON_WIDTH, CLOSE, MAXIMIZE, RESTORE, WindowControls  # noqa: E402
+from src.ui.widgets.window_button import BUTTON_WIDTH, CLOSE, MAXIMIZE, RESTORE  # noqa: E402
+from src.ui.widgets.window_controls import WindowControls  # noqa: E402
 from src.ui.window_chrome import CAPTION, CLIENT, WindowChrome, client_top, hit_code  # noqa: E402
 from src.ui import window_chrome  # noqa: E402
 
@@ -108,7 +109,7 @@ def test_maximize_button_follows_the_window_state_and_the_state_given_from_outsi
     assert button.state() == (True, False)
     assert controls.grab().toImage().pixelColor(button.geometry().topLeft() + corner) == to_qcolor(tokens["control"])
     controls.set_maximize_state(True, True)
-    assert controls.grab().toImage().pixelColor(button.geometry().topLeft() + corner) == to_qcolor(tokens["track"])
+    assert controls.grab().toImage().pixelColor(button.geometry().topLeft() + corner) == to_qcolor(tokens["well"])
     controls.set_maximize_state(False, False)
     assert button.state() == (False, False)
     controls.close()

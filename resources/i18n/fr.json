@@ -900,6 +900,7 @@
   "filter.builtin.noir": "N&B contrasté",
   "filter.import.title": "Importer des filtres",
   "filter.import.filter": "Filtres et LUT (*.cube *.opsfilter)",
+  "filter.import.running": "Importation de {count} filtres…",
   "filter.import.failed": "{name} : {reason}",
   "filter.import.done": "Filtres importés : {count}.",
   "filter.import.too_large": "La LUT dépasse 20 Mo.",

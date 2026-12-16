@@ -1171,6 +1171,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 panel.controller.color_params = lambda: (copy.deepcopy(self.session.stage_params("color_adjust"))
                                                          if self.session is not None else None)
                 panel.controller.base_source = self._filter_base_source
+                panel.notice.connect(lambda text: self._toast(text, 5000))
 
         self.tool_sidebar.setVisible(self.right_stack.currentWidget() is self.tool_sidebar)
         self.tool_sidebar.show_panel(tool_id)

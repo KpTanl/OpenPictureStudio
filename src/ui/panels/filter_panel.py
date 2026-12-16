@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from resources.styles.semantic_colors import TRACK_GRADIENTS
@@ -54,6 +54,9 @@ def _safe_filename(name: str) -> str:
 
 
 class FilterPanel(BaseToolPanel):
+    # 滤镜库的提示，和当前照片无关：切到别的工具、换了照片也要看到
+    notice = Signal(str)
+
     PARAMETER_CONTRACT = FILTER_PARAMETERS
     # 历史里的全称；卡片里的行用更短的名称
     PARAMETER_LABELS = {
@@ -179,11 +182,13 @@ class FilterPanel(BaseToolPanel):
             self._segments.set_segment_text(index, self._tr(key, fallback))
         self._populate()
 
-    def _populate(self) -> None:
+    def _populate(self, category=None) -> None:
         keys = self.controller.category_keys()
         names = {"builtin": self._tr("filter.category.builtin"), "mine": self._tr("filter.category.mine")}
         items = [(ALL, self._tr("filter.category.all"))] + [(key, names.get(key, key[5:])) for key in keys]
-        current = self._browser.category() if self._browser.category() in keys else ALL
+        current = category or self._browser.category()
+        if current not in keys:
+            current = ALL
         self._browser.set_categories(items, current)
         self._browser.set_tiles([(entry.entry_id, self.controller.name(entry)) for entry in self.controller.entries()
                                  if current in (ALL, self.controller.category_key(entry))])
@@ -363,19 +368,32 @@ class FilterPanel(BaseToolPanel):
                                                 self._tr("filter.import.filter", "Filters and LUTs (*.cube *.opsfilter)"))
         if not paths:
             return
-        imported, failures = self.controller.import_files(paths)
+        category = self._browser.category()
+        if len(paths) > 1:
+            self._browser.import_button.setEnabled(False)
+            self.notice.emit(self._tr("filter.import.running", "Importing {count} filters…", count=len(paths)))
+        self.controller.import_files(
+            paths, lambda imported, failures: self._on_imported(paths, category, imported, failures))
+
+    def _on_imported(self, paths, category, imported, failures) -> None:
+        """导入结束：一个文件直接用上，多个只入库。导入途中换过分类的，停在换到的那一类。"""
+        self._browser.import_button.setEnabled(True)
         lines = [self._tr("filter.import.failed", name=Path(path).name, reason=self._tr(reason)) for path, reason in failures]
         if len(paths) > 1 and imported:
             lines.insert(0, self._tr("filter.import.done", count=len(imported)))
         if lines:
-            self.request_status.emit("\n".join(lines))
-        if imported:
+            self.notice.emit("\n".join(lines))
+        if not imported:
+            return
+        current = self._browser.category()
+        follow_import = current == category
+        if follow_import and current != ALL:
             targets = {self.controller.category_key(entry) for entry in imported}
-            if self._browser.category() != ALL and not targets <= {self._browser.category()}:
-                self._browser.set_category(next(iter(targets)) if len(targets) == 1 else ALL)
-                self._populate()
-            if len(paths) == 1:
-                self._apply_entry(imported[0])
+            current = next(iter(targets)) if len(targets) == 1 else ALL
+        self._populate(current)
+        if len(paths) == 1:
+            self._apply_entry(imported[0])
+        if follow_import:
             self._browser.scroll_to(imported[0].entry_id)
 
     def _publish_params(self, params, record_stash):

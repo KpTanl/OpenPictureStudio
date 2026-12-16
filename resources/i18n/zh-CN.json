@@ -900,6 +900,7 @@
   "filter.builtin.noir": "高反差黑白",
   "filter.import.title": "导入滤镜",
   "filter.import.filter": "滤镜和 LUT (*.cube *.opsfilter)",
+  "filter.import.running": "正在导入 {count} 个滤镜…",
   "filter.import.failed": "{name}：{reason}",
   "filter.import.done": "导入了 {count} 个滤镜。",
   "filter.import.too_large": "LUT 超过 20 MB。",

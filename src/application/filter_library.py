@@ -118,8 +118,13 @@ class FilterLibrary:
         """内置的在前（按文件名），用户的在后（按名字）。坏的条目跳过。"""
         builtin = [self._read(path, True) for path in sorted(self.builtin.glob("*.json"))]
         user = [self._read(path, False) for path in self.directory.glob("*.json")] if self.directory.is_dir() else []
-        user = sorted((entry for entry in user if entry is not None), key=lambda entry: (entry.name.casefold(), entry.entry_id))
-        return tuple(entry for entry in builtin if entry is not None) + tuple(user)
+        return self.merge_entries((), (entry for entry in builtin + user if entry is not None))
+
+    @staticmethod
+    def merge_entries(current, added):
+        entries = {entry.entry_id: entry for entry in current}
+        entries.update((entry.entry_id, entry) for entry in added)
+        return tuple(sorted(entries.values(), key=lambda entry: () if entry.builtin else (entry.name.casefold(), entry.entry_id)))
 
     def entry(self, entry_id):
         return next((entry for entry in self.entries() if entry.entry_id == entry_id), None)
@@ -166,6 +171,18 @@ class FilterLibrary:
             raise KeyError(entry_id)
         (self.directory / f"{entry_id}.json").unlink()
 
+    def import_files(self, paths, cancelled=lambda: False):
+        """逐个导入，取消时不再导入剩下的；返回 (导入的条目, [(路径, 原因文案键)])。"""
+        imported, failures = [], []
+        for path in paths:
+            if cancelled():
+                break
+            try:
+                imported.append(self.import_file(path))
+            except FilterImportError as error:
+                failures.append((path, error.args[0]))
+        return imported, failures
+
     def import_file(self, path):
         """导入一个 .cube 或 .opsfilter，成为「我的」里的一个条目。不合格时抛 FilterImportError。"""
         path = Path(path)
@@ -198,7 +215,7 @@ class FilterLibrary:
                             {**settings, "lut": lut})
         except LutError as error:
             raise FilterImportError(error.args[0]) from None
-        except OSError:
+        except (OSError, UnicodeEncodeError):
             raise FilterImportError("filter.import.unreadable") from None
 
     def cube(self, entry, name):

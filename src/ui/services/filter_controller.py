@@ -15,9 +15,11 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
+from shiboken6 import isValid
 
-from ...application.filter_library import FilterImportError, FilterLibrary
+from ...application.filter_library import FilterLibrary
 from ...core.project.project_store import atomic_write
+from .background_operation import start_background
 
 logger = logging.getLogger(__name__)
 
@@ -225,20 +227,18 @@ class FilterController(QObject):
         except (OSError, ValueError) as error:
             logger.warning("存为滤镜失败 reason=%s", error)
             return None
-        self._changed()
+        self._changed(entry)
         return entry
 
     def rename(self, entry, name):
-        self.library.update(entry.entry_id, name=name)
-        self._changed()
+        self._changed(self.library.update(entry.entry_id, name=name))
 
     def set_category(self, entry, category):
-        self.library.update(entry.entry_id, category=self._category(category))
-        self._changed()
+        self._changed(self.library.update(entry.entry_id, category=self._category(category)))
 
     def delete(self, entry):
         self.library.delete(entry.entry_id)
-        self._changed()
+        self._changed(removed=entry.entry_id)
 
     def export(self, entry, path, *, lut=False):
         """导出成 .opsfilter，lut 时是 .cube；没写成时返回 False。"""
@@ -253,19 +253,37 @@ class FilterController(QObject):
     def lut_missing(self, settings):
         return bool(settings.get("lut")) and not self.luts.has(settings["lut"])
 
-    def import_files(self, paths):
-        """逐个导入；返回 (导入的条目, [(文件名, 原因文案键)])。"""
-        imported, failures = [], []
-        for path in paths:
-            try:
-                imported.append(self.library.import_file(path))
-            except FilterImportError as error:
-                failures.append((path, error.args[0]))
-        if imported:
-            self._changed()
-        return imported, failures
+    def import_files(self, paths, finished):
+        """导入滤镜，完成后在界面线程调用 finished(导入的条目, [(路径, 原因文案键)])。
 
-    def _changed(self):
-        self._entries = None
+        一个文件当场导入；多个放到后台，切走工具照常进行，面板销毁后不再导入剩下的。
+        """
+        library = self.library
+
+        def done(value, error):
+            if not isValid(self):
+                return
+            if error is not None:
+                logger.error("导入滤镜中断", exc_info=error)
+                self._changed()
+            imported, failures = value or ([], [])
+            if imported:
+                self._entries = library.merge_entries(self.entries(), imported)
+                self.refresh()
+            finished(imported, failures)
+
+        if len(paths) == 1:
+            done(library.import_files(paths), None)
+            return
+        cancellation = start_background(lambda cancel: library.import_files(paths, cancel.is_cancelled), done)
+        self.destroyed.connect(cancellation.cancel)
+
+    def _changed(self, entry=None, *, removed=None):
+        if entry is not None:
+            self._entries = self.library.merge_entries(self.entries(), (entry,))
+        elif removed is not None:
+            self._entries = tuple(item for item in self.entries() if item.entry_id != removed)
+        else:
+            self._entries = None
         self.entries_changed.emit()
         self.refresh()

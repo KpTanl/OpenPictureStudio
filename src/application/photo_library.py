@@ -34,6 +34,7 @@ class PhotoLibraryService:
         self._evaluated = None
         self._dynamic = {}
         self._dynamic_cursor = 0
+        self._dynamic_changed = False
 
     @property
     def scope(self):
@@ -89,32 +90,47 @@ class PhotoLibraryService:
         self.invalidate()
 
     def update_dynamic(self, limit=24):
-        if self._dynamic_cursor >= len(self.photos):
-            return False
-        ids = tuple(self.photos)
-        changed = False
-        for identity in ids[self._dynamic_cursor:self._dynamic_cursor + limit]:
-            photo = self.photos[identity]
-            state = {"edited": None, "delivery": "unknown"}
-            if self.availability.get(identity) == "available" and photo["current_path"]:
-                current = self.browser.photo_state(photo["current_path"])
-                source = self.browser.source_identity(photo["current_path"])
-                source_changed = source is not None and source.file_hash != photo["file_hash"]
-                if source_changed:
-                    self.availability[identity] = "changed"
-                if not current["error"] and not source_changed:
-                    state["edited"] = current["edited"]
-                if (not current["error"] and not source_changed and current["workflow_hash"] and self.browser.exports is not None and self.browser.exports.loaded
-                        and not self.browser.exports.store_error and self.delivery_ready):
+        if self._dynamic_cursor < len(self.photos):
+            ids = tuple(self.photos)
+            for identity in ids[self._dynamic_cursor:self._dynamic_cursor + limit]:
+                self._update_state(identity)
+            self._dynamic_cursor += limit
+        changed, self._dynamic_changed = self._dynamic_changed, False
+        return changed
+
+    def _update_state(self, identity):
+        """重算一张照片的编辑和交付状态，返回有没有变化。"""
+        photo = self.photos[identity]
+        state = {"edited": None, "delivery": "unknown"}
+        source_changed = False
+        if self.availability.get(identity) == "available" and photo["current_path"]:
+            current = self.browser.photo_state(photo["current_path"])
+            source = self.browser.source_identity(photo["current_path"])
+            source_changed = source is not None and source.file_hash != photo["file_hash"]
+            if source_changed:
+                self.availability[identity] = "changed"
+            elif not current["error"]:
+                state["edited"] = current["edited"]
+                exports = self.browser.exports
+                if current["workflow_hash"] and exports is not None and exports.loaded and not exports.store_error and self.delivery_ready:
                     hashes = photo["deliveries"]
                     state["delivery"] = "recorded" if current["workflow_hash"] in hashes else "modified" if hashes else "unrecorded"
-            if self._dynamic.get(identity) != state:
-                self._dynamic[identity] = state
-                changed = True
-        self._dynamic_cursor += limit
-        if changed:
-            self.invalidate()
-        return changed
+        if not source_changed and self._dynamic.get(identity) == state:
+            return False
+        self._dynamic[identity] = state
+        self._dynamic_changed = True
+        self.invalidate()
+        return True
+
+    def update_photo(self, path):
+        identity = self._identity_for_path(path)
+        return identity is not None and self._update_state(identity)
+
+    def depends_on_edits(self):
+        """图库视图里的照片范围会不会随编辑改变。"""
+        collection = self.collections.get(self.active_collection) if self.library_view else None
+        return (collection is not None and collection["kind"] == "smart"
+                and ("edited" in collection["rules"] or "delivery" in collection["rules"]))
 
     def install_paths(self, paths, *, replace=False, retained=()):
         with self._lock:

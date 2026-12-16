@@ -22,6 +22,14 @@ class PhotoFilter:
     edited: str = "all"
     delivery: str = "all"
 
+    @property
+    def uses_state(self):
+        return self.edited != "all" or self.delivery != "all"
+
+    def matches_state(self, state):
+        return ((self.edited == "all" or state["edited"] is (self.edited == "edited"))
+                and (self.delivery == "all" or state["delivery"] == self.delivery))
+
     def validate(self):
         if (self.rating not in ("all", "rated", "unrated", "0", "1", "2", "3", "4", "5", "1+", "2+", "3+", "4+", "5+")
                 or self.mark not in ("all", "keep", "reject", "unmarked")
@@ -158,7 +166,7 @@ class PhotoBrowserService:
             self._source_errors.pop(key, None)
             self._states.pop(key, None)
             if self.library is not None:
-                self.library.reset_dynamic()
+                self.library.update_photo(path)
             return True
         return False
 
@@ -169,6 +177,8 @@ class PhotoBrowserService:
         self._identities.pop(key, None)
         self._source_errors[key] = "browser.source_failed"
         self._states.pop(key, None)
+        if self.library is not None:
+            self.library.update_photo(path)
 
     def invalidate(self, path=None):
         if path:
@@ -176,6 +186,18 @@ class PhotoBrowserService:
         else:
             self._states.clear()
         return self.refresh()
+
+    def photo_edited(self, path):
+        key = self.key(path)
+        previous = self._states.pop(key, None)
+        if self.library is not None and self.library.update_photo(path) and self.library.depends_on_edits():
+            return self.refresh()
+        rule = self.filters
+        if rule.uses_state and key in self._references:
+            matches = rule.matches_state(self.photo_state(path))
+            if previous is None or rule.matches_state(previous) != matches:
+                return self.refresh()
+        return False
 
     def set_delivery_facts(self, facts):
         self._delivery_facts = facts
@@ -219,12 +241,8 @@ class PhotoBrowserService:
                 continue
             if rule.kind != "all" and self.is_raw(path) != (rule.kind == "raw"):
                 continue
-            if rule.edited != "all" or rule.delivery != "all":
-                state = self.photo_state(path)
-                if rule.edited != "all" and state["edited"] is not (rule.edited == "edited"):
-                    continue
-                if rule.delivery != "all" and state["delivery"] != rule.delivery:
-                    continue
+            if rule.uses_state and not rule.matches_state(self.photo_state(path)):
+                continue
             result.append(path)
         results = tuple(result)
         selected_keys = {self.key(item) for item in self.selected}

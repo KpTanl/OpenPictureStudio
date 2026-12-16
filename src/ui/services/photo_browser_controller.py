@@ -60,6 +60,10 @@ class PhotoBrowserController(QObject):
         self.service.invalidate(path)
         self.schedule()
 
+    def photo_edited(self, path):
+        if self.service.photo_edited(path) or self.view.isVisible():
+            self.schedule()
+
     def refresh(self):
         if self._closed or self._refreshing:
             return
@@ -71,11 +75,13 @@ class PhotoBrowserController(QObject):
                 paths = self.service.manager.image_list
                 position = paths.index(current) if current in paths else -1
                 after = set(paths[position + 1:])
-                target = next((path for path in self.service.results if path in after), None)
-                if target is None and self.service.results:
-                    target = self.service.results[-1] if position >= 0 else self.service.results[0]
+                candidates = self.service.selected or self.service.results
+                target = next((path for path in candidates if path in after), None)
+                if target is None and candidates:
+                    target = candidates[-1] if position >= 0 else candidates[0]
                 if target:
-                    self.service.select((target,))
+                    if not self.service.selected:
+                        self.service.select((target,))
                     self.image_requested.emit(target)
                 elif current is not None:
                     self.service.manager.current_path = None

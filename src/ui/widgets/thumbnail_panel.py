@@ -546,6 +546,7 @@ class ThumbnailPanel(QWidget):
 
     def _on_stash_changed(self, _path: str) -> None:
         self.list_widget.viewport().update()
+        self._schedule_requests(settle=True)
 
     def set_browser(self, service, runner):
         self._browser, self._browser_runner = service, runner
@@ -581,10 +582,13 @@ class ThumbnailPanel(QWidget):
             self._schedule_requests()
 
     def _clear_browser_images(self, path):
-        for target, item in self._path_to_item.items():
+        # 有画面的只有请求过的可见项，不必看整个列表
+        for target in list(self._icon_keys):
             if not path or self._browser.key(path) == self._browser.key(target):
-                item.setIcon(self._placeholder_icon)
-                self._icon_keys.pop(target, None)
+                item = self._path_to_item.get(target)
+                if item is not None:
+                    item.setIcon(self._placeholder_icon)
+                del self._icon_keys[target]
 
     def _tr(self, key: str, default: str, **kwargs) -> str:
         svc = get_translation_service()

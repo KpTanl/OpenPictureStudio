@@ -2548,8 +2548,8 @@ class MainWindow(BaseWindow):
         if self._is_studio_active() and self.manager.current_path:
             self._start_studio_source_load(self.manager.current_path)
 
-    def _on_draft_changed(self, _path):
-        self._photo_browser.invalidate(_path)
+    def _on_draft_changed(self, path):
+        self._photo_browser.photo_edited(path)
         self._drafts_saved_for_exit = False
         self._projects_saved_for_exit = False
 

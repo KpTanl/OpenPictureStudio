@@ -40,7 +40,7 @@ By default, OPS caps memory usage at **90%** of physical RAM while always reserv
 
 | System RAM | Guidance |
 | --- | --- |
-| **8 GB** | Suited to 12–24 MP editing; keep **Automatic** or **Always 1600 preview** for larger photos |
+| **8 GB** | Suited to 12–24 MP editing; keep **Automatic** or **Fast preview** for larger photos |
 | **16 GB** | Suited to 24–61 MP full-frame RAW editing with multiple local masks |
 | **32 GB+** | Suited to 61–133 MP images, complex mask stacks, and sustained batch exports |
 

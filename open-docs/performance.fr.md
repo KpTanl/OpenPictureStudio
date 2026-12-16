@@ -40,7 +40,7 @@ Par défaut, OPS plafonne l’usage mémoire à **90 %** de la RAM physique tout
 
 | Mémoire système | Recommandation |
 | --- | --- |
-| **8 Go** | Adapté aux retouches 12–24 Mpx ; conservez l’aperçu **Automatique** ou **Toujours un aperçu de 1600 px** pour les grands formats |
+| **8 Go** | Adapté aux retouches 12–24 Mpx ; conservez l’aperçu **Automatique** ou **Aperçu rapide** pour les grands formats |
 | **16 Go** | Adapté aux RAW plein format 24–61 Mpx avec masques locaux multiples |
 | **32 Go et plus** | Adapté aux images 61–133 Mpx, piles de masques complexes et exports en série soutenus |
 

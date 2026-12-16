@@ -298,7 +298,7 @@ class SettingsDialog(BaseDialog):
     CANVAS_MODES = (
         ("auto", "canvas.preview.mode.auto", "Automatic"),
         ("full", "canvas.preview.mode.full", "Always full resolution"),
-        ("preview1600", "canvas.preview.mode.preview1600", "Always 1600 preview"),
+        ("fast", "canvas.preview.mode.fast", "Fast preview"),
     )
     IMAGE_ENGINES = (("auto", "settings.compute.prefer_gpu", "Prefer GPU"), ("cpu", "settings.compute.cpu", "CPU only"))
     # GPU 不可用时有专门说明的原因

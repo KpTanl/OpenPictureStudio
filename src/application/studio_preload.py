@@ -21,7 +21,7 @@ class StudioPreloadSettings:
     canvas_preview_mode: str = "auto"
     source_cache_enabled: bool = True
 
-    CANVAS_MODES = ("auto", "full", "preview1600")
+    CANVAS_MODES = ("auto", "full", "fast")
 
     RANGES = {"before": (0, 10000), "after": (0, 10000),
               "memory_mib": (16, 1024), "disk_mib": (128, 32768), "thumbnail_mib": (16, 32768)}

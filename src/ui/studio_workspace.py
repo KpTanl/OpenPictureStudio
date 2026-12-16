@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.studio_service import StudioRenderService, comparison_workflow
+from ..application.studio_service import STUDIO_PREVIEW_MAX_DIMENSION, StudioRenderService, comparison_workflow
 from ..application.agent_service import AgentService
 from ..application.assistant_models import AssistantContext
 from ..application.audit import AuditLog
@@ -670,10 +670,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def preview_max_dimension(self, workflow=None, *, path=None):
         if self._canvas_preview_mode == "full":
             return None
-        if self._canvas_preview_mode == "preview1600":
-            return 1600
         viewport = self.scroll_area.viewport()
         width, height = viewport.width() * viewport.devicePixelRatioF(), viewport.height() * viewport.devicePixelRatioF()
+        limit = max(width, height)
         session = self.session if path is None else self.edit_sessions.get(path)
         if session is not None and session.source_size is not None:
             workflow = self.preview_workflow(path or self._current_path) if workflow is None else workflow
@@ -684,9 +683,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 size = self.core.tools.preview_output_size(workflow, session.source_size)
                 self._output_size_memo = workflow, context, size
             if size is not None:
-                scale = min(1, width / size[0], height / size[1])
-                return max(1, round(max(size) * scale))
-        return max(1, round(max(width, height)))
+                limit = max(size) * min(1, width / size[0], height / size[1])
+        limit = max(1, round(limit))
+        return min(limit, STUDIO_PREVIEW_MAX_DIMENSION) if self._canvas_preview_mode == "fast" else limit
 
     def _screen_display_limit(self):
         """画面此刻在屏幕上占多少像素（长边）。已经放大到要看原图像素时为 None。
@@ -1072,7 +1071,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._preview_layout_pending = False
         options, self._layout_render_options = self._layout_render_options or {}, None
         latest = self._preview_queue.latest
-        if initial or (self._canvas_preview_mode == "auto" and latest is not None
+        if initial or (self._canvas_preview_mode != "full" and latest is not None
                        and latest.context.max_dimension != self.preview_max_dimension(latest.session.workflow)):
             self._schedule_pipeline_render(**options)
 
@@ -1622,7 +1621,6 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         人脸库的导入、检测器和这张图的人脸分析由此提前就位，第一次调美颜时不再等它们。"""
         from types import SimpleNamespace
         from .adapters.studio_adapter import to_workflow
-        from ..application.studio_service import STUDIO_PREVIEW_MAX_DIMENSION
         session = self.session
         if (session is None or session.read_only or self._image_loading
                 or not _STAGE_SPECS["beauty"].is_default(session.beauty_params)):
@@ -2211,7 +2209,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 and self.core.source_identity(request.session.core_id) == request.context.source_identity
                 and self.core.source_preview(request.session.core_id) == request.context.source_preview
                 and self.core.tools.is_current(request.context.tool_generation)
-                and (request.context.preview_mode != "auto"
+                and (request.context.preview_mode == "full"
                      or request.context.max_dimension == self.preview_max_dimension(request.session.workflow))
                 and (request.sampling_request is None or (
                     request.context.sampling_epoch == self._sampling_epoch
@@ -2395,9 +2393,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._original_level_requested = None
         self._original_error = None
         self._canvas_preview_mode = mode
-        large_source = self.session is not None and max(self.session.source_size) > 1600
-        if (mode == "preview1600" and self._original_display is not None
-                and (large_source or max(self._original_display.size) > 1600)):
+        large_source = self.session is not None and max(self.session.source_size) > STUDIO_PREVIEW_MAX_DIMENSION
+        if (mode == "fast" and self._original_display is not None
+                and (large_source or max(self._original_display.size) > STUDIO_PREVIEW_MAX_DIMENSION)):
             self._original_display.full = None
             self._original_qimage = self._original_display.preview
             if self._original_display.full_memory is not None:
@@ -2554,7 +2552,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             self.canvas_preview_changed.emit(state)
 
     def _view_needs_detail(self):
-        if self._canvas_preview_mode == "preview1600":
+        if self._canvas_preview_mode == "fast":
             return False
         if self.session is None or not self.viewer.has_image or self._mask_gesture is not None:
             return False

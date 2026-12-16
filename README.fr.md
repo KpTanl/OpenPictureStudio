@@ -298,7 +298,7 @@ Par défaut au premier tour lorsqu’un service est configuré, oui ; vous pouve
 <details>
 <summary><strong>Que faire si une très grande image ralentit ou manque de mémoire ?</strong></summary>
 
-Par défaut, l’aperçu suit la résolution écran et les images dépassant la VRAM basculent automatiquement sur les bandes GPU lorsqu’elles sont prises en charge. Pour réduire encore l’empreinte, passez à **Toujours un aperçu de 1600 px**, ajustez les limites VRAM/RAM, réduisez le préchargement ou suspendez les lots dans **Paramètres → Performances et mémoire**. Voir [Configuration requise et performances](open-docs/performance.fr.md).
+Par défaut, l’aperçu suit la résolution écran et les images dépassant la VRAM basculent automatiquement sur les bandes GPU lorsqu’elles sont prises en charge. Pour réduire encore l’empreinte, passez au mode **Aperçu rapide**, ajustez les limites VRAM/RAM, réduisez le préchargement ou suspendez les lots dans **Paramètres → Performances et mémoire**. Voir [Configuration requise et performances](open-docs/performance.fr.md).
 
 </details>
 

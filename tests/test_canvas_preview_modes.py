@@ -302,7 +302,7 @@ def test_new_comparison_geometry_cancels_the_old_region(qapp):
         resources.close()
 
 
-@pytest.mark.parametrize("mode", ["preview1600", "full", "auto"])
+@pytest.mark.parametrize("mode", ["fast", "full", "auto"])
 @pytest.mark.parametrize("angle", [0, 90])
 def test_original_comparison_keeps_crop_rotation_and_view(window_factory, tmp_path, canvas_fonts, mode, angle):
     path = str(tmp_path / "comparison.png")
@@ -350,9 +350,9 @@ def test_original_comparison_keeps_crop_rotation_and_view(window_factory, tmp_pa
                and studio._original_display is not None and studio._original_display.size == expected,
                "重做裁切后更新改前区域")
     if mode == "full":
-        window._set_canvas_preview_mode("preview1600")
+        window._set_canvas_preview_mode("fast")
         wait_until(lambda: studio._displayed_request is not None
-                   and studio._displayed_request.context.preview_mode == "preview1600"
+                   and studio._displayed_request.context.preview_mode == "fast"
                    and studio._original_display is not None and studio._comparison_image() is not None
                    and studio._original_display.preview_proxy_input == studio._displayed_frame.input_is_proxy,
                    "切回预览后更新改前画质")
@@ -428,12 +428,14 @@ def test_preview_and_full_modes_update_canvas_and_original_together(window_facto
     wait_for_thumbnails(window.thumbnail_panel, [path], path, version=window.manager.list_version)
     wait_for_studio(window, path)
     studio = window.studio_workspace
-    window._set_canvas_preview_mode("preview1600")
+    window._set_canvas_preview_mode("fast")
     wait_until(lambda: studio._displayed_request is not None
-               and studio._displayed_request.context.preview_mode == "preview1600"
-               and studio._original_display is not None, "1600 编辑与改前就绪")
+               and studio._displayed_request.context.preview_mode == "fast"
+               and studio._original_display is not None, "快速预览与改前就绪")
+    fast_size = studio._displayed_frame.size
+    assert max(fast_size) == studio.preview_max_dimension() <= 1600
     studio.viewer.set_zoom_percent(100)
-    assert studio._displayed_frame.size == (1600, 1067)
+    assert studio._displayed_frame.size == fast_size
     assert not studio._view_needs_detail()
     studio.start_compare()
     assert studio.canvas_preview_state().kind == "original_preview"
@@ -488,9 +490,9 @@ def test_preview_and_full_modes_update_canvas_and_original_together(window_facto
     QTimer.singleShot(0, choose_preview)
     window.canvas_toolbar._open_preview_menu()
     wait_until(lambda: studio._displayed_request is not None
-               and studio._displayed_request.context.preview_mode == "preview1600", "状态标签切换模式")
-    assert StudioPreloadSettings.load(QSettings(APP_NAME, "OPSPreload")).canvas_preview_mode == "preview1600"
-    assert window._preload_settings.canvas_preview_mode == "preview1600"
+               and studio._displayed_request.context.preview_mode == "fast", "状态标签切换模式")
+    assert StudioPreloadSettings.load(QSettings(APP_NAME, "OPSPreload")).canvas_preview_mode == "fast"
+    assert window._preload_settings.canvas_preview_mode == "fast"
     assert studio._original_display.full is None
     old_request = studio._displayed_request
     monkeypatch.setattr(studio.core.tools, "supports_proxy", lambda workflow, **options: False)

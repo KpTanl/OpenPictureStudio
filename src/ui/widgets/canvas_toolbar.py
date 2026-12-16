@@ -237,7 +237,7 @@ class CanvasToolbar(QFrame):
 
     def _open_preview_menu(self):
         menu = AppleMenu(self)
-        for mode in ("auto", "full", "preview1600"):
+        for mode in ("auto", "full", "fast"):
             action = menu.addAction(self._translate("canvas.preview.mode." + mode, mode))
             action.setCheckable(True)
             action.setChecked(mode == self._preview_state.mode)

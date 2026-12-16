@@ -298,7 +298,7 @@ By default, the first turn sends a preview of the current photo when a service i
 <details>
 <summary><strong>What if large images lag or hit memory limits?</strong></summary>
 
-By default, canvas previews render at screen resolution and oversized images switch automatically to GPU strips when supported. To constrain memory further, switch to **Always 1600 preview**, adjust VRAM/RAM limits, reduce preload counts, or pause batch tasks in **Settings → Performance & memory**. Export dimensions remain governed by export settings. See [System Requirements and Performance](open-docs/performance.en.md).
+By default, canvas previews render at screen resolution and oversized images switch automatically to GPU strips when supported. To constrain memory further, switch to **Fast preview**, adjust VRAM/RAM limits, reduce preload counts, or pause batch tasks in **Settings → Performance & memory**. Export dimensions remain governed by export settings. See [System Requirements and Performance](open-docs/performance.en.md).
 
 </details>
 

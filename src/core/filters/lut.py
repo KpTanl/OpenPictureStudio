@@ -15,6 +15,26 @@ class LutError(ValueError):
     """不合格的 .cube；args[0] 是说明原因的文案键。"""
 
 
+def _scan_python(text):
+    directives, values = [], []
+    for raw in text.splitlines():
+        line = raw.partition("#")[0].strip()
+        if not line:
+            continue
+        if line[0].isalpha():
+            directives.append(line)
+        elif values is not None:
+            fields = line.split()
+            if len(fields) != 3:
+                values = None
+                continue
+            try:
+                values.extend(map(float, fields))
+            except ValueError:
+                values = None
+    return directives, None if values is None else np.asarray(values, dtype=np.float64)
+
+
 def parse_cube(data) -> np.ndarray:
     if isinstance(data, (bytes, bytearray)):
         if len(data) > MAX_BYTES:
@@ -23,45 +43,40 @@ def parse_cube(data) -> np.ndarray:
             data = bytes(data).decode("utf-8-sig")
         except UnicodeDecodeError:
             raise LutError("filter.import.invalid") from None
+    try:
+        from ops_accel import lut_scan
+    except ImportError:
+        lut_scan = _scan_python
+    directives, table = lut_scan(data)
     size = None
-    values = []
-    for raw in data.splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
+    for line in directives:
         head, *rest = line.split()
         key = head.upper()
-        if key[0].isalpha():
-            if key == "LUT_3D_SIZE":
-                if size is not None or len(rest) != 1 or not rest[0].isdigit():
-                    raise LutError("filter.import.invalid")
-                size = int(rest[0])
-                if size not in SIZES:
-                    raise LutError("filter.import.size")
-            elif key == "LUT_1D_SIZE":
-                raise LutError("filter.import.not_3d")
-            elif key in ("DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE"):
-                expected = {"DOMAIN_MIN": [0.0] * 3, "DOMAIN_MAX": [1.0] * 3, "LUT_3D_INPUT_RANGE": [0.0, 1.0]}[key]
-                try:
-                    given = [float(item) for item in rest]
-                except ValueError:
-                    raise LutError("filter.import.invalid") from None
-                if given != expected:
-                    raise LutError("filter.import.domain")
-            elif key != "TITLE":
+        if key == "LUT_3D_SIZE":
+            if size is not None or len(rest) != 1 or not rest[0].isdigit():
                 raise LutError("filter.import.invalid")
-            continue
-        if len(rest) != 2:
+            try:
+                size = int(rest[0])
+            except ValueError:
+                raise LutError("filter.import.invalid") from None
+            if size not in SIZES:
+                raise LutError("filter.import.size")
+        elif key == "LUT_1D_SIZE":
+            raise LutError("filter.import.not_3d")
+        elif key in ("DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE"):
+            expected = {"DOMAIN_MIN": [0.0] * 3, "DOMAIN_MAX": [1.0] * 3, "LUT_3D_INPUT_RANGE": [0.0, 1.0]}[key]
+            try:
+                given = [float(item) for item in rest]
+            except ValueError:
+                raise LutError("filter.import.invalid") from None
+            if given != expected:
+                raise LutError("filter.import.domain")
+        elif key != "TITLE":
             raise LutError("filter.import.invalid")
-        values.append(line)
     if size is None:
         raise LutError("filter.import.not_3d")
-    if len(values) != size ** 3:
+    if table is None or table.size != size ** 3 * 3:
         raise LutError("filter.import.invalid")
-    try:
-        table = np.array(" ".join(values).split(), dtype=np.float64)
-    except ValueError:
-        raise LutError("filter.import.invalid") from None
     if not np.isfinite(table).all():
         raise LutError("filter.import.values")
     table = table.astype(np.float32).reshape(size, size, size, 3)

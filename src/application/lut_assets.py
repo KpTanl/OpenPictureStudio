@@ -76,15 +76,16 @@ class LutAssetStore:
         return table
 
     def put(self, payload, cancelled=lambda: False):
-        """收一份 .cube 原文，校验后进仓，返回摘要。不合格时抛 LutError。"""
-        parse_cube(payload)
+        """收一份 .cube 原文，校验后进仓，返回摘要；解析好的表留给随后的 load。不合格时抛 LutError。"""
+        table = parse_cube(payload)
         digest = hashlib.sha256(payload).hexdigest()
         destination = self.path(digest)
         try:
-            self.validate(destination, digest, None, cancelled)
+            verify_digest(destination, digest, self.asset_type, cancelled, self.error_key)
         except ProjectAssetError:
             destination.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(destination, bytes(payload), is_cancelled=cancelled)
+        self._remember(self._cache_key(digest), table)
         return digest
 
     def import_asset(self, path, digest, size, cancelled):
@@ -100,23 +101,30 @@ class LutAssetStore:
 
     def load(self, digest, cancelled=lambda: False):
         """解析好的表 (N, N, N, 3)，最近用过的几份留在内存里。"""
-        path = self.path(digest)
-        try:
-            stat = path.stat()
-        except OSError as error:
-            raise self.error(path) from error
-        key = digest, str(path), stat.st_size, stat.st_mtime_ns
+        key = self._cache_key(digest)
         with self._lock:
             table = self._parsed.get(key)
             if table is not None:
                 self._parsed.move_to_end(key)
                 return table
-        table = self.validate(path, digest, None, cancelled)
+        table = self.validate(self.path(digest), digest, None, cancelled)
+        self._remember(key, table)
+        return table
+
+    def _cache_key(self, digest):
+        path = self.path(digest)
+        try:
+            stat = path.stat()
+        except OSError as error:
+            raise self.error(path) from error
+        return digest, str(path), stat.st_size, stat.st_mtime_ns
+
+    def _remember(self, key, table):
         with self._lock:
             self._parsed[key] = table
+            self._parsed.move_to_end(key)
             while len(self._parsed) > _PARSED:
                 self._parsed.popitem(last=False)
-        return table
 
     def has(self, digest):
         try:

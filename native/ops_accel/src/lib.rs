@@ -24,6 +24,7 @@ mod png_writer;
 mod thread_pools;
 mod local_color;
 mod filter;
+mod lut;
 mod simd;
 
 use color_mixer::{ChannelAdjust, MixerSettings};
@@ -371,6 +372,7 @@ fn ops_accel(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(beauty::beauty_lab, m)?)?;
     m.add_function(wrap_pyfunction!(beauty::beauty_skin_delta, m)?)?;
     m.add_function(wrap_pyfunction!(filter::filter_render, m)?)?;
+    m.add_function(wrap_pyfunction!(lut::lut_scan, m)?)?;
     Ok(())
 }
 

@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -94,7 +94,6 @@ class FilterPanel(BaseToolPanel):
         self.controller.entries_changed.connect(self._populate)
         self.controller.wanted = self._wanted_thumbnails
 
-        self._settled_path = None
         self._chosen = None  # 在这张照片上点选的滤镜；几个滤镜参数相同时以它为准
         self._shown = NONE  # 卡片上是哪个滤镜的缩略图
         strength = self.contract_row("strength", "Strength", self._on_value_edited)
@@ -250,12 +249,6 @@ class FilterPanel(BaseToolPanel):
         if area is not None:
             area.ensureWidgetVisible(self._current, 0, px(SPACING_MD))
 
-    def _settle_browser(self) -> None:
-        """换了照片或重新打开面板时：还没加滤镜就展开让用户选，加过就收起。"""
-        if self.isVisible() and self._settled_path != self.image_path:
-            self._settled_path = self.image_path
-            self._set_browser_open(is_empty(self._params))
-
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if hasattr(self, "_browser"):
@@ -265,15 +258,10 @@ class FilterPanel(BaseToolPanel):
         if params != self._params:
             self._chosen = None
         super().restore_params(params)
-        if self._settled_path is not None:
-            self._settle_browser()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.controller.refresh()
-        if not event.spontaneous():
-            self._settled_path = None
-            QTimer.singleShot(0, self, self._settle_browser)
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)

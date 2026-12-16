@@ -9,16 +9,15 @@ from __future__ import annotations
 from typing import Iterable, Optional, Sequence
 
 from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import QFrame, QToolButton, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_SM, SPACING_XS, TOOL_RAIL_WIDTH, px
 from ..icons import themed_icon
-from ..theme import get_theme_tokens, to_qcolor
+from .modified_dot import draw_modified_dot
 
 _BUTTON_HEIGHT = 54
 _ICON_SIZE = 22
-_DOT_RADIUS = 3
 
 
 class _RailButton(QToolButton):
@@ -46,13 +45,8 @@ class _RailButton(QToolButton):
         super().paintEvent(event)
         if not self._modified:
             return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(to_qcolor(get_theme_tokens()["accent"]))
         offset = px(SPACING_SM)
-        painter.drawEllipse(QPointF(self.width() - offset, offset), _DOT_RADIUS, _DOT_RADIUS)
-        painter.end()
+        draw_modified_dot(self, QPointF(self.width() - offset, offset))
 
 
 class ToolRail(QFrame):

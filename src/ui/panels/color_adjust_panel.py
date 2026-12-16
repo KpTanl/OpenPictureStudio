@@ -100,7 +100,6 @@ class ColorAdjustPanel(BaseToolPanel):
 
 
         self._group_cards: dict[str, CollapsibleCard] = {}
-        self._group_modified: dict[str, bool] = {}
 
         self._sampling_state = "closed"
         self._mask_page = False
@@ -198,6 +197,10 @@ class ColorAdjustPanel(BaseToolPanel):
             for spec in specs:
                 rows.addWidget(self.parameter_row(spec, self._on_slider_changed))
             self._group_cards[group].add_layout(rows)
+            self.track_group(self._group_cards[group],
+                             lambda keys=tuple(spec.key for spec in specs): self.rows_modified(keys))
+        self.track_group(self._group_cards["curves"], self._curves_modified)
+        self.track_group(self._group_cards["color_mixer"], self._mixer_modified)
 
         # 曲线：上面选要调的那一条，四条曲线都画在同一张图里
         self._curve_channels = ChipGroup(len(CURVE_CHANNELS), self)
@@ -569,32 +572,19 @@ class ColorAdjustPanel(BaseToolPanel):
 
     def _on_curve_changed(self) -> None:
         if self._commit_params({**self._params, "curves": self._curves_widget.get_curves()}):
-            self._group_modified = self._modified_groups()
             self.update_preview()
 
     def _on_mixer_changed(self) -> None:
         if self._commit_params({**self._params, "color_mixer": self._mixer_widget.get_values()}):
-            self._group_modified = self._modified_groups()
             self.update_preview()
 
-    def _modified_groups(self) -> dict[str, bool]:
-        """默认收起的两个分组里现在有没有改动。"""
+    def _curves_modified(self) -> bool:
         curves = self._params.get("curves") or {}
-        mixer = self._params.get("color_mixer") or {}
-        return {
-            "curves": any(points and [tuple(point) for point in points] != _IDENTITY_CURVE
-                          for points in curves.values()),
-            "color_mixer": any(values.get(key, 0) for values in mixer.values() for key in ("hue", "sat", "lum")),
-        }
+        return any(points and [tuple(point) for point in points] != _IDENTITY_CURVE for points in curves.values())
 
-    def _reveal_modified_groups(self) -> None:
-        """回填进来的参数让收起的分组有了改动时展开它，免得改动藏在看不见的地方；用户之后再收起不会被反复展开。"""
-        modified = self._modified_groups()
-        for group, now in modified.items():
-            card = self._group_cards[group]
-            if now and not self._group_modified.get(group) and not card.is_expanded():
-                card.set_expanded(True)
-        self._group_modified = modified
+    def _mixer_modified(self) -> bool:
+        mixer = self._params.get("color_mixer") or {}
+        return any(values.get(key, 0) for values in mixer.values() for key in ("hue", "sat", "lum"))
 
     def _on_eyedropper_toggled(self, active):
         self.sampling_requested.emit(active)
@@ -684,7 +674,6 @@ class ColorAdjustPanel(BaseToolPanel):
             self._mixer_widget.set_values(self._params["color_mixer"])
         else:
             self._mixer_widget.reset_all()
-        self._reveal_modified_groups()
         self._sync_masks()
 
     def _on_auto(self):

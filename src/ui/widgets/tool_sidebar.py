@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Sequence
-from PySide6.QtCore import Qt, Signal, QSize
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QStackedWidget, QScrollArea, QFrame
@@ -80,6 +80,7 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
 
         self._current_panel: Optional[BaseToolPanel] = None
         self._panels_by_id: dict[str, BaseToolPanel] = {}
+        self._scroll_positions: dict[BaseToolPanel, int] = {}
         self._footers: dict[str, QWidget] = {}
         self._variant_ids: tuple[str, ...] = ()
 
@@ -223,6 +224,7 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
         if panel is None:
             return
         self._stack.removeWidget(panel)
+        self._scroll_positions.pop(panel, None)
         footer = self._footers.pop(tool_id, None)
         if footer is not None:
             self._footer_layout.removeWidget(footer)
@@ -233,15 +235,20 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
             self._footer_host.setVisible(False)
 
     def switch_to_panel(self, tool_id: str) -> Optional[BaseToolPanel]:
-        """切换到特定工具面板。"""
+        """切换到特定工具面板：回到这个工具上次滚到的地方，第一次打开从顶部看起。"""
         if tool_id not in self._panels_by_id:
             return None
         panel = self._panels_by_id[tool_id]
-        self._current_panel = panel
-        if self._stack.currentWidget() is not panel:
+        if self._current_panel is not panel:
+            bar = self._scroll_area.verticalScrollBar()
+            if self._current_panel is not None:
+                self._scroll_positions[self._current_panel] = bar.value()
+            self._current_panel = panel
             self._stack.setCurrentWidget(panel)
-            # 换了面板从顶部看起：上一个面板的滚动位置对新面板没有意义
-            self._scroll_area.verticalScrollBar().setValue(0)
+            # 先让新面板的布局生效，滚动条才有它的范围
+            for widget in (self._stack, self._scroll_area.viewport()):
+                QCoreApplication.sendPostedEvents(widget, QEvent.Type.LayoutRequest)
+            bar.setValue(self._scroll_positions.get(panel, 0))
             self._scroll_area.horizontalScrollBar().setValue(0)
 
         for footer_id, footer in self._footers.items():

@@ -5,13 +5,30 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, SPACING_XS, px
 from ..icons import themed_icon
+from .modified_dot import DOT_RADIUS, draw_modified_dot
 
 _ARROW_SIZE = 16
+
+
+class _HeaderButton(QPushButton):
+    """标题按钮，需要时在右端画「有改动」的圆点。"""
+
+    marked = False
+
+    def set_marked(self, marked: bool) -> None:
+        if marked != self.marked:
+            self.marked = marked
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self.marked:
+            draw_modified_dot(self, QPointF(self.width() - px(SPACING_XS) - DOT_RADIUS, self.height() / 2))
 
 
 class CollapsibleCard(QFrame):
@@ -20,6 +37,7 @@ class CollapsibleCard(QFrame):
     def __init__(self, title: str, parent=None, is_expanded: bool = True):
         super().__init__(parent)
         self._is_expanded = is_expanded
+        self._modified = False
 
         self.setObjectName("collapsibleCard")
         layout = QVBoxLayout(self)
@@ -34,7 +52,7 @@ class CollapsibleCard(QFrame):
         self._header_layout.setContentsMargins(0, 0, 0, 0)
         self._header_layout.setSpacing(px(SPACING_XS))
 
-        self._header_btn = QPushButton(self._header)
+        self._header_btn = _HeaderButton(self._header)
         self.set_title(title)
         self._header_btn.setObjectName("collapsibleHeaderBtn")
         self._header_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -76,8 +94,17 @@ class CollapsibleCard(QFrame):
     def is_expanded(self) -> bool:
         return self._is_expanded
 
+    def is_modified(self) -> bool:
+        return self._modified
+
+    def set_modified(self, modified: bool) -> None:
+        """里面有没有改动。只在收起时标出来，展开时各参数自己会加重显示。"""
+        self._modified = modified
+        self._header_btn.set_marked(modified and not self._is_expanded)
+
     def _sync_expanded(self):
         self._content_widget.setVisible(self._is_expanded)
+        self._header_btn.set_marked(self._modified and not self._is_expanded)
         self._header_btn.setIcon(
             themed_icon("chevron-down" if self._is_expanded else "chevron-right", role="text_caption"))
 

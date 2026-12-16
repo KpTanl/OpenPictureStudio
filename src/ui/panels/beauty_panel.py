@@ -124,6 +124,7 @@ class BeautyPanelBase(BaseToolPanel):
                 rows.addWidget(self.contract_row(key, fallback, self._on_slider_changed))
             card.add_layout(rows)
             layout.addWidget(card)
+            self.track_group(card, lambda keys=tuple(item[0] for item in items): self.rows_modified(keys))
 
         layout.addStretch()
         self.retranslate_ui()

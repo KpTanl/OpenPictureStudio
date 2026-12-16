@@ -201,7 +201,7 @@ def test_tool_sidebar_switches_tools_on_user_choice_only(theme, language):
     sidebar.close()
 
 
-def test_tool_sidebar_shows_a_new_panel_from_its_top(theme, language):
+def test_tool_sidebar_opens_a_panel_at_its_top_and_returns_to_where_it_was(theme, language):
     sidebar = ToolSidebar()
     tall, short = _FakePanel(120, 3000), _FakePanel(120, 200)
     sidebar.register_panel("color_adjust", tall)
@@ -211,8 +211,8 @@ def test_tool_sidebar_shows_a_new_panel_from_its_top(theme, language):
     sidebar.switch_to_panel("color_adjust")
     QApplication.processEvents()
     bar = sidebar._scroll_area.verticalScrollBar()
-    assert bar.maximum() > 0
-    bar.setValue(bar.maximum())
+    assert bar.value() == 0 and bar.maximum() > 0
+    bar.setValue(1200)
 
     # 较矮的面板不沿用上一个面板的滚动位置，也不被较高的面板撑出一段空白
     sidebar.switch_to_panel("ai_enhance")
@@ -220,7 +220,12 @@ def test_tool_sidebar_shows_a_new_panel_from_its_top(theme, language):
     assert bar.value() == 0 and bar.maximum() == 0
     assert short.mapTo(sidebar._scroll_area.viewport(), QPoint(0, 0)).y() == 0
 
-    # 回到原来的面板也从顶部看起
+    # 回到原来的面板时停在上次的位置，换成新的面板后从顶部看起
+    sidebar.switch_to_panel("color_adjust")
+    QApplication.processEvents()
+    assert bar.value() == 1200
+    sidebar.switch_to_panel("ai_enhance")
+    sidebar.register_panel("color_adjust", _FakePanel(120, 3000))
     sidebar.switch_to_panel("color_adjust")
     QApplication.processEvents()
     assert bar.value() == 0 and bar.maximum() > 0

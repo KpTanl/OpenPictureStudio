@@ -96,6 +96,8 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._edit_active = None
         self._edit_controls = set()
         self._parameter_rows: dict[str, ParameterRow] = {}
+        self._groups = []
+        self._switching_image = False
         self._revision_label = None
         self._edit_state_store = edit_state_store
         # Prefer an explicit DraftStore; otherwise use the facade's Draft tier.
@@ -181,6 +183,23 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         row.value_edited.connect(lambda value, key=spec.key: on_edit(key, value))
         self._parameter_rows[spec.key] = row
         return row
+
+    def track_group(self, card, modified: Callable[[], bool]) -> None:
+        """登记一个要标出改动的分组，modified() 回答里面现在有没有改动。登记时收起的算默认收起。"""
+        self._groups.append((card, modified, not card.is_expanded()))
+
+    def rows_modified(self, keys) -> bool:
+        return any(self._params[key] != self._parameter_rows[key].spec.default for key in keys)
+
+    def _update_groups(self) -> None:
+        """更新各分组的改动标记。默认收起的分组刚有了改动就展开，免得改动藏在看不见的地方；用户之后再收起不会被反复展开。"""
+        if self._switching_image:
+            return  # 这时回填的是默认值，照片自己的参数随后由 restore_params 给出
+        for card, check, starts_collapsed in self._groups:
+            modified = check()
+            if starts_collapsed and modified and not card.is_modified() and not card.is_expanded():
+                card.set_expanded(True)
+            card.set_modified(modified)
 
     def contract_row(self, key: str, fallback: str, on_edit: Callable[[str, int], None], *,
                      label_key: str | None = None, track=()) -> ParameterRow:
@@ -517,7 +536,11 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
             self._generation += 1
         self._image_path = path
         self._needs_reload = False
-        self.on_image_path_changed(path)
+        self._switching_image = True
+        try:
+            self.on_image_path_changed(path)
+        finally:
+            self._switching_image = False
 
     def reload(self) -> None:
         """强制按最新干净状态重载面板。"""
@@ -565,6 +588,7 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
             params = checked.data
         self._params = copy.deepcopy(params)
         self._sync_ui_from_params()
+        self._update_groups()
         self._published_params = copy.deepcopy(self._params)
 
     def _sync_ui_from_params(self) -> None:
@@ -607,6 +631,7 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         if target == _canonical(self._params):
             return False
         self.notify_params_changed(params, record_stash)
+        self._update_groups()
         return _canonical(self._params) == target
 
     def _apply_params(self, params: Dict[str, Any], record_stash: bool = True, *, publication=None) -> bool:

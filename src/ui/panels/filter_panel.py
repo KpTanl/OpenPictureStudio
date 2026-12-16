@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
 from resources.styles.semantic_colors import TRACK_GRADIENTS
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
@@ -163,7 +164,8 @@ class FilterPanel(BaseToolPanel):
 
     def _card(self, title_key, title, keys):
         card = CollapsibleCard("", self, is_expanded=False)
-        self._cards.append((card, title_key, title, tuple(keys)))
+        self._cards.append((card, title_key, title))
+        self.track_group(card, lambda: self.rows_modified(keys))
         return card
 
     def retranslate_ui(self) -> None:
@@ -176,7 +178,7 @@ class FilterPanel(BaseToolPanel):
         self._current.clear_button.setToolTip(self._tr("filter.clear"))
         self._effects_label.setText(self._tr("filter.effects"))
         self._missing.setText(self._tr("filter.lut_missing"))
-        for card, title_key, title, _ in self._cards:
+        for card, title_key, title in self._cards:
             card.set_title(self._tr(title_key, title))
         for index, (_, key, fallback) in enumerate(_SEGMENTS):
             self._segments.set_segment_text(index, self._tr(key, fallback))
@@ -225,6 +227,7 @@ class FilterPanel(BaseToolPanel):
     def _set_browser_open(self, opened) -> None:
         self._current.setChecked(opened)
         if opened:
+            self._reveal_current()
             self._place_browser()
             self._browser.setVisible(True)
             self._browser.raise_()
@@ -238,6 +241,14 @@ class FilterPanel(BaseToolPanel):
         visible = self.visibleRegion().boundingRect()
         bottom = self.height() if visible.isEmpty() else visible.bottom() + 1
         self._browser.place(self._current.geometry(), bottom - px(SPACING_MD))
+
+    def _reveal_current(self) -> None:
+        """窗口从当前滤镜的卡片往下铺，侧栏滚到了下面时先滚回卡片。"""
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            area.ensureWidgetVisible(self._current, 0, px(SPACING_MD))
 
     def _settle_browser(self) -> None:
         """换了照片或重新打开面板时：还没加滤镜就展开让用户选，加过就收起。"""
@@ -276,11 +287,6 @@ class FilterPanel(BaseToolPanel):
         self.controller.refresh()
         for key, row in self._parameter_rows.items():
             row.set_value(int(self._params[key]))
-        defaults = self._default_params()
-        # 回填进来的参数让收起的卡片有了改动时展开它，用户之后再收起不会被反复展开
-        for card, _, _, keys in self._cards:
-            if not card.is_expanded() and any(self._params[key] != defaults[key] for key in keys):
-                card.set_expanded(True)
         self._project_selection()
 
     def _on_value_edited(self, key: str, value: int) -> None:

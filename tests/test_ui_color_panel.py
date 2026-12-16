@@ -17,7 +17,7 @@ from resources.styles.semantic_colors import CHANNEL_COLORS, color_channels  # n
 from src.core.photo_engine import _apply_curves  # noqa: E402
 from src.i18n import TranslationService, get_translation_service, set_translation_service  # noqa: E402
 from src.ui.theme import ThemeManager, get_theme_tokens  # noqa: E402
-from src.ui.widgets.curves_widget import CURVE_CHANNELS, CurvesWidget  # noqa: E402
+from src.ui.widgets.curves_widget import CurvesWidget  # noqa: E402
 from src.ui.widgets.histogram_widget import HistogramWidget  # noqa: E402
 from tests.support import wait_for_panel_source  # noqa: E402
 

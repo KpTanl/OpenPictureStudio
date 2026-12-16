@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePo
                             QTextBrowser, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, SPACING_LG, SPACING_MD, SPACING_SM, px
-from ...application.assistant_tools import TOOLS, grouped
+from ...application.assistant_tools import LOCKS, TOOLS, grouped
 from ..edit_descriptions import parameter_name, value_text
 from ..icons import themed_icon
 from .apple_button import AppleCompactButton, AppleGhostButton, AppleIconButton
@@ -15,6 +15,10 @@ from .collapsible_card import CollapsibleCard
 from .empty_state import EmptyState
 from .status_badge import StatusBadge
 from .assistant_reference import AssistantReference
+
+
+def lock_names(locks, tr) -> str:
+    return tr("assistant.lock.separator").join(tr("assistant.lock." + lock) for lock in locks)
 
 
 def assistant_error_text(error: dict, tr) -> str:
@@ -28,6 +32,8 @@ def assistant_error_text(error: dict, tr) -> str:
                           limit=f'{error["max_bytes"] / (1024 * 1024):.0f}')
     if error.get("parameter"):
         text += " · " + tr("assistant.unsupported_parameter", parameter=error["parameter"])
+    if error.get("locked"):
+        text += " · " + lock_names(error["locked"], tr)
     if error.get("request_id"):
         text += "\n" + tr("assistant.request_reference", id=error["request_id"])
     return text
@@ -132,10 +138,27 @@ def change_rows(changes, tr) -> list:
         items = [change for change in changes if change.get("tool", "color_adjust") == tool]
         if len(tools) > 1:
             rows.append(ChangeRow(tr("assistant.tool." + tool, count=len(items)), section=True))
-        rows.extend(ChangeRow(parameter_name(tool, change["key"], tr) or change["key"],
-                              value_text(tool, change["key"], change["before"]),
-                              value_text(tool, change["key"], change["after"])) for change in items)
+        rows.extend(_change_row(tool, change, tr) for change in items)
     return rows
+
+
+def filter_text(described, tr) -> str:
+    """改动卡上的滤镜：内置滤镜按界面语言显示，手调过的加上「已修改」。"""
+    if described is None:
+        return tr("assistant.filter.none")
+    name = (tr(described["name"]) if described.get("builtin") else described["name"]) if described.get("name") \
+        else tr("assistant.filter.custom")
+    return tr("assistant.filter.modified", name=name) if described.get("modified") else name
+
+
+def _change_row(tool, change, tr):
+    if tool == "filter" and change["key"] == "filter":
+        return ChangeRow(tr("assistant.filter.row"), filter_text(change["before"], tr), filter_text(change["after"], tr))
+    if tool == "filter" and change["key"] == "strength":
+        return ChangeRow(parameter_name(tool, "strength", tr), *("—" if value is None else value_text(tool, "strength", value)
+                                                                for value in (change["before"], change["after"])))
+    return ChangeRow(parameter_name(tool, change["key"], tr) or change["key"],
+                     value_text(tool, change["key"], change["before"]), value_text(tool, change["key"], change["after"]))
 
 
 def changes_title(action, tr) -> str:
@@ -377,6 +400,10 @@ class AssistantRunCard(QWidget):
         self.card = ChangeCard(self.changes)
         self.changes.add_widget(self.card)
         layout.addWidget(self.changes)
+        self.locked = QLabel(self)
+        self.locked.setObjectName("mutedText")
+        self.locked.setWordWrap(True)
+        layout.addWidget(self.locked)
         self.rounds = CollapsibleCard("", self, is_expanded=False)
         self.tool_log = QLabel(self.rounds)
         self.tool_log.setTextFormat(Qt.TextFormat.PlainText)
@@ -485,6 +512,9 @@ class AssistantRunCard(QWidget):
         self.changes.set_title(tr("assistant.agent_changes" if agent else "assistant.task.changes",
                                   rounds=self._run.get("applied_rounds", 0), count=len(changes)))
         self.changes.setVisible(bool(self._run.get("applied_rounds")))
+        blocked = [lock for lock in LOCKS if any(lock in message.get("blocked", ()) for message in messages)]
+        self.locked.setText(tr("assistant.lock.blocked", items=lock_names(blocked, tr)))
+        self.locked.setVisible(bool(blocked))
         self.card.set_title("")
         self.card.set_rows(change_rows(changes, tr))
         self.rounds.set_title(tr("assistant.agent_records" if agent else "assistant.task.rounds",
@@ -642,7 +672,7 @@ class AssistantTranscript(QScrollArea):
         self._layout.addWidget(self.welcome, 1)
         self._layout.addStretch()
         self.setWidget(content)
-        self.new_reply = AppleCompactButton(parent=self.viewport())
+        self.new_reply = AppleGhostButton(parent=self.viewport(), compact=True)
         self.new_reply.clicked.connect(self.follow_end)
         self.new_reply.hide()
         self.verticalScrollBar().rangeChanged.connect(self._range_changed)

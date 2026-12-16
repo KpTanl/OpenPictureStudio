@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import copy
 import logging
 from concurrent.futures import CancelledError
 
-from .assistant_tools import TOOLS, current_values, grouped
+from .assistant_tools import (TOOLS, LockedError, current_values, grouped, locked_changes, tool_states,
+                              with_adjustments, workflow_states)
 from .edit_changes import parameter_changes
 from .photo_analysis import ANALYSIS_EDGE, ANALYSIS_WORKING_BYTES, analyzed_photo, encode_evidence, encode_jpeg
 from .assistant_context import safe_parameters
@@ -25,7 +25,7 @@ class AssistantActionService:
         self.core, self.agent = core, agent
 
     def apply(self, context, workflow, adjustments, *, label, conversation_id, message_id, request_id, model,
-              is_cancelled, review=None, purpose=None):
+              is_cancelled, review=None, purpose=None, locks=()):
         """把 AI 的一次调整写成历史里的一步，与手动编辑落在同一组工具参数上：建候选、渲染校验后提交。
 
         context 是 AI 据以给出调整的编辑状态，提交时核对它仍是当前状态。review 不为 None 时（循环调整还要自查），
@@ -33,6 +33,9 @@ class AssistantActionService:
         提交之前取消或失败时什么都不写；提交成功但审计记录失败时结果照常返回，error 写明原因。"""
         if is_cancelled():
             raise ValueError("AI_CANCELLED")
+        blocked = locked_changes(workflow_states(context.workflow), workflow_states(workflow), locks)
+        if blocked:
+            raise LockedError(blocked)
         proposed = self.agent.propose(context.session_id, workflow, model_version=model,
                                       expected_state=context.state_version,
                                       audit_context={"conversation_id": conversation_id, "message_id": message_id,
@@ -55,9 +58,9 @@ class AssistantActionService:
             raise ValueError("AI_CANCELLED" if committed.error.code == "CANCELLED" else committed.error.code)
         changes = []
         for tool, values in grouped(adjustments).items():
-            before = current_values(context, tool)
             changes += [{"tool": TOOLS[tool].tool_id, "key": change.key, "before": change.before, "after": change.after}
-                        for change in parameter_changes(before, {**before, **values}, {})]
+                        for change in parameter_changes(current_values(context, tool),
+                                                        current_values(context, tool, values), {})]
         result = {"revision_id": committed.data.revision.revision_id if committed.success
                   else committed.error.details.get("revision_id", ""),
                   "error": None if committed.success else committed.error.code,
@@ -70,10 +73,8 @@ class AssistantActionService:
             result["error"] = result["error"] or "AI_PHOTO_CHANGED"
             rendered.data.close()
             result["image"] = None
-        result["context"] = replace(context, workflow=workflow, revision_id=result["revision_id"],
-            state_version=state.data.state_version if current else context.state_version + 1,
-            color={**context.color, **grouped(adjustments).get("color", {})},
-            beauty={**context.beauty, **grouped(adjustments).get("beauty", {})})
+        result["context"] = replace(with_adjustments(context, adjustments), workflow=workflow, revision_id=result["revision_id"],
+            state_version=state.data.state_version if current else context.state_version + 1)
         if review is not None:
             result["review"] = {"images": [], "analysis": None}
             if current and not is_cancelled() and (review["image"] or review["analysis"]):
@@ -130,9 +131,7 @@ class AssistantActionService:
                 preview = self.agent.preview(candidate, max_dimension=ANALYSIS_EDGE, is_cancelled=is_cancelled)
                 if not preview.success:
                     raise ValueError(preview.error.code)
-                target = replace(base, workflow=workflow,
-                                 color={**base.color, **values.get("color", {})},
-                                 beauty={**base.beauty, **values.get("beauty", {})})
+                target = replace(with_adjustments(base, values), workflow=workflow)
                 if not changes_between(source, target):
                     preview.data.close()
                     raise ValueError("AI_VARIANT_EMPTY")
@@ -151,8 +150,7 @@ class AssistantActionService:
                     with sources.resources.working_memory(ANALYSIS_WORKING_BYTES, is_cancelled), \
                             sources.compute.borrow(is_cancelled, threads=1):
                         result["variants"][label] = {
-                            "workflow": workflow.to_dict(), "color": copy.deepcopy(dict(target.color)),
-                            "beauty": copy.deepcopy(dict(target.beauty)),
+                            "workflow": workflow.to_dict(), **tool_states(target),
                             "changes": changes_between(base, target), "editor_changes": changes_between(source, target),
                             "analysis": analyzed_photo(image, face_regions,
                                 identity={"workflow_hash": workflow.workflow_hash(), "source": safe_parameters(source.identity())}),

@@ -64,6 +64,26 @@ class FilterEntry:
         """节点参数（不算强度）和这个滤镜相同。"""
         return {**settings, "strength": 0} == {**self.settings, "strength": 0}
 
+    def params(self, strength=None):
+        """套用这个滤镜时写进节点的整组参数；strength 不为 None 时换成这个强度。"""
+        params = {**FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version), **copy.deepcopy(self.settings)}
+        if strength is not None:
+            params["strength"] = strength
+        return params
+
+
+def selected(entries, settings, chosen=None):
+    """和这组参数（不算强度）相同的滤镜；有几个时先认点选的 chosen，再认强度也相同的，然后是排在前面的。没有时为 None。"""
+    return min((entry for entry in entries if entry.matches(settings)),
+               key=lambda entry: (entry.entry_id != chosen, entry.settings["strength"] != settings["strength"]),
+               default=None)
+
+
+def based_on(entries, settings, chosen=None):
+    """这组参数用的是哪个滤镜的 LUT，有几个时先认点选的 chosen；没用 LUT 或滤镜已经删掉时为 None。"""
+    return min((entry for entry in entries if settings["lut"] and entry.settings["lut"] == settings["lut"]),
+               key=lambda entry: entry.entry_id != chosen, default=None)
+
 
 def _settings(value):
     """条目或交换文件里的参数，过一遍契约；不合格时抛 FilterImportError。"""

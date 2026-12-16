@@ -47,6 +47,7 @@ from ..application.audit import AuditLog
 from ..application.services import ExportRequest
 from ..application.result_types import CoreOperationError, CoreResult, ErrorCode, SourceChangedError
 from ..application.studio_preview_cache import CanvasPreviewState, PreviewKey, preview_variant
+from ..core.tools.filter import FILTER_PARAMETERS
 from ..core.contracts.result import memory_error_key
 from ..application.studio_preview_queue import StudioPreviewContext, StudioPreviewQueue, StudioPreviewRequest
 from ..application.studio_detail import needs_detail
@@ -3358,6 +3359,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                 identity.file_hash if identity else source.file_hash,
                                 state.data.current_revision.revision_id, source.width, source.height,
                                 beauty={**self._stage_defaults("beauty"), **session.beauty_params},
+                                filter={**FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version),
+                                        **(session.stage_params("filter") or {})},
                                 tools={"beauty": self._assistant_beauty_state()})
 
     def _assistant_beauty_state(self) -> str:

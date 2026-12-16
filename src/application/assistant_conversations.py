@@ -148,6 +148,7 @@ class AssistantConversationService:
                  for record in self.records.values()]
         infos.sort(key=lambda item: (not item["pinned"], -item["updated"]))
         self.emit("state", {"ready": True, "current": self.current, "photo": self.current_photo,
+                            "locks": self.locks(self.current_photo),
                             "conversations": infos, "conversation": projected,
                             "messages": copy.deepcopy(path),
                             "connections": [asdict(item) for item in self.connections.values()],
@@ -285,6 +286,17 @@ class AssistantConversationService:
             code = _error_code(exc, "AI_STORE_FAILED", name)
             self.emit("error", {"code": code, **getattr(exc, "details", {}),
                                 "operation": name, "ticket": values.get("ticket", "")})
+
+    def locks(self, object_key) -> list:
+        """这张照片锁定的项目，AI 不改动它们。"""
+        from .assistant_tools import LOCKS
+        stored = self.store.setting("locks:" + object_key, []) if object_key else []
+        return [lock for lock in LOCKS if lock in stored]
+
+    def _command_locks(self, object_key: str, locks: list) -> None:
+        from .assistant_tools import LOCKS
+        self.store.set_setting("locks:" + object_key, [lock for lock in LOCKS if lock in locks])
+        self._publish()
 
     def _command_photo(self, object_key: str, name: str = "") -> None:
         if any(run.active and run.batch_mode and run.conversation_id == self.current for run in self.runs.values()):
@@ -1010,7 +1022,7 @@ class AssistantConversationService:
             label = AI_TOOL_LABEL + str(run.applied_rounds + 1)
             result = await self.action_provider(job["photo"], workflow, job["adjustments"], label=label,
                 conversation_id=run.conversation_id, message_id=job["message"], request_id=job["request"],
-                model=run.model.model, purpose=job.get("purpose"),
+                model=run.model.model, purpose=job.get("purpose"), locks=self.locks(job["photo"].object_key),
                 is_cancelled=lambda: run.cancelled.is_set() or job.get("goal_version") != run.goal_version,
                 review=run.material_request())
             record = self.records[run.conversation_id]

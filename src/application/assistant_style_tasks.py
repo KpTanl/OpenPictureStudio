@@ -228,6 +228,12 @@ class AssistantStyleTasks:
         if WorkflowGraph.from_dict(sample["result_workflow"]).workflow_hash() == photo.workflow.workflow_hash():
             self.service.emit("style_replayed", {"conversation_id": identity, "photo": photo, "image": None, "error": None})
             return
+        from .assistant_tools import LockedError, locked_changes, workflow_states
+        blocked = locked_changes(workflow_states(photo.workflow),
+                                 workflow_states(WorkflowGraph.from_dict(sample["result_workflow"])),
+                                 self.service.locks(photo.object_key))
+        if blocked:
+            raise LockedError(blocked)
         self.service._cancel_conversation(identity)
         cancelled = Event()
         task = asyncio.create_task(self._replay(identity, style, sample, photo, cancelled))
@@ -247,7 +253,7 @@ class AssistantStyleTasks:
                 adjustments={"color": {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **sample["full_color"]},
                              "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]}}, label="ai.style.replay",
                 model="saved-style", conversation_id=identity, message_id=message_id, request_id=request_id,
-                is_cancelled=cancelled.is_set, purpose="style")
+                is_cancelled=cancelled.is_set, purpose="style", locks=service.locks(photo.object_key))
             action = {"outcome": "applied", "photo": photo.identity(), "before_revision": photo.revision_id,
                       "before_workflow_hash": photo.workflow.workflow_hash(), "after_revision": result["revision_id"],
                       "after_workflow_hash": result["after_workflow_hash"], "changes": result["changes"], "purpose": "style"}
@@ -267,7 +273,7 @@ class AssistantStyleTasks:
                                             "error": {"code": error} if error else None})
         except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
             service.emit("style_replay_failed", {"conversation_id": identity,
-                "error": {"code": str(exc) if isinstance(exc, ValueError) else "AI_REQUEST_FAILED"}})
+                "error": {"code": str(exc) if isinstance(exc, ValueError) else "AI_REQUEST_FAILED", **getattr(exc, "details", {})}})
         finally:
             if self.tasks.get(identity, (None,))[0] is asyncio.current_task():
                 self.tasks.pop(identity, None)

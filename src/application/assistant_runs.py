@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from threading import Event
 
 from .assistant_models import AssistantConnection, AssistantContext, AssistantModel, LOOP_MAX_ROUNDS
-from .assistant_tools import current_values, grouped
+from .assistant_tools import TOOLS, current_values, grouped
 
 
 RUN_MAX_SECONDS = 600
@@ -18,7 +18,7 @@ def _state(photo, adjustments=None):
     if photo is None:
         return "{}"
     changes = grouped(adjustments or {})
-    values = {tool: current_values(photo, tool, changes.get(tool)) for tool in ("color", "beauty")}
+    values = {tool: current_values(photo, tool, changes.get(tool)) for tool in TOOLS}
     return json.dumps(values, sort_keys=True, separators=(",", ":"))
 
 

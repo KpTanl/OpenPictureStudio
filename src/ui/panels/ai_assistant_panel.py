@@ -209,6 +209,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         self.composer.image_selected.connect(lambda source: self._preferences(
             {"context": {"image": bool(source), "image_source": source or "current"}}))
         self.composer.analysis_toggled.connect(lambda checked: self._preferences({"context": {"analysis": checked}}))
+        self.composer.locks_selected.connect(self._set_locks)
         self.composer.reference_requested.connect(self._choose_reference)
         self.composer.reference_dropped.connect(self._set_reference)
         self.composer.reference_removed.connect(lambda: self._set_reference(""))
@@ -262,6 +263,11 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         widget.summarize_requested.connect(self._summarize)
         widget.close_requested.connect(self._close_context)
         return widget
+
+    def _set_locks(self, locks):
+        object_key = self._host.assistant_binding()[0]
+        if object_key:
+            self._runner.command("locks", object_key=object_key, locks=locks)
 
     def _preferences(self, fields):
         if self._identity:

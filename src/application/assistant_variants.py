@@ -9,9 +9,9 @@ from threading import Event
 from types import SimpleNamespace
 
 from ..core.contracts.workflow import WorkflowGraph
-from ..core.tools.color import curve_channels, mixer_values
 from .assistant_models import new_id
-from .assistant_tools import TOOLS, changed_only, current_values
+from .assistant_tools import (LOCKS, TOOLS, LockedError, ToolArgumentError, changed_only, current_values, drop_locked,
+                              locked_changes, pin_locked, with_states, workflow_states)
 from .edit_changes import parameter_changes
 from .photo_analysis import analysis_summary, reference_difference
 from .assistant_images import jpeg_information
@@ -24,7 +24,7 @@ def source_matches(source, photo):
 
 def changes_between(before, after):
     return [{"tool": TOOLS[tool].tool_id, "key": change.key, "before": change.before, "after": change.after}
-            for tool in ("color", "beauty")
+            for tool in TOOLS
             for change in parameter_changes(current_values(before, tool), current_values(after, tool), {})]
 
 
@@ -37,7 +37,7 @@ def variant_summary(groups):
     return [{"id": group["id"], "number": group["number"], "status": group["status"],
              "derived_from": group["derived_from"], "purpose": group.get("purpose"), "variants": {
                  label: {"description": item["description"], "values": {
-                     tool: current_values(SimpleNamespace(color=item["color"], beauty=item["beauty"]), tool) for tool in TOOLS}}
+                     tool: current_values(SimpleNamespace(**item), tool) for tool in TOOLS if tool in item}}
                  for label, item in group["variants"].items()}} for group in groups]
 
 
@@ -92,17 +92,26 @@ class AssistantVariants:
             target = origin["variants"][values["base"]["variant"]]
             if not source_matches(origin["source"], source) and target["workflow"] != source.workflow.to_dict():
                 raise ValueError("AI_VARIANT_STALE")
-            base = replace(source, workflow=WorkflowGraph.from_dict(target["workflow"]),
-                           color=copy.deepcopy(target["color"]), beauty=copy.deepcopy(target["beauty"]))
-        adjustments = []
+            base = with_states(replace(source, workflow=WorkflowGraph.from_dict(target["workflow"])), target)
+        locks = service.locks(source.object_key)
+        # 基于旧方案派生时，锁定项取当前画面的值，作为改动写进两个方案
+        pinned = changed_only(base, {tool: TOOLS[tool].written(getattr(pin_locked(base, source, locks), tool))
+                                     for tool in TOOLS}) if "base" in values else {}
+        adjustments, blocked = [], []
         for label in ("A", "B"):
-            supplied = {tool: TOOLS[tool].normalize(values[label][tool]) for tool in TOOLS if tool in values[label]}
+            supplied = {tool: TOOLS[tool].normalize(values[label][tool], base) for tool in TOOLS if tool in values[label]}
             if supplied.get("beauty") and (source.tools.get("beauty", "disabled") or run.faces is False):
                 raise ValueError("AI_TOOL_UNAVAILABLE")
-            changed = changed_only(base, supplied)
+            changed, dropped = drop_locked(changed_only(base, supplied), locks)
+            blocked += dropped
             if not changed:
+                if dropped:
+                    raise ToolArgumentError(label, "changes only locked items: " + ", ".join(dropped))
                 raise ValueError("AI_VARIANT_EMPTY")
-            adjustments.append(changed)
+            adjustments.append({tool: {**pinned.get(tool, {}), **changed.get(tool, {})} for tool in {*pinned, *changed}})
+        if blocked:
+            message = service.records[run.conversation_id]["messages"][job["message"]]
+            message["blocked"] = [lock for lock in LOCKS if lock in {*message.get("blocked", ()), *blocked}]
         states = [json.dumps({tool: current_values(base, tool, item.get(tool)) for tool in TOOLS}, sort_keys=True)
                   for item in adjustments]
         if states[0] == states[1]:
@@ -158,7 +167,7 @@ class AssistantVariants:
                 item.pop("preview")
                 output["variants"][label] = {"description": item["description"], "changes": item["changes"],
                     "editor_changes": item["editor_changes"], "values": {
-                        tool: current_values(replace(job["base"], color=item["color"], beauty=item["beauty"]), tool) for tool in TOOLS}}
+                        tool: current_values(with_states(job["base"], item), tool) for tool in TOOLS}}
                 if run.preferences["context"].get("analysis", True):
                     output["variants"][label]["analysis"] = analysis_summary(item["analysis"])
                     if run.reference:
@@ -201,6 +210,11 @@ class AssistantVariants:
             service._save(service.records[identity])
             service._publish()
             raise ValueError("AI_VARIANT_STALE")
+        blocked = locked_changes(workflow_states(photo.workflow),
+                                 workflow_states(WorkflowGraph.from_dict(group["variants"][label]["workflow"])),
+                                 service.locks(photo.object_key))
+        if blocked:
+            raise LockedError(blocked)
         previous_status = group["status"]
         group["status"] = "adopting"
         try:
@@ -210,11 +224,11 @@ class AssistantVariants:
             group["status"] = previous_status
             raise
         cancelled = Event()
-        task = asyncio.create_task(self._adopt(identity, group, label, photo, cancelled))
+        task = asyncio.create_task(self._adopt(identity, group, label, photo, cancelled, previous_status))
         self.adoptions[identity] = (task, cancelled)
         service._publish()
 
-    async def _adopt(self, identity, group, label, photo, cancelled):
+    async def _adopt(self, identity, group, label, photo, cancelled, previous_status):
         service = self.service
         try:
             pending = [task for key, task in service.operations.items()
@@ -223,15 +237,12 @@ class AssistantVariants:
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
             item = group["variants"][label]
-            target = replace(photo, color=item["color"], beauty=item["beauty"])
-            values = {tool: current_values(target, tool) for tool in TOOLS}
-            values["color"].update(curves=curve_channels(target.color.get("curves")),
-                                   color_mixer=mixer_values(target.color.get("color_mixer")))
-            adjustments = changed_only(photo, values)
+            target = with_states(photo, item)
+            adjustments = changed_only(photo, {tool: TOOLS[tool].written(getattr(target, tool)) for tool in TOOLS})
             result = await service.variant_provider("adopt", photo, workflow=WorkflowGraph.from_dict(item["workflow"]),
                 adjustments=adjustments, label="ai.variant." + label, conversation_id=identity,
                 message_id=group["message_id"], request_id=new_id(), model=group["model"], is_cancelled=cancelled.is_set,
-                purpose=group.get("purpose"))
+                purpose=group.get("purpose"), locks=service.locks(photo.object_key))
             group = self._stored(identity, group)
             group["status"] = "adopted_" + label
             group["feedback"].append({"selection": label, "text": "", "origin": "adopt_button", "dimensions": []})
@@ -256,8 +267,10 @@ class AssistantVariants:
                 "photo": result["context"], "image": result["image"], "error": {"code": error} if error else None})
         except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
             group = self._stored(identity, group)
-            group["status"] = "invalid"
-            service.emit("variant_apply_failed", {"conversation_id": identity, "error": {"code": str(exc) if isinstance(exc, ValueError) else "AI_REQUEST_FAILED"}})
+            # 被锁定挡下时照片没变，这一组照常可选
+            group["status"] = previous_status if isinstance(exc, LockedError) else "invalid"
+            service.emit("variant_apply_failed", {"conversation_id": identity, "error": {
+                "code": str(exc) if isinstance(exc, ValueError) else "AI_REQUEST_FAILED", **getattr(exc, "details", {})}})
         finally:
             self.adoptions.pop(identity, None)
             try:

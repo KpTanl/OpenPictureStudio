@@ -227,6 +227,7 @@ class AssistantContext:
     width: int = 0
     height: int = 0
     beauty: Mapping[str, Any] = field(default_factory=dict)
+    filter: Mapping[str, Any] = field(default_factory=dict)
     # AI 可调工具 → 不可用的原因键；空字符串表示可用。调色始终可用，不列出。
     tools: Mapping[str, str] = field(default_factory=dict)
 

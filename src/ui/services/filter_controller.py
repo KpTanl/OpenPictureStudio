@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 from shiboken6 import isValid
 
-from ...application.filter_library import FilterLibrary
+from ...application.filter_library import FilterLibrary, based_on, selected
 from ...core.project.project_store import atomic_write
 from .background_operation import start_background
 
@@ -184,15 +184,10 @@ class FilterController(QObject):
         return next((entry for entry in self.entries() if entry.entry_id == entry_id), None)
 
     def selected(self, settings, chosen=None):
-        """和这组参数（不算强度）相同的滤镜；有几个时先认点选的 chosen，再认强度也相同的，然后是排在前面的。没有时为 None。"""
-        return min((entry for entry in self.entries() if entry.matches(settings)),
-                   key=lambda entry: (entry.entry_id != chosen, entry.settings["strength"] != settings["strength"]),
-                   default=None)
+        return selected(self.entries(), settings, chosen)
 
     def based_on(self, settings, chosen=None):
-        """这组参数用的是哪个滤镜的 LUT，有几个时先认点选的 chosen；没用 LUT 或滤镜已经删掉时为 None。"""
-        return min((entry for entry in self.entries() if settings["lut"] and entry.settings["lut"] == settings["lut"]),
-                   key=lambda entry: entry.entry_id != chosen, default=None)
+        return based_on(self.entries(), settings, chosen)
 
     def name(self, entry):
         return self.panel._tr(entry.name) if entry.builtin else entry.name

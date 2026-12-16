@@ -279,6 +279,7 @@ class AssistantComposer(QFrame):
     context_requested = Signal()
     mode_selected = Signal(str)
     image_selected = Signal(str)      # "" 表示不发送照片
+    locks_selected = Signal(list)     # 当前照片锁定的项目
     analysis_toggled = Signal(bool)
     settings_requested = Signal()
 
@@ -293,6 +294,7 @@ class AssistantComposer(QFrame):
         self._mode, self._tr, self._busy, self._can_send = "agent", None, False, False
         self._image, self._image_supported = "", False
         self._photo_edge = 0
+        self._locks, self._lockable = [], False
         self.scope_kind = "current"
         self.scope_revision = 0
         self._scope_conversation = None
@@ -311,12 +313,15 @@ class AssistantComposer(QFrame):
         self.photo.clicked.connect(self._photo_menu)
         self.analysis = Chip(parent=self, checkable=True)
         self.analysis.clicked[bool].connect(lambda checked: self.analysis_toggled.emit(checked))
+        self.lock = Chip(parent=self)
+        self.lock.clicked.connect(self._lock_menu)
         self.scope = Chip(parent=self)
         self.scope.clicked.connect(self._scope_menu)
         self.context = AssistantContextUsage(self)
         self.context.clicked.connect(self.context_requested)
         scope_row = QHBoxLayout()
         scope_row.addWidget(self.scope)
+        scope_row.addWidget(self.lock)
         scope_row.addStretch()
         layout.addLayout(scope_row)
         for chip in (self.photo, self.analysis):
@@ -407,6 +412,8 @@ class AssistantComposer(QFrame):
         self.analysis.setText(translate("assistant.analysis"))
         self.analysis.setChecked(context.get("analysis", True))
         set_tooltip(self.analysis, translate("assistant.analysis_tip"))
+        self._locks, self._lockable = list(state.get("locks", ())), bool(state.get("photo"))
+        self._show_locks()
         tip = translate("assistant.context_count", count=context_count)
         budget = (translate("assistant.budget", tokens=estimate["estimated_tokens"],
                             window=estimate["window"] or translate("assistant.window_unset"),
@@ -463,6 +470,34 @@ class AssistantComposer(QFrame):
         self.scope_kind = key
         self.scope_revision += 1
         self.scope.setText(self._tr("batch.scope_kind." + key))
+        self._show_locks()
+
+    def _show_locks(self):
+        """锁定只管当前这张照片，批量范围下不显示。"""
+        self.lock.setVisible(self._lockable and self.scope_kind == "current")
+        if self._tr is None:
+            return
+        self.lock.setText(self._tr("assistant.lock.count", count=len(self._locks)) if self._locks
+                          else self._tr("assistant.lock.title"))
+        set_tooltip(self.lock, self._tr("assistant.lock.tip"))
+
+    def _lock_menu(self):
+        if self._tr is None:
+            return
+        from ...application.assistant_tools import LOCKS
+        menu = AppleMenu(self)
+        for lock in LOCKS:
+            action = menu.addAction(self._tr("assistant.lock." + lock))
+            action.setCheckable(True)
+            action.setChecked(lock in self._locks)
+            action.triggered.connect(lambda checked=False, lock=lock: self.locks_selected.emit(
+                [item for item in LOCKS if (item in self._locks) != (item == lock)]))
+        menu.addSeparator()
+        menu.addAction(self._tr("assistant.lock.clear"), lambda: self.locks_selected.emit([])).setEnabled(bool(self._locks))
+        menu.addSeparator()
+        menu.addAction(self._tr("assistant.lock.tip")).setEnabled(False)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.lock.mapToGlobal(QPoint(0, self.lock.height())))
 
     def _photo_menu(self):
         if self._tr is None:

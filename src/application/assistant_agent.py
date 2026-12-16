@@ -10,7 +10,7 @@ from .assistant_context import available_tools, estimate_tokens, safe_parameters
 from .assistant_protocols import build_payload, request_token_estimate, tool_result_items
 from .assistant_request import AssistantRequestError
 from .assistant_runs import AGENT_MAX_CALLS
-from .assistant_tools import AGENT_TOOLS, agent_arguments, agent_functions, changed_only, current_values, ToolArgumentError
+from .assistant_tools import AGENT_TOOLS, LOCKS, TOOLS, agent_arguments, drop_locked, agent_functions, changed_only, current_values, ToolArgumentError
 from .assistant_references import reference_context
 from .photo_analysis import analysis_summary, reference_difference
 from .assistant_variants import variant_groups, variant_summary
@@ -167,7 +167,8 @@ class AssistantAgentRuntime:
             image_attached=bool(attached), image_count=len(attached), analysis=materials.get("analysis"), faces=run.faces,
             reference=run.reference, variants=variant_summary(variant_groups(record)[-3:])
             if job["preferences"]["context"]["history"] else (), long_term_preferences=service.styles.preferences(),
-            image_info=attached_info, observations=frames)
+            image_info=attached_info, observations=frames,
+            locks=service.locks(job["photo"].object_key) if job["photo"] is not None else ())
         context["agent_items"] = []
         if run.batch_context:
             text = ("Fixed batch scope (host data): " + json.dumps(run.batch_context) +
@@ -594,7 +595,7 @@ class AssistantAgentRuntime:
         if name in ("get_batch_context", "sync_batch_adjustments", "adjust_batch_exposure", "get_batch_status",
                     "retry_batch", "undo_batch", "redo_batch"):
             return await self._batch_command(name, values), []
-        if run.batch_mode and name in ("adjust_color", "adjust_beauty", "propose_variants"):
+        if run.batch_mode and name in ("adjust_color", "adjust_beauty", "adjust_filter", "propose_variants"):
             raise ValueError("AI_TOOL_UNAVAILABLE")
         if tool.photo and run.photo is None:
             raise ValueError("AI_PHOTO_REQUIRED")
@@ -606,8 +607,8 @@ class AssistantAgentRuntime:
             if job["goal_version"] != run.goal_version:
                 raise ValueError("AI_AGENT_REDIRECT")
         if name == "inspect_photo":
-            return {"photo": safe_parameters(run.photo.identity()), "adjustments": {
-                key: current_values(run.photo, key) for key in ("color", "beauty")
+            return {"photo": safe_parameters(run.photo.identity()), "locked": service.locks(run.photo.object_key), "adjustments": {
+                key: current_values(run.photo, key) for key in TOOLS
                 if job["preferences"]["context"].get("color") or job["preferences"]["mode"] == "agent"},
                 "capabilities": {"unavailable": dict(run.photo.tools),
                                  "image_effective_long_edge": run.model.effective_image_long_edge,
@@ -634,6 +635,12 @@ class AssistantAgentRuntime:
             return await service.evaluations.compare(job, values), []
         if name == "fit_reference":
             return await service.fit_reference(job, values), []
+        if name == "list_filters":
+            from .assistant_tools import filter_entries, filter_label, filter_usable
+            return {"filters": [{"id": entry.entry_id, "name": filter_label(entry), "category": entry.category,
+                                 **({} if filter_usable(entry) else {"unusable": "missing LUT file"})}
+                                for entry in filter_entries()],
+                    "current": current_values(run.photo, "filter") if run.photo is not None else None}, []
         if name == "list_styles":
             from .assistant_styles import style_catalog
             return {"styles": style_catalog(service.styles.view_records())}, []
@@ -667,17 +674,24 @@ class AssistantAgentRuntime:
                         "goal_version": run.goal_version}, []
             return {"revision": run.photo.revision_id, "source": source,
                     "analysis": analysis_summary(materials.get("analysis")), "faces": run.faces, "image_count": 0}, []
-        group = "color" if name == "adjust_color" else "beauty"
+        group = name.removeprefix("adjust_")
         # 只拦本任务自己在等用户选择的那一组；更早任务留下的组在编辑器一变时自然失效，不挡新的直接调整
         if any(pair["status"] in ("pending", "restored") and pair["run_id"] == run.id
                for pair in variant_groups(service.records[job["conversation"]])):
             raise ValueError("AI_VARIANT_PENDING")
         available, _reasons = available_tools(run.photo, run.faces)
-        if group not in available:
+        if group != "filter" and group not in available:
             raise ValueError("AI_TOOL_UNAVAILABLE")
-        adjustments = changed_only(run.photo, {group: values["values"]})
+        supplied = TOOLS[group].normalize(values["values"], run.photo) if group == "filter" else values["values"]
+        adjustments, blocked = drop_locked(changed_only(run.photo, {group: supplied}),
+                                           service.locks(run.photo.object_key))
+        if blocked:
+            message = self._message()
+            message["blocked"] = [lock for lock in LOCKS if lock in {*message.get("blocked", ()), *blocked}]
+            self._publish()
         if not adjustments:
-            return {"changed": False, "revision": run.photo.revision_id}, []
+            return {"changed": False, "revision": run.photo.revision_id,
+                    **({"locked_not_changed": blocked} if blocked else {})}, []
         previous = self._message().get("action") or {}
         self._message()["action"] = {**previous, "adjustments": adjustments, "outcome": "pending",
                                       "photo": previous.get("photo") if previous.get("after_revision") else run.photo.identity(),
@@ -699,9 +713,10 @@ class AssistantAgentRuntime:
         self._remember_frames(review.get("frames", ()))
         frame = next(iter(review.get("frames", ())), {})
         data = {"changed": True, "revision": result["revision_id"], "changes": result["changes"],
+                **({"locked_not_changed": blocked} if blocked else {}),
                 "purpose": values.get("purpose"),
                 "analysis": analysis_summary(review.get("analysis")), "current_adjustments": {
-                    key: current_values(run.photo, key) for key in ("color", "beauty")},
+                    key: current_values(run.photo, key) for key in TOOLS},
                 "observation_frames": review.get("frames", []),
                 "images": [{**described_image(image, run.model), "source": "current", "quality": "preview",
                             "frame_id": frame.get("frame_id", ""), "region": "whole" if index == 0 else "face"}

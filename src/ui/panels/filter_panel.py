@@ -303,7 +303,7 @@ class FilterPanel(BaseToolPanel):
         self._chosen = entry.entry_id
         self._revision_label = FILTER_APPLY + entry.name
         try:
-            self._apply_params({**self._default_params(), **copy.deepcopy(entry.settings)})
+            self._apply_params(entry.params())
         finally:
             self._revision_label = None
         self._project_selection()

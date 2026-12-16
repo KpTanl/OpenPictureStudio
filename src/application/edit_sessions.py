@@ -13,6 +13,7 @@ from ..core.tools.color import (COLOR_UI_PARAMETERS, color_ui_contract, engine_t
 from .color_initialization import BASELINE_TOOLS, baseline_color_settings, baseline_workflow, initial_identity
 from .result_types import CoreOperationError
 from .image_source_service import path_key
+from ..core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..core.tools.stage_defaults import (is_color_default as _is_color_default, is_beauty_default as _is_beauty_default,
                                          is_denoise_default as _is_denoise_default, is_crop_default as _is_crop_default)
 from .workflow_mapping import (WorkflowParameterError, restore_workflow,
@@ -240,6 +241,10 @@ class EditSession:
         beauty = adjustments.get("beauty", {})
         if beauty:
             proposal.beauty_params = {**defaults.get("beauty", {}), **proposal.beauty_params, **beauty}
+        if adjustments.get("filter"):
+            current = proposal.stage_params("filter") or FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version)
+            params = {**current, **adjustments["filter"]}
+            proposal.set_stage("filter", {} if is_empty(params) else params)
         return to_workflow(proposal)
 
 

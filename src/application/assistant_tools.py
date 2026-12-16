@@ -5,14 +5,16 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 from .assistant_images import MIN_REGION_SIDE, OBSERVATION_IMAGE_LIMIT
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 from ..core.mixer_sampling import MIXER_CHANNELS
 from ..core.tools.beauty import BEAUTY_PARAMETERS
+from ..core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..core.tools.color import (COLOR_UI_PARAMETERS, CURVE_CHANNELS, MIXER_PARTS, UI_RANGES, curve_channels,
                                 is_neutral_curve, mixer_values, validate_params, merge_color_components,
                                 COLOR_SYNC_FIELDS, exposure_centiev)
@@ -75,13 +77,14 @@ def _mixer(raw) -> dict:
 
 @dataclass(frozen=True)
 class AssistantTool:
-    id: str                       # 回复里的分组名
+    id: str                       # 回复里的分组名，也是编辑上下文里放这组参数的属性
     tool_id: str                  # 工作流与面板里的工具 ID
     ranges: Mapping[str, tuple]   # 开放给 AI 的数值参数与闭区间
     guidance: str                 # 给模型的说明（英文，与其余提示词一致）
     nested: tuple[str, ...] = ()  # 开放给 AI 的嵌套参数：曲线与混合器，按通道、分量局部修改
+    contract: object = None       # 这组参数的契约
 
-    def normalize(self, values: dict) -> dict:
+    def normalize(self, values: dict, photo=None) -> dict:
         """按工具的参数契约校验一组绝对取值；只保留开放给 AI 的参数。
 
         曲线与混合器只校验 AI 给出的那几项，按当前状态展开成完整取值在 changed_only() 里做。"""
@@ -101,7 +104,7 @@ class AssistantTool:
             numbers[key] = round(value)
             if not low <= numbers[key] <= high:
                 raise ToolArgumentError(key, f"must be within {low}..{high}")
-        contract = COLOR_UI_PARAMETERS if self.id == "color" else BEAUTY_PARAMETERS
+        contract = self.contract
         checked = contract.normalize(numbers, contract.version)
         if not checked.success:
             raise ToolArgumentError("values", "rejected by the parameter contract")
@@ -113,11 +116,140 @@ class AssistantTool:
         return result
 
 
+    def current(self, state: Mapping) -> dict:
+        """这组参数里开放给 AI 的取值。
+
+        曲线只列非中性的通道，混合器只列非零的分量，没列出的即为中性；读回无损，已有的小数坐标与多点曲线照原样。"""
+        defaults = self.contract.defaults(self.contract.version)
+        values = {key: state.get(key, defaults[key]) for key in self.ranges}
+        if "curves" in self.nested:
+            values["curves"] = {channel: points for channel, points in curve_channels(state.get("curves")).items()
+                                if not is_neutral_curve(points)}
+        if "color_mixer" in self.nested:
+            values["color_mixer"] = {color: {part: value for part, value in parts.items() if value}
+                                     for color, parts in mixer_values(state.get("color_mixer")).items() if any(parts.values())}
+        return values
+
+    def written(self, state: Mapping) -> dict:
+        """采用一组记录下来的参数时写回的取值：曲线与混合器展开成完整取值。"""
+        values = self.current(state)
+        if "curves" in self.nested:
+            values["curves"] = curve_channels(state.get("curves"))
+        if "color_mixer" in self.nested:
+            values["color_mixer"] = mixer_values(state.get("color_mixer"))
+        return values
+
+    def changed(self, photo, values: Mapping) -> dict:
+        """去掉与照片当前状态相同的取值。
+
+        曲线与混合器的局部修改在这里按当前状态展开：给出的通道整条替换、给出的分量写入绝对值，其余照原样，
+        得到完整的 curves 与 color_mixer 顶层取值并整体校验；之后按顶层键合并即可。"""
+        state = getattr(photo, self.id)
+        current = self.current(state)
+        changed = {key: value for key, value in values.items() if key not in self.nested and value != current.get(key)}
+        merged = merge_color_components(state, values)
+        for key in self.nested:
+            if values.get(key) and self.current({**state, key: merged[key]})[key] != current[key]:
+                changed[key] = merged[key]
+        try:
+            validate_params({key: changed[key] for key in self.nested if key in changed})
+        except ValueError:
+            raise ToolArgumentError("values", "the merged curves or color mixer are invalid") from None
+        return changed
+
+
+_FILTER_ENTRIES = {}
+
+
+def filter_entries():
+    """滤镜库的条目；两个目录都没变时用上次读到的。"""
+    from .filter_library import FilterLibrary
+    from .lut_assets import LutAssetStore
+    library = FilterLibrary(LutAssetStore())
+    key = (str(library.directory), *(path.stat().st_mtime_ns if path.is_dir() else 0
+                                     for path in (library.builtin, library.directory)))
+    if _FILTER_ENTRIES.get("key") != key:
+        _FILTER_ENTRIES.update(key=key, entries=library.entries(), luts=library.luts)
+    return _FILTER_ENTRIES["entries"]
+
+
+def filter_usable(entry):
+    """条目的 LUT 文件在（或不用 LUT）。"""
+    return not entry.settings["lut"] or _FILTER_ENTRIES["luts"].has(entry.settings["lut"])
+
+
+def filter_label(entry):
+    from ..i18n.translation_service import tr
+    return tr(entry.name) if entry.builtin else entry.name
+
+
+@dataclass(frozen=True)
+class FilterTool(AssistantTool):
+    """滤镜：模型按滤镜 ID 换、给 none 移除、只给强度时只改强度；候选里写的是整组节点参数。"""
+
+    def normalize(self, values: dict, photo=None) -> dict:
+        if not isinstance(values, dict):
+            raise ToolArgumentError("values", "must be an object")
+        unknown = sorted(set(values) - {"id", "strength"})
+        if unknown:
+            raise ToolArgumentError(str(unknown[0]), "is not an adjustable parameter")
+        filter_id, strength = values.get("id"), values.get("strength")
+        if filter_id is None and strength is None:
+            raise ToolArgumentError("values", "give a filter id, none, or a strength")
+        if strength is not None:
+            if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not math.isfinite(strength):
+                raise ToolArgumentError("strength", "must be a number")
+            strength = round(strength)
+            if not 0 <= strength <= 100:
+                raise ToolArgumentError("strength", "must be within 0..100")
+        state = {**self.contract.defaults(self.contract.version), **(getattr(photo, "filter", None) or {})}
+        if filter_id == "none":
+            return self.contract.defaults(self.contract.version)
+        if filter_id is None:
+            if is_empty(state):
+                raise ToolArgumentError("strength", "the photo has no filter; give a filter id")
+            return {"strength": strength}
+        from .filter_library import based_on, selected
+        entries = filter_entries()
+        entry = next((item for item in entries if item.entry_id == filter_id), None)
+        if entry is None:
+            raise ToolArgumentError("id", "is not a filter in the library; call list_filters")
+        if not filter_usable(entry):
+            raise ToolArgumentError("id", "this filter's LUT file is missing, so it cannot be applied")
+        source = None if is_empty(state) else based_on(entries, state)
+        if source is not None and source.entry_id == entry.entry_id and selected(entries, state) is None:
+            # 手调过的滤镜指名它自己：只改强度，留住细调值
+            return {} if strength is None else {"strength": strength}
+        return entry.params(strength)
+
+    def current(self, state: Mapping) -> dict:
+        """当前是哪个滤镜（手调过的认它的来源）和强度；没有滤镜时两项都是 None。"""
+        params = {**self.contract.defaults(self.contract.version), **state}
+        if is_empty(params):
+            return {"filter": None, "strength": None}
+        from .filter_library import based_on, selected
+        entries = filter_entries()
+        exact = selected(entries, params)
+        source = exact or based_on(entries, params)
+        described = {"id": source.entry_id if source else None, "name": source.name if source else None,
+                     "builtin": bool(source and source.builtin), "modified": exact is None}
+        if source is not None and source.builtin:
+            described["label"] = filter_label(source)
+        return {"filter": described, "strength": params["strength"]}
+
+    def written(self, state: Mapping) -> dict:
+        return {**self.contract.defaults(self.contract.version), **state}
+
+    def changed(self, photo, values: Mapping) -> dict:
+        state = {**self.contract.defaults(self.contract.version), **(getattr(photo, "filter", None) or {})}
+        return dict(values) if {**state, **values} != state else {}
+
+
 COLOR = AssistantTool(
     "color", "color_adjust",
     {item.name: (item.minimum, item.maximum) for item in COLOR_UI_PARAMETERS.fields if item.name in UI_RANGES},
     "Global color adjustments in panel units; exposure_amt is in 0.01 EV.",
-    nested=("curves", "color_mixer"))
+    nested=("curves", "color_mixer"), contract=COLOR_UI_PARAMETERS)
 
 # 眼距不开放给 AI。
 BEAUTY_KEYS = ("skin_smooth", "skin_brighten", "skin_rosy", "sharpen", "spot_remove", "eye_bag_remove",
@@ -126,9 +258,18 @@ BEAUTY = AssistantTool(
     "beauty", "beauty",
     {item.name: (item.minimum, item.maximum) for item in BEAUTY_PARAMETERS.fields if item.name in BEAUTY_KEYS},
     "Portrait retouching strengths, 0 means off. Natural results usually stay within 10-40; "
-    "eye_enlarge, face_slim and nose_slim change facial shape, keep them subtle (usually 0-20).")
+    "eye_enlarge, face_slim and nose_slim change facial shape, keep them subtle (usually 0-20).",
+    contract=BEAUTY_PARAMETERS)
 
-TOOLS = {tool.id: tool for tool in (COLOR, BEAUTY)}
+FILTER = FilterTool(
+    "filter", "filter", {"strength": (0, 100)},
+    "One look filter per photo, chosen from the filter library by id (list_filters); OPS Look is a filter too. "
+    "Give id to switch, id none to remove, or strength alone to change only strength. Strength 0 keeps the filter "
+    "but shows no effect. Fine settings such as grain and vignette are not adjustable here; a modified filter keeps them "
+    "when only its strength changes or when you name the filter it was made from.",
+    contract=FILTER_PARAMETERS)
+
+TOOLS = {tool.id: tool for tool in (COLOR, BEAUTY, FILTER)}
 
 
 def _object(properties=None, required=()):
@@ -155,6 +296,8 @@ _NESTED_SCHEMAS = {
 
 def _adjustment_schema(tool):
     properties = {key: {"type": "integer", "minimum": low, "maximum": high} for key, (low, high) in tool.ranges.items()}
+    if isinstance(tool, FilterTool):
+        properties["id"] = {"type": "string", "minLength": 1, "maxLength": 128}
     properties.update({key: _NESTED_SCHEMAS[key] for key in tool.nested})
     return _object({"values": _object(properties), "purpose": _PURPOSE_SCHEMA}, ("values",))
 
@@ -170,7 +313,8 @@ STYLE_PRESERVE_FIELDS = (*FIT_PRESERVE_FIELDS, *(key for key in COLOR.ranges if 
                          "beauty", *("beauty." + key for key in BEAUTY_KEYS))
 _VARIANT_SCHEMA = _object({"description": {"type": "string", "minLength": 1, "maxLength": 80},
                            "color": _adjustment_schema(COLOR)["properties"]["values"],
-                           "beauty": _adjustment_schema(BEAUTY)["properties"]["values"]}, ("description",))
+                           "beauty": _adjustment_schema(BEAUTY)["properties"]["values"],
+                           "filter": _adjustment_schema(FILTER)["properties"]["values"]}, ("description",))
 _EVALUATION_VERSION = _object({"kind": {"type": "string", "enum": ["revision", "variant"]},
     "revision": {"type": "string", "minLength": 1, "maxLength": 128},
     "group": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -428,6 +572,12 @@ AGENT_TOOLS = {tool.name: tool for tool in (
               _adjustment_schema(COLOR), writes=True, photo=True),
     AgentTool("adjust_beauty", "Set changed portrait parameters to absolute values. Preserve facial shape unless the user explicitly asks to change it. The edit is immediately committed to history.",
               _adjustment_schema(BEAUTY), writes=True, photo=True),
+    AgentTool("adjust_filter", "Switch, remove or change the strength of the photo's look filter. id is a filter id from "
+              "list_filters or none to remove; give strength alone to change only the strength. One filter per photo: "
+              "switching replaces the current one, including its fine settings. The edit is immediately committed to history.",
+              _adjustment_schema(FILTER), writes=True, photo=True),
+    AgentTool("list_filters", "List the filter library: ids, names and categories. Filters marked unusable are missing their "
+              "LUT file and cannot be applied.", _object()),
     AgentTool("inspect_history", "Read this task's completed edits, cumulative parameter changes and current revision.", _object(), photo=True),
     AgentTool("update_plan", "Maintain a brief task plan when useful. Simple requests may be handled without a plan.",
               _object({"steps": {"type": "array", "maxItems": 12, "items": _object({
@@ -517,7 +667,7 @@ def agent_arguments(name, arguments, allowed):
             if left >= right or top >= bottom:
                 raise ToolArgumentError(f"regions[{index}].box", "must have left < right and top < bottom")
     if name in ("adjust_color", "adjust_beauty"):
-        values["values"] = TOOLS["color" if name == "adjust_color" else "beauty"].normalize(values["values"])
+        values["values"] = TOOLS[name.removeprefix("adjust_")].normalize(values["values"])
     if name == "fit_reference":
         if "hue" in values["dimensions"] and "colors" not in values:
             raise ToolArgumentError("colors", "is required when fitting hue")
@@ -627,44 +777,106 @@ def parse_proposal(text: str, available: tuple[str, ...] = ("color",)) -> dict:
 
 
 def current_values(photo, tool: str, overrides: Mapping | None = None) -> dict:
-    """照片当前状态（叠加 overrides 之后）里这个工具开放给 AI 的参数取值。
-
-    曲线只列非中性的通道，混合器只列非零的分量，没列出的即为中性；读回无损，已有的小数坐标与多点曲线照原样。"""
-    state = {**(photo.color if tool == "color" else photo.beauty), **(overrides or {})}
-    defaults = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version) if tool == "color" \
-        else BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version)
-    values = {key: state.get(key, defaults[key]) for key in TOOLS[tool].ranges}
-    if "curves" in TOOLS[tool].nested:
-        values["curves"] = {channel: points for channel, points in curve_channels(state.get("curves")).items()
-                            if not is_neutral_curve(points)}
-    if "color_mixer" in TOOLS[tool].nested:
-        values["color_mixer"] = {color: {part: value for part, value in parts.items() if value}
-                                 for color, parts in mixer_values(state.get("color_mixer")).items() if any(parts.values())}
-    return values
+    """照片当前状态（叠加 overrides 之后）里这个工具开放给 AI 的参数取值。"""
+    return TOOLS[tool].current({**(getattr(photo, tool, None) or {}), **(overrides or {})})
 
 
 def changed_only(photo, adjustments: Mapping) -> dict:
-    """去掉与照片当前状态相同的取值。
-
-    曲线与混合器的局部修改在这里按当前状态展开：给出的通道整条替换、给出的分量写入绝对值，其余照原样，
-    得到完整的 curves 与 color_mixer 顶层取值并整体校验；之后按顶层键合并即可。"""
+    """去掉与照片当前状态相同的取值，按工具分组。"""
     result = {}
     for tool, values in grouped(adjustments).items():
-        current = current_values(photo, tool)
-        state = photo.color if tool == "color" else photo.beauty
-        changed = {key: value for key, value in values.items()
-                   if key not in TOOLS[tool].nested and value != current.get(key)}
-        merged = merge_color_components(state, values)
-        for key in TOOLS[tool].nested:
-            if values.get(key) and current_values(photo, tool, {key: merged[key]})[key] != current[key]:
-                changed[key] = merged[key]
-        try:
-            validate_params({key: changed[key] for key in TOOLS[tool].nested if key in changed})
-        except ValueError:
-            raise ToolArgumentError("values", "the merged curves or color mixer are invalid") from None
+        changed = TOOLS[tool].changed(photo, values)
         if changed:
             result[tool] = changed
     return result
+
+
+def with_adjustments(photo, adjustments: Mapping):
+    """照片状态叠上按工具分组的改动，按顶层键合并。"""
+    groups = grouped(adjustments)
+    return replace(photo, **{tool: {**getattr(photo, tool), **values} for tool, values in groups.items()})
+
+
+def tool_states(photo) -> dict:
+    """各工具的整组参数，存进 A/B 记录。"""
+    return {tool: copy.deepcopy(dict(getattr(photo, tool))) for tool in TOOLS}
+
+
+def with_states(photo, states: Mapping):
+    """换上记录里各工具的整组参数；记录里没有的工具（旧记录）照原样。"""
+    return replace(photo, **{tool: copy.deepcopy(states[tool]) for tool in TOOLS if tool in states})
+
+
+# 锁定项：{锁定 ID: (工具, 参数)}；参数为 None 时锁整个工具
+LOCKS = {"exposure": ("color", ("exposure_amt",)), "white_balance": ("color", ("temperature", "tint")),
+         "curves": ("color", ("curves",)), "filter": ("filter", None)}
+
+
+class LockedError(ValueError):
+    """会改动已锁定的项目，什么都不写；details 写明是哪几项。"""
+
+    def __init__(self, items):
+        super().__init__("AI_LOCKED")
+        self.details = {"locked": list(items)}
+
+
+def _lock_value(states: Mapping, lock: str):
+    tool, keys = LOCKS[lock]
+    contract = TOOLS[tool].contract
+    state = {**contract.defaults(contract.version), **(states.get(tool) or {})}
+    if keys is None:
+        return None if is_empty(state) else state
+    return {key: curve_channels(state.get(key)) if key == "curves" else state.get(key) for key in keys}
+
+
+def photo_states(photo) -> dict:
+    return {tool: getattr(photo, tool, None) or {} for tool in TOOLS}
+
+
+def workflow_states(workflow) -> dict:
+    """工作流里各工具的面板参数，没有这一步时为空。"""
+    from .workflow_mapping import workflow_stages
+    stages = workflow_stages(workflow)
+    return {tool: stages.get(TOOLS[tool].tool_id) or {} for tool in TOOLS}
+
+
+def locked_changes(before: Mapping, after: Mapping, locks) -> list:
+    """两组工具参数之间改动了哪些锁定项。"""
+    return [lock for lock in LOCKS if lock in locks and _lock_value(before, lock) != _lock_value(after, lock)]
+
+
+def drop_locked(adjustments: Mapping, locks) -> tuple[dict, list]:
+    """去掉改动里锁定的参数，返回剩下的改动与被挡下的锁定项。"""
+    kept, blocked = {}, []
+    for tool, values in grouped(adjustments).items():
+        values = dict(values)
+        for lock in LOCKS:
+            locked_tool, keys = LOCKS[lock]
+            if lock not in locks or locked_tool != tool:
+                continue
+            hit = list(values) if keys is None else [key for key in keys if key in values]
+            if hit:
+                blocked.append(lock)
+                for key in hit:
+                    values.pop(key)
+        if values:
+            kept[tool] = values
+    return kept, blocked
+
+
+def pin_locked(photo, source, locks):
+    """photo 的锁定项换成 source 里的取值：基于旧方案派生时，锁定项跟着当前画面。"""
+    states = photo_states(photo)
+    for lock in LOCKS:
+        if lock not in locks:
+            continue
+        tool, keys = LOCKS[lock]
+        current = getattr(source, tool, None) or {}
+        contract = TOOLS[tool].contract
+        defaults = contract.defaults(contract.version)
+        states[tool] = copy.deepcopy(dict(current)) if keys is None else \
+            {**states[tool], **{key: copy.deepcopy(current.get(key, defaults[key])) for key in keys}}
+    return replace(photo, **states)
 
 
 def flat_values(values: Mapping) -> dict:

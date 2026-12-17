@@ -87,7 +87,7 @@ def test_late_transform_cannot_replace_selected_image(
     qtbot.waitUntil(lambda: not requests[0].target_path.parent.exists())
     assert win.manager.current_path == expected
     assert win.manager.image_list == [str(path) for path in paths]
-    assert win._current_pil_image is None
+    assert win._transform_save._image is None
     with Image.open(expected) as image:
         wait_for_canvas(qtbot, win, image)
     for panel in win._thumbnail_panels():
@@ -170,8 +170,8 @@ def test_failed_save_keeps_source_and_reports_error(window, qtbot, monkeypatch):
     qtbot.waitUntil(lambda: "模拟编码失败" in win.toast.text() and not win.toast.isHidden())
     assert win.manager.current_path == str(paths[0])
     assert win.manager.image_list == [str(path) for path in paths]
-    assert win._current_pil_image is not None
-    assert not win._temp_paths
+    assert win._transform_save._image is not None
+    assert not win._transform_save._workspaces
 
 
 def test_image_revision_rejects_roundtrip_without_ui_generation_change(
@@ -181,10 +181,10 @@ def test_image_revision_rejects_roundtrip_without_ui_generation_change(
     entered, release, requests = blocked_save
     win._rotate_90()
     qtbot.waitUntil(entered.is_set)
-    generation = win._save_generation
+    generation = win._transform_save._generation
     win.manager.select_image(str(paths[1]))
     win.manager.select_image(str(paths[0]))
-    assert win._save_generation == generation
+    assert win._transform_save._generation == generation
     release.set()
     qtbot.waitUntil(lambda: not requests[0].target_path.parent.exists())
     assert win.manager.current_path == str(paths[0])
@@ -256,11 +256,11 @@ def test_cancel_save_as_preserves_pending_transform(window, blocked_save, qtbot,
     entered, release, _ = blocked_save
     win._rotate_90()
     qtbot.waitUntil(entered.is_set)
-    image = win._current_pil_image
+    image = win._transform_save._image
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: ("", ""))
     win._save_as()
     assert win.manager.current_path == str(paths[0])
-    assert win._current_pil_image is image
+    assert win._transform_save._image is image
     release.set()
     qtbot.waitUntil(lambda: win.manager.current_path != str(paths[0]))
     with Image.open(paths[0]) as source, Image.open(win.manager.current_path) as output:

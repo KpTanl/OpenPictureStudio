@@ -90,11 +90,11 @@ def test_main_window_has_no_status_bar_and_reports_through_the_toast(window, mon
     assert win.findChild(QStatusBar) is None and not hasattr(win, "_update_statusbar")
     assert win._notices.isHidden()
 
-    monkeypatch.setattr(win, "_start_transform_save", lambda *args: None)
+    monkeypatch.setattr(win._transform_save, "_start_save", lambda *args: None)
     win._rotate_90()
     assert not win.toast.isHidden() and "300 × 400" in win.toast.text()
-    win._on_transform_saved(SimpleNamespace(
-        target_path=SimpleNamespace(parent="missing"), generation=win._save_generation,
+    win._transform_save._on_saved(SimpleNamespace(
+        target_path=SimpleNamespace(parent="missing"), generation=win._transform_save._generation,
         source_revision=win.manager.current_revision, source_path=win.manager.current_path), "磁盘已满")
     assert "磁盘已满" in win.toast.text() and not win.toast.isHidden()
     assert win.findChild(QStatusBar) is None

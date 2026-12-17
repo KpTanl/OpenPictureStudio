@@ -2,7 +2,6 @@
 import os
 import logging
 from dataclasses import replace
-from pathlib import Path
 from concurrent.futures import CancelledError
 from threading import Event
 from time import monotonic
@@ -37,7 +36,7 @@ from .dialogs.settings_dialog import ComputeStatus, SettingsDialog, SettingsValu
 from .dialogs.enhancement_dialog import EnhancementDialog
 from .dialogs.wallpaper_dialog import WallpaperDialog
 from .services import ApplyService
-from .services.transform_save import PendingImage, TransformSaveRequest, TransformSaveWorker
+from .services.transform_save import TransformSaveController
 from .services.update_install_runner import UpdateInstallRunner, update_action
 from .shortcut_manager import ShortcutManager
 from .theme import ThemeManager, get_theme_manager
@@ -316,12 +315,7 @@ class MainWindow(BaseWindow):
 
         self.shortcut_manager = ShortcutManager()
 
-        # 看图模式里旋转 / 翻转后的结果（PendingImage，在后台线程算出）及其对应的图片版本
-        self._current_pil_image = None
-        self._current_pil_revision: int | None = None
-        self._save_generation = 0
-        self._temp_paths: set[str] = set()  # 追踪本窗口创建的所有临时文件/目录
-        self._temp_workspaces = {}
+        self._transform_save = TransformSaveController(self)
 
         self.viewer.set_zoom_changed_callback(self._sync_canvas_toolbar)
         self.thumbnail_panel.image_selected.connect(self._on_thumbnail_selected)
@@ -1085,9 +1079,8 @@ class MainWindow(BaseWindow):
         if not paths:
             return
         image = None
-        if (len(paths) == 1 and paths[0] == self.manager.current_path
-                and self._current_pil_revision == self.manager.current_revision):
-            image = self._current_pil_image
+        if len(paths) == 1 and paths[0] == self.manager.current_path:
+            image = self._transform_save.pending_image(self.manager.current_revision)
         jobs = []
         overwrite = len(paths) == 1
         if overwrite:
@@ -1172,183 +1165,30 @@ class MainWindow(BaseWindow):
         """打开/切换右侧矩形裁剪侧栏。"""
         self.toggle_tool("crop")
 
-    def _apply_transform(
-        self, transform_func, label, display_rotate=0,
-        display_flip_h=False, display_flip_v=False,
-    ):
-        """通用变换处理：即时显示更新 + 后台保存。
-
-        即时更新通过 QTransform 作用于当前 QPixmap（无 I/O）；
-        原图的解码、变换与文件写入都在后台线程完成，界面线程只登记这次变换。
-        """
-        source_path = self.manager.current_path
-        source_revision = self.manager.current_revision
-        if not source_path or self.viewer.is_loading or not self.viewer.has_image:
-            return
-
-        previous = self._current_pil_image if self._current_pil_revision == source_revision else None
-        result = PendingImage(previous or source_path, transform_func)
-        self._current_pil_image = result
-        self._current_pil_revision = source_revision
-        self._save_generation += 1
-        gen = self._save_generation
-
-        if display_rotate:
-            self.viewer.rotate_display(display_rotate)
-        elif display_flip_h:
-            self.viewer.flip_display(horizontal=True)
-        elif display_flip_v:
-            self.viewer.flip_display(horizontal=False)
-
-        width, height = self.viewer.image_size
-        self.show_toast(
-            self._tr(
-                "status.transform.result",
-                "{label}: {width} × {height} px",
-                label=label,
-                width=width,
-                height=height,
-            )
-        )
-        try:
-            self._start_transform_save(result, source_path, source_revision, gen)
-        except OSError as exc:
-            logger.exception("Failed to start transform save for %s", source_path)
-            self.show_toast(self._tr("status.save_failed", "Save failed: {error}", error=str(exc)), 5000)
-
-    def _invalidate_transform_save(self) -> None:
-        self._save_generation += 1
-        self._current_pil_image = None
-        self._current_pil_revision = None
-
-    def _start_transform_save(
-        self,
-        pil_image: PendingImage,
-        source_path: str,
-        source_revision: int,
-        generation: int,
-    ) -> None:
-        from ..application.storage_workspaces import ManagedWorkspace
-        workspace = ManagedWorkspace("transforms")
-        tmp_dir = Path(workspace.name)
-        self._temp_workspaces[str(tmp_dir)] = workspace
-        self._temp_paths.add(str(tmp_dir))
-        ext = Path(source_path).suffix.lower()
-        if ext not in (".png", ".webp", ".bmp", ".tiff", ".tif"):
-            ext = ".png"
-        request = TransformSaveRequest(
-            source_path=source_path,
-            source_revision=source_revision,
-            generation=generation,
-            target_path=tmp_dir / f"transformed{ext}",
-        )
-        worker = TransformSaveWorker(pil_image, request, self._output_service, workspace=workspace)
-        worker.signals.finished.connect(self._on_transform_saved)
-        QThreadPool.globalInstance().start(worker)
-
-    def _reclaim_orphaned_temp(self, old_path: str | None) -> None:
-        """若 old_path 是被本窗口追踪的临时产物且已脱离 image_list，立即回收。
-
-        用于 transform/crop/lasso 三类操作的链式替换：当新临时文件成为 current_path 后，
-        上一代临时文件就再无引用，应当立刻释放磁盘，不必等到关窗。
-        """
-        if not old_path or old_path in self.manager.image_list:
-            return
-        old_dir = os.path.dirname(old_path)
-        if old_dir and old_dir in self._temp_paths:
-            self._safe_remove_temp(old_dir)
-        elif old_path in self._temp_paths:
-            self._safe_remove_temp(old_path)
-
-        if hasattr(self, "_edit_state_store") and self._edit_state_store:
-            self._edit_state_store.clear_path(old_path)
-
-    def _safe_remove_temp(self, path: str) -> None:
-        """安全删除单个临时文件或目录（忽略错误）。"""
-        if not path or not os.path.exists(path):
-            return
-        try:
-            if path in self._temp_workspaces:
-                self._temp_workspaces.pop(path).cleanup()
-            elif os.path.isfile(path):
-                os.unlink(path)
-            elif os.path.isdir(path):
-                import shutil
-                shutil.rmtree(path, ignore_errors=True)
-        except Exception:
-            logger.debug("Failed to remove temp path: %s", path, exc_info=True)
-        finally:
-            self._temp_paths.discard(path)
-
-    @Slot(object, str)
-    def _on_transform_saved(self, request: TransformSaveRequest, error: str) -> None:
-        tmp_dir = str(request.target_path.parent)
-        if (
-            request.generation != self._save_generation
-            or request.source_revision != self.manager.current_revision
-            or request.source_path != self.manager.current_path
-        ):
-            self._safe_remove_temp(tmp_dir)
-            return
-
-        if error:
-            self._safe_remove_temp(tmp_dir)
-            if self._current_pil_image is not None and not self._current_pil_image.ready:
-                # 原图没读出来，变换没有结果：撤回已经显示的旋转 / 翻转
-                self._invalidate_transform_save()
-                self.viewer.set_image(request.source_path)
-            if error.startswith("storage."):
-                error = self._tr(error)
-            self.show_toast(self._tr("status.save_failed", "Save failed: {error}", error=error), 5000)
-            return
-
-        tmp_path = str(request.target_path)
-        if not self.manager.replace_current_image(tmp_path):
-            self._safe_remove_temp(tmp_dir)
-            return
-        self._update_image_path_in_panels(request.source_path, tmp_path)
-        self._load_current()
-        self._reclaim_orphaned_temp(request.source_path)
-
     @Slot()
     def _rotate_90(self):
-        self._apply_transform(
-            ImageProcessor.rotate_90,
-            self._tr("status.transform.rotate_90_cw", "Rotated 90° CW"),
-            display_rotate=-90,
-        )
+        label = self._tr("status.transform.rotate_90_cw", "Rotated 90° CW")
+        self._transform_save.apply(ImageProcessor.rotate_90, label, lambda viewer: viewer.rotate_display(-90))
 
     @Slot()
     def _rotate_180(self):
-        self._apply_transform(
-            ImageProcessor.rotate_180,
-            self._tr("status.transform.rotate_180", "Rotated 180°"),
-            display_rotate=180,
-        )
+        label = self._tr("status.transform.rotate_180", "Rotated 180°")
+        self._transform_save.apply(ImageProcessor.rotate_180, label, lambda viewer: viewer.rotate_display(180))
 
     @Slot()
     def _rotate_270(self):
-        self._apply_transform(
-            ImageProcessor.rotate_270,
-            self._tr("status.transform.rotate_90_ccw", "Rotated 90° CCW"),
-            display_rotate=90,
-        )
+        label = self._tr("status.transform.rotate_90_ccw", "Rotated 90° CCW")
+        self._transform_save.apply(ImageProcessor.rotate_270, label, lambda viewer: viewer.rotate_display(90))
 
     @Slot()
     def _flip_horizontal(self):
-        self._apply_transform(
-            ImageProcessor.flip_horizontal,
-            self._tr("status.transform.flip_h", "Flipped Horizontal"),
-            display_flip_h=True,
-        )
+        label = self._tr("status.transform.flip_h", "Flipped Horizontal")
+        self._transform_save.apply(ImageProcessor.flip_horizontal, label, lambda viewer: viewer.flip_display(horizontal=True))
 
     @Slot()
     def _flip_vertical(self):
-        self._apply_transform(
-            ImageProcessor.flip_vertical,
-            self._tr("status.transform.flip_v", "Flipped Vertical"),
-            display_flip_v=True,
-        )
+        label = self._tr("status.transform.flip_v", "Flipped Vertical")
+        self._transform_save.apply(ImageProcessor.flip_vertical, label, lambda viewer: viewer.flip_display(horizontal=False))
 
     @Slot()
     def _grid_crop_image(self):
@@ -2080,8 +1920,7 @@ class MainWindow(BaseWindow):
                 return
             if self._current_workspace_index == 0:
                 self._studio_loading_snapshot = self.viewer.display_snapshot(self.manager.current_path)
-                if self._current_pil_image is not None:
-                    self._invalidate_transform_save()
+                self._transform_save.invalidate()
             self._current_workspace_index = 1
             self.info_sidebar.panel.set_active(False)
             if self.studio_workspace is not None:
@@ -2123,7 +1962,7 @@ class MainWindow(BaseWindow):
             self.manager.replace_current_image(new_path)
             if old_path:
                 self._update_image_path_in_panels(old_path, new_path)
-        self._invalidate_transform_save()
+        self._transform_save.invalidate()
         self._show_viewer_photo_info(new_path)
         self._sync_canvas_toolbar()
         self._update_menu_actions()
@@ -2383,24 +2222,6 @@ class MainWindow(BaseWindow):
         QApplication.instance().setProperty("ops_after_exit", None)
         self._projects_saved_for_exit = False
 
-    def _cleanup_temp_paths(self) -> None:
-        """批量清理本窗口创建的所有临时文件/目录。"""
-        import shutil
-        for p in list(self._temp_paths):
-            if not os.path.exists(p):
-                self._temp_paths.discard(p)
-                continue
-            try:
-                if p in self._temp_workspaces:
-                    self._temp_workspaces.pop(p).cleanup()
-                elif os.path.isfile(p):
-                    os.unlink(p)
-                elif os.path.isdir(p):
-                    shutil.rmtree(p, ignore_errors=True)
-            except Exception:
-                logger.debug("Failed to clean up temp path on exit: %s", p, exc_info=True)
-        self._temp_paths.clear()
-
     def closeEvent(self, event):
         """退出前保存布局状态并清理临时文件。"""
         if self._library_runner.busy:
@@ -2509,8 +2330,7 @@ class MainWindow(BaseWindow):
             panel.shutdown()
         if studio:
             studio.viewer.shutdown()
-        self._invalidate_transform_save()
-        self._cleanup_temp_paths()
+        self._transform_save.close()
         super().closeEvent(event)
 
     def _close_source_caches(self):
@@ -2908,7 +2728,7 @@ class MainWindow(BaseWindow):
         self._photo_browser.current_changed(self.manager.current_path)
         if self._batch_runner is not None:
             self._batch_runner.cancel_display()
-        self._invalidate_transform_save()
+        self._transform_save.invalidate()
         if not self.manager.current_path:
             self._show_viewer_photo_info(None)
             if self.studio_workspace is not None:

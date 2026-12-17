@@ -2589,7 +2589,7 @@
   "canvas.preview.mode.fast": "快速预览",
   "canvas.preview.settings.title": "编辑画布",
   "canvas.preview.settings.mode": "画布预览模式",
-  "canvas.preview.settings.hint": "自动按缩放切换小图与完整分辨率。始终完整分辨率时，大图开着美颜每次调节可能需要数秒。快速预览按画布大小出图，长边不超过 1600 像素，放大后仍显示小图。导出保持完整分辨率。",
+  "canvas.preview.settings.hint": "自动平时用长边 1600 像素的预览图（屏幕更大时按屏幕大小），放大到画面超过它时补上原图细节，缩回后换回预览。始终完整分辨率时，大图开着美颜每次调节可能需要数秒。快速预览始终用长边 1600 像素的小图，放大后不计算完整分辨率，也最省内存，但画面会变软。导出保持完整分辨率。",
   "canvas.preview.state.loading": "加载中",
   "canvas.preview.state.updating": "正在更新",
   "canvas.preview.state.preview": "预览",

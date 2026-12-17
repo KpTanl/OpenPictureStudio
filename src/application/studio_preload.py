@@ -42,7 +42,9 @@ class StudioPreloadSettings:
     def load(cls, settings):
         defaults = cls()
         canvas_mode = settings.value("canvas_preview_mode", defaults.canvas_preview_mode)
-        if canvas_mode not in cls.CANVAS_MODES:
+        if canvas_mode == "preview1600":
+            canvas_mode = "fast"
+        elif canvas_mode not in cls.CANVAS_MODES:
             canvas_mode = defaults.canvas_preview_mode
         try:
             source_cache = settings.value("source_cache_enabled", defaults.source_cache_enabled)

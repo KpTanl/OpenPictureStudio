@@ -668,10 +668,16 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                                    non_raw_display_mode=self._non_raw_display_mode)
 
     def preview_max_dimension(self, workflow=None, *, path=None):
+        """画布预览图的长边。完整分辨率为 None；快速预览固定 1600；
+        自动取 1600 与适屏尺寸中较大的一个，画面显示超过它才补原图细节，缩回以内换回预览图。"""
         if self._canvas_preview_mode == "full":
             return None
-        viewport = self.scroll_area.viewport()
-        width, height = viewport.width() * viewport.devicePixelRatioF(), viewport.height() * viewport.devicePixelRatioF()
+        if self._canvas_preview_mode == "fast":
+            return STUDIO_PREVIEW_MAX_DIMENSION
+        # 按没有滚动条时的视口算：放大后出现滚动条，适屏尺寸不变，底图不重算
+        viewport = self.scroll_area.maximumViewportSize()
+        ratio = self.scroll_area.viewport().devicePixelRatioF()
+        width, height = viewport.width() * ratio, viewport.height() * ratio
         limit = max(width, height)
         session = self.session if path is None else self.edit_sessions.get(path)
         if session is not None and session.source_size is not None:
@@ -684,8 +690,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 self._output_size_memo = workflow, context, size
             if size is not None:
                 limit = max(size) * min(1, width / size[0], height / size[1])
-        limit = max(1, round(limit))
-        return min(limit, STUDIO_PREVIEW_MAX_DIMENSION) if self._canvas_preview_mode == "fast" else limit
+        return max(STUDIO_PREVIEW_MAX_DIMENSION, round(limit))
 
     def _screen_display_limit(self):
         """画面此刻在屏幕上占多少像素（长边）。已经放大到要看原图像素时为 None。

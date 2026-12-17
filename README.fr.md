@@ -249,7 +249,7 @@ Les photos retouchées avec une ancienne version gardent leur aspect, et le pann
 <details>
 <summary><strong>Comment utiliser les filtres ?</strong></summary>
 
-Ouvrez **Filtres** dans l’espace de retouche. Si la photo n’a pas encore de filtre, la liste s’ouvre toute seule. Ensuite, cliquez sur le filtre actuel, tout en haut, pour la rouvrir, et ailleurs pour la fermer. Les vignettes montrent votre photo avec les réglages de couleur déjà faits.
+Ouvrez **Filtres** dans l’espace de retouche. Cliquez sur la carte du filtre, tout en haut, pour ouvrir la liste, et ailleurs pour la fermer. Les vignettes montrent votre photo avec les réglages de couleur déjà faits.
 
 - Cliquez sur un filtre pour l’ajouter, sur **×**, en haut, pour le retirer. La liste reste ouverte pour en essayer d’autres. Chaque clic compte comme une étape de l’historique.
 - **Intensité** règle la force du filtre.

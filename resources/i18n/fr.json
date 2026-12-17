@@ -2589,7 +2589,7 @@
   "canvas.preview.mode.fast": "Aperçu rapide",
   "canvas.preview.settings.title": "Zone de retouche",
   "canvas.preview.settings.mode": "Mode d’aperçu",
-  "canvas.preview.settings.hint": "Le mode automatique adapte la résolution au zoom. En pleine résolution, chaque réglage beauté sur une grande photo peut prendre plusieurs secondes. L’aperçu rapide suit la taille de la zone de retouche, jusqu’à 1600 px sur le grand côté, et reste réduit au zoom. L’export conserve la pleine résolution.",
+  "canvas.preview.settings.hint": "Le mode automatique utilise un aperçu de 1600 px (la taille de l’écran sur les grands écrans), ajoute le détail en pleine résolution quand l’image zoomée dépasse cette taille et revient à l’aperçu en dézoomant. En pleine résolution, chaque réglage beauté sur une grande photo peut prendre plusieurs secondes. L’aperçu rapide utilise toujours une image de 1600 px sur le grand côté et ne calcule pas la pleine résolution au zoom. Il consomme le moins de mémoire, mais l’image zoomée est moins nette. L’export conserve la pleine résolution.",
   "canvas.preview.state.loading": "Chargement",
   "canvas.preview.state.updating": "Actualisation",
   "canvas.preview.state.preview": "Aperçu",

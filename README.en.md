@@ -249,7 +249,7 @@ Photos edited in an older version look the same as before, and the color panel s
 <details>
 <summary><strong>How do I use filters?</strong></summary>
 
-Open **Filters** in the editing workspace. If the photo has no filter yet, the list opens by itself. After that, click the current filter at the top to open it again, and click anywhere else to close it. The thumbnails show your photo with the color edits made so far.
+Open **Filters** in the editing workspace. Click the filter card at the top to open the list, and click anywhere else to close it. The thumbnails show your photo with the color edits made so far.
 
 - Click a filter to add it. Click **×** at the top to remove it. The list stays open so you can try others. Each click is one step in the history.
 - Use **Strength** to make it stronger or lighter.

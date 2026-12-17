@@ -16,6 +16,7 @@ from resources.styles.theme_variables import SPACING_LG, SPACING_SM, SPACING_XL,
 from ..base_window import BaseDialog
 from ..widgets.apple_button import AppleBrandButton, AppleButton, AppleGhostButton
 from ..widgets.apple_dropdown import AppleDropDown
+from ..widgets.message_dialog import show_info, show_warning
 from ..widgets.parameter_row import ParameterRow, ParameterSpec
 from ..widgets.setting_row import SettingRow, SettingSection, plain_label
 from ..widgets.usage_bar import UsageBar
@@ -582,14 +583,14 @@ class ImageProcessingDialog(BaseDialog):
         if not paths:
             path = self.input_edit.text().strip()
             if not path:
-                self.show_warning(self._tr("compress.warning.title", "Wait"),
-                                  self._tr("compress.warning.add_one", "Please add at least one image."))
+                show_warning(self, self._tr("compress.warning.title", "Wait"),
+                             self._tr("compress.warning.add_one", "Please add at least one image."))
                 return
             paths = (path,)
         try:
             options = self._resize_options()
         except ValueError as error:
-            self.show_warning(self._tr("compress.warning.title", "Wait"), self._tr(str(error), str(error)))
+            show_warning(self, self._tr("compress.warning.title", "Wait"), self._tr(str(error), str(error)))
             return
         self._invalidate_match()
 
@@ -650,7 +651,7 @@ class ImageProcessingDialog(BaseDialog):
             "success" if not result.failed else "warning")
         self._on_format_changed()
         self._invalidate_match()
-        self.show_info(self._tr("compress.dialog.finished_title", "Finished"), batch_message(result))
+        show_info(self, self._tr("compress.dialog.finished_title", "Finished"), batch_message(result))
 
     def _set_controls_enabled(self, enabled):
         for group in (self.source_group, self.quality_group, self.resize_group, self.batch_group):

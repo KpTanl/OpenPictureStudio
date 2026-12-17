@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XL, px
 from ..base_window import BaseDialog
 from ..widgets.apple_button import AppleBrandButton, AppleButton
+from ..widgets.message_dialog import show_error, show_info
 from ...core.pdf_exporter import PDFExporter
 
 
@@ -88,13 +89,15 @@ class PDFDialog(BaseDialog):
             return
 
         if self.exporter.export(self.input_paths, output_path):
-            self.show_info(
+            show_info(
+                self,
                 self._tr("pdf.success_title", "Success"),
                 self._tr("pdf.success_message", "PDF exported successfully!"),
             )
             self.accept()
         else:
-            self.show_error(
+            show_error(
+                self,
                 self._tr("pdf.error_title", "Error"),
                 self._tr("pdf.error_message", "Failed to export PDF."),
             )

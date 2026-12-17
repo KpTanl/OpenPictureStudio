@@ -15,9 +15,9 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QDialog, QMainWindow
 
 from ..utils.app_info import APP_NAME
-from ..i18n import get_translation_service
 from ..utils.resource_paths import resolve_app_icon_path
 from .dwm_helper import apply_title_bar_colors
+from .themed_mixin import ThemedI18nMixin
 from .window_chrome import WindowChrome
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,37 @@ def _apply_title_bar(window) -> None:
         logger.debug("标题栏外观未能应用", exc_info=True)
 
 
-class BaseWindow(QMainWindow):
+class _TitledWindow(ThemedI18nMixin):
+    """主窗口与对话框共用：应用图标、随语言刷新的标题、与界面同色的系统标题栏。
+
+    翻译与主题订阅来自 ThemedI18nMixin；子类提供 ``_title_key`` 与 ``_title_default``。
+    """
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        _apply_title_bar(self)
+
+    def retranslate_ui(self) -> None:
+        """子类重写此方法以在语言切换时刷新 UI 文案。
+
+        基类默认只刷新窗口标题。
+        """
+        self.setWindowTitle(self._tr(self._title_key, self._title_default))
+
+    def apply_theme(self, theme_name: str) -> None:
+        """子类重写此方法以在主题切换时刷新特殊样式。
+
+        基类默认让标题栏跟着换色。
+        """
+        _apply_title_bar(self)
+
+    def _setup_icon(self) -> None:
+        app_icon_path = resolve_app_icon_path()
+        if app_icon_path.exists():
+            self.setWindowIcon(QIcon(str(app_icon_path)))
+
+
+class BaseWindow(_TitledWindow, QMainWindow):
     """所有主窗口的基类。
 
     内置能力：
@@ -81,7 +111,7 @@ class BaseWindow(QMainWindow):
 
         self._chrome: Optional[WindowChrome] = None
 
-        self.translation_service = get_translation_service()
+        self._init_themed_i18n()
         self._setup_icon()
         self.setWindowTitle(self._tr(self._title_key, self._title_default))
         self.setMinimumSize(min_width, min_height)
@@ -90,16 +120,6 @@ class BaseWindow(QMainWindow):
             self._restore_geometry(default_width, default_height)
         else:
             self.resize(default_width, default_height)
-
-        if self.translation_service:
-            self.translation_service.add_observer(self._on_language_changed)
-
-        self._theme_subscribed = False
-        self._subscribe_theme_manager()
-
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        _apply_title_bar(self)
 
     # ------------------------------------------------------------------
     # 自己画标题栏
@@ -137,68 +157,6 @@ class BaseWindow(QMainWindow):
             if handled:
                 return True, result
         return False, 0
-
-    # ------------------------------------------------------------------
-    # Translation helpers
-    # ------------------------------------------------------------------
-    def _tr(self, key: str, default: Optional[str] = None, **kwargs) -> str:
-        if self.translation_service:
-            return self.translation_service.translate(key, default=default, **kwargs)
-        template = default if default is not None else key
-        if kwargs and template:
-            try:
-                return template.format(**kwargs)
-            except Exception:
-                pass
-        return template
-
-    def _on_language_changed(self, _language: str) -> None:
-        self.retranslate_ui()
-
-    def retranslate_ui(self) -> None:
-        """子类重写此方法以在语言切换时刷新 UI 文案。
-
-        基类默认只刷新窗口标题。
-        """
-        self.setWindowTitle(self._tr(self._title_key, self._title_default))
-
-    # ------------------------------------------------------------------
-    # Theme helpers
-    # ------------------------------------------------------------------
-    def apply_theme(self, theme_name: str) -> None:
-        """子类重写此方法以在主题切换时刷新特殊样式。
-
-        基类默认让标题栏跟着换色。
-        """
-        _apply_title_bar(self)
-
-    def _subscribe_theme_manager(self) -> None:
-        """连接全局 ThemeManager 的 theme_changed 信号 → ``apply_theme``。"""
-        from .theme import get_theme_manager  # lazy import to avoid cycle
-        mgr = get_theme_manager()
-        if mgr is not None:
-            mgr.theme_changed.connect(self.apply_theme)
-            self._theme_subscribed = True
-
-    def _unsubscribe_theme_manager(self) -> None:
-        if not self._theme_subscribed:
-            return
-        from .theme import get_theme_manager
-        mgr = get_theme_manager()
-        if mgr is not None:
-            try:
-                mgr.theme_changed.disconnect(self.apply_theme)
-            except (TypeError, RuntimeError):
-                pass
-        self._theme_subscribed = False
-
-    # ------------------------------------------------------------------
-    # Icon
-    # ------------------------------------------------------------------
-    def _setup_icon(self) -> None:
-        app_icon_path = resolve_app_icon_path()
-        if app_icon_path.exists():
-            self.setWindowIcon(QIcon(str(app_icon_path)))
 
     # ------------------------------------------------------------------
     # Geometry persistence
@@ -286,35 +244,11 @@ class BaseWindow(QMainWindow):
     # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:
         self._save_geometry()
-        if self.translation_service:
-            self.translation_service.remove_observer(self._on_language_changed)
-        self._unsubscribe_theme_manager()
+        self._cleanup_themed_i18n()
         super().closeEvent(event)
 
-    def show_error(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_error
-        show_error(self, title, message, ok_text=ok_text)
 
-    def show_warning(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_warning
-        show_warning(self, title, message, ok_text=ok_text)
-
-    def show_info(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_info
-        show_info(self, title, message, ok_text=ok_text)
-
-    def show_confirm(self, title: str, message: str, yes_text: str = "", no_text: str = "",
-                     default_yes: bool = True) -> bool:
-        from .widgets.message_dialog import show_confirm
-        return show_confirm(self, title, message, yes_text=yes_text, no_text=no_text, default_yes=default_yes)
-
-    def show_question(self, title: str, message: str, yes_text: str = "", no_text: str = "",
-                      default_yes: bool = True) -> bool:
-        from .widgets.message_dialog import show_question
-        return show_question(self, title, message, yes_text=yes_text, no_text=no_text, default_yes=default_yes)
-
-
-class BaseDialog(QDialog):
+class BaseDialog(_TitledWindow, QDialog):
     """所有对话框的基类。
 
     内置能力：
@@ -342,8 +276,7 @@ class BaseDialog(QDialog):
         self._title_key = title_key
         self._title_default = title_default
 
-        self.translation_service = get_translation_service()
-        self._observer_removed = False
+        self._init_themed_i18n()
         self.setWindowTitle(self._tr(self._title_key, self._title_default))
         # 允许对话框最小化/最大化，保留系统菜单与关闭按钮
         self.setWindowFlags(
@@ -361,114 +294,18 @@ class BaseDialog(QDialog):
         self._setup_icon()
 
         if self.translation_service:
-            self.translation_service.add_observer(self._on_language_changed)
             # 没有经过 done() 或关闭就被销毁时（如嵌在别的界面里）同样退订
             service, callback = self.translation_service, self._on_language_changed
             self.destroyed.connect(lambda: service.remove_observer(callback))
-
-        self._theme_subscribed = False
-        self._subscribe_theme_manager()
-
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        _apply_title_bar(self)
-
-    def _cleanup_translation_observer(self) -> None:
-        if self.translation_service and not self._observer_removed:
-            self.translation_service.remove_observer(self._on_language_changed)
-            self._observer_removed = True
-
-    # ------------------------------------------------------------------
-    # Translation helpers
-    # ------------------------------------------------------------------
-    def _tr(self, key: str, default: Optional[str] = None, **kwargs) -> str:
-        if self.translation_service:
-            return self.translation_service.translate(key, default=default, **kwargs)
-        template = default if default is not None else key
-        if kwargs and template:
-            try:
-                return template.format(**kwargs)
-            except Exception:
-                pass
-        return template
-
-    def _on_language_changed(self, _language: str) -> None:
-        self.retranslate_ui()
-
-    def retranslate_ui(self) -> None:
-        """子类重写此方法以在语言切换时刷新 UI 文案。
-
-        基类默认只刷新窗口标题。
-        """
-        self.setWindowTitle(self._tr(self._title_key, self._title_default))
-
-    # ------------------------------------------------------------------
-    # Theme helpers
-    # ------------------------------------------------------------------
-    def apply_theme(self, theme_name: str) -> None:
-        """子类重写此方法以在主题切换时刷新特殊样式。"""
-        _apply_title_bar(self)
-
-    def _subscribe_theme_manager(self) -> None:
-        """连接全局 ThemeManager 的 theme_changed 信号 → ``apply_theme``。"""
-        from .theme import get_theme_manager  # lazy import to avoid cycle
-        mgr = get_theme_manager()
-        if mgr is not None:
-            mgr.theme_changed.connect(self.apply_theme)
-            self._theme_subscribed = True
-
-    def _unsubscribe_theme_manager(self) -> None:
-        if not self._theme_subscribed:
-            return
-        from .theme import get_theme_manager
-        mgr = get_theme_manager()
-        if mgr is not None:
-            try:
-                mgr.theme_changed.disconnect(self.apply_theme)
-            except (TypeError, RuntimeError):
-                pass
-        self._theme_subscribed = False
-
-    # ------------------------------------------------------------------
-    # Icon
-    # ------------------------------------------------------------------
-    def _setup_icon(self) -> None:
-        app_icon_path = resolve_app_icon_path()
-        if app_icon_path.exists():
-            self.setWindowIcon(QIcon(str(app_icon_path)))
 
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:
-        self._cleanup_translation_observer()
-        self._unsubscribe_theme_manager()
+        self._cleanup_themed_i18n()
         super().closeEvent(event)
 
     def done(self, result: int) -> None:
-        """统一处理 accept/reject 结束路径，避免重复清理 observer。"""
-        self._cleanup_translation_observer()
-        self._unsubscribe_theme_manager()
+        """accept 与 reject 都从这里结束：退订语言与主题。"""
+        self._cleanup_themed_i18n()
         super().done(result)
-
-    def show_error(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_error
-        show_error(self, title, message, ok_text=ok_text)
-
-    def show_warning(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_warning
-        show_warning(self, title, message, ok_text=ok_text)
-
-    def show_info(self, title: str, message: str, ok_text: str = "") -> None:
-        from .widgets.message_dialog import show_info
-        show_info(self, title, message, ok_text=ok_text)
-
-    def show_confirm(self, title: str, message: str, yes_text: str = "", no_text: str = "",
-                     default_yes: bool = True) -> bool:
-        from .widgets.message_dialog import show_confirm
-        return show_confirm(self, title, message, yes_text=yes_text, no_text=no_text, default_yes=default_yes)
-
-    def show_question(self, title: str, message: str, yes_text: str = "", no_text: str = "",
-                      default_yes: bool = True) -> bool:
-        from .widgets.message_dialog import show_question
-        return show_question(self, title, message, yes_text=yes_text, no_text=no_text, default_yes=default_yes)

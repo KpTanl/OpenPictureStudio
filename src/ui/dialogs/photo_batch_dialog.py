@@ -134,11 +134,7 @@ class PhotoBatchDialog(BaseDialog):
             self._status.setText(self._tr(str(error)))
 
     def showEvent(self, event):
-        if self.translation_service and self._observer_removed:
-            self.translation_service.add_observer(self._on_language_changed)
-            self._observer_removed = False
-        if not self._theme_subscribed:
-            self._subscribe_theme_manager()
+        self._resume_themed_i18n()
         self.retranslate_ui()
         super().showEvent(event)
 

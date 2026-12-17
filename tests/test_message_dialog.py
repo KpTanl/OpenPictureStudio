@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea
 
-from src.ui.base_window import BaseDialog
 from src.ui.dialogs.apply_target_dialog import ApplyTarget, ask_apply_target
 from src.ui.services.background_operation import run_background
 from src.ui.widgets import message_dialog
@@ -116,16 +115,8 @@ def test_notify_confirm_and_destructive_helpers(dialogs):
     assert ask_choice(None, "t", "m", (DialogButton("a", "A"), DialogButton("b", "B"))) == "b"
 
 
-def test_base_dialog_wrappers_and_apply_target_use_message_dialog(dialogs, qapp):
+def test_apply_target_uses_message_dialog(dialogs, qapp):
     shown, answers = dialogs
-    host = BaseDialog()
-    host.show_warning("警告", "内容")
-    answers.append("yes")
-    assert host.show_confirm("确认", "内容") is True
-    assert [dialog.title() for dialog in shown] == ["警告", "确认"]
-    assert shown[0].parent() is host
-    host.close()
-
     for answer, expected in (("save_as", ApplyTarget.SAVE_AS), ("overwrite", ApplyTarget.OVERWRITE),
                              ("cancel", ApplyTarget.CANCEL)):
         answers.append(answer)

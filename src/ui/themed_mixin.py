@@ -19,6 +19,13 @@ class ThemedI18nMixin:
             self.translation_service.remove_observer(self._on_language_changed)
         self._unsubscribe_theme_manager()
 
+    def _resume_themed_i18n(self) -> None:
+        """重新显示时恢复退订过的语言与主题订阅；已订阅的不变。"""
+        if self.translation_service:
+            self.translation_service.add_observer(self._on_language_changed)
+        if not self._theme_subscribed:
+            self._subscribe_theme_manager()
+
     def _tr(self, key: str, default: Optional[str] = None, **kwargs) -> str:
         svc = getattr(self, "translation_service", None) or get_translation_service()
         if svc:

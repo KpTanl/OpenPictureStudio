@@ -1,6 +1,8 @@
 """Base overlay interface for spatial interactive tools."""
 
-from PySide6.QtCore import QObject, QRect, Qt, Signal
+from typing import Dict, Optional
+
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QPainter, QMouseEvent
 
 
@@ -66,4 +68,57 @@ class ViewerOverlay(QObject):
 
     def handle_key_press(self, key: int) -> bool:
         """宿主把没有别人处理的按键交给覆盖层。返回 True 表示已处理。"""
+        return False
+
+
+class RectSelectionOverlay(ViewerOverlay):
+    """带八个手柄的矩形选框：手柄位置、命中判断，以及一次拖动的取消与结束。
+
+    子类按下时用 _hit_test 定下 _drag_mode 并记下起点，移动时按 _drag_mode 改选区。
+    """
+
+    HANDLE_SIZE = 8
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self._drag_mode: Optional[str] = None
+        self._drag_start_pos = QPoint()
+
+    def is_dragging(self) -> bool:
+        return self._drag_mode is not None
+
+    def cancel_interaction(self) -> None:
+        if self._drag_mode is not None:
+            self._drag_mode = None
+            self.drag_finished.emit()
+
+    def _get_handles(self, sel: QRect) -> Dict[str, QPoint]:
+        cx = sel.left() + sel.width() // 2
+        cy = sel.top() + sel.height() // 2
+        return {
+            "nw": QPoint(sel.left(), sel.top()),
+            "n": QPoint(cx, sel.top()),
+            "ne": QPoint(sel.right(), sel.top()),
+            "e": QPoint(sel.right(), cy),
+            "se": QPoint(sel.right(), sel.bottom()),
+            "s": QPoint(cx, sel.bottom()),
+            "sw": QPoint(sel.left(), sel.bottom()),
+            "w": QPoint(sel.left(), cy),
+        }
+
+    def _hit_test(self, pos: QPoint, sel: QRect) -> Optional[str]:
+        hs = self.HANDLE_SIZE + 4
+        for name, pt in self._get_handles(sel).items():
+            if QRect(pt.x() - hs // 2, pt.y() - hs // 2, hs, hs).contains(pos):
+                return name
+        if sel.contains(pos):
+            return "move"
+        return None
+
+    def handle_mouse_release(self, event: QMouseEvent, image_rect: QRect) -> bool:
+        if self._drag_mode is not None:
+            self._drag_mode = None
+            self.set_cursor(Qt.CursorShape.ArrowCursor)
+            self.drag_finished.emit()
+            return True
         return False

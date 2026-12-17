@@ -1,21 +1,19 @@
 """Crop overlay for interactive rectangular cropping on ImageViewer."""
 
-from typing import Dict, Optional, Tuple
-from PySide6.QtCore import Qt, QRect, QPoint
+from typing import Optional, Tuple
+from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QPainter, QPen, QMouseEvent
 from resources.styles.semantic_colors import OVERLAY_COLORS
 from ..theme import to_qcolor
-from .base_overlay import ViewerOverlay
+from .base_overlay import RectSelectionOverlay
 
 
-class CropOverlay(ViewerOverlay):
+class CropOverlay(RectSelectionOverlay):
     """画在 ImageViewer 上的矩形裁剪选区覆盖层。
 
     采用归一化相对坐标系 (0.0 ~ 1.0)，在窗口缩放、自适应变换和高 DPI 缩放时
     永远与底层图像像素完全贴合，毫无错位。
     """
-
-    HANDLE_SIZE = 8
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -24,8 +22,6 @@ class CropOverlay(ViewerOverlay):
         self._aspect_ratio: Optional[float] = None
         # 画面的像素宽高：固定比例按像素算，归一化坐标要靠它换算；不知道时用画布上的显示尺寸
         self._image_size: Optional[Tuple[int, int]] = None
-        self._drag_mode: Optional[str] = None
-        self._drag_start_pos = QPoint()
         self._drag_start_norm = [0.1, 0.1, 0.9, 0.9]
 
     @property
@@ -80,14 +76,6 @@ class CropOverlay(ViewerOverlay):
                 self._norm[3] = min(1.0, cy + norm_half_h)
 
         self.geometry_changed.emit()
-
-    def is_dragging(self) -> bool:
-        return self._drag_mode is not None
-
-    def cancel_interaction(self) -> None:
-        if self._drag_mode is not None:
-            self._drag_mode = None
-            self.drag_finished.emit()
 
     def get_selection_rect(self, image_rect: QRect) -> QRect:
         """根据当前归一化选区与图像绘制区域计算视口像素矩形。"""
@@ -148,29 +136,6 @@ class CropOverlay(ViewerOverlay):
             painter.drawRect(pt.x() - hs // 2, pt.y() - hs // 2, hs, hs)
 
         painter.restore()
-
-    def _get_handles(self, sel: QRect) -> Dict[str, QPoint]:
-        cx = sel.left() + sel.width() // 2
-        cy = sel.top() + sel.height() // 2
-        return {
-            "nw": QPoint(sel.left(), sel.top()),
-            "n": QPoint(cx, sel.top()),
-            "ne": QPoint(sel.right(), sel.top()),
-            "e": QPoint(sel.right(), cy),
-            "se": QPoint(sel.right(), sel.bottom()),
-            "s": QPoint(cx, sel.bottom()),
-            "sw": QPoint(sel.left(), sel.bottom()),
-            "w": QPoint(sel.left(), cy),
-        }
-
-    def _hit_test(self, pos: QPoint, sel: QRect) -> Optional[str]:
-        hs = self.HANDLE_SIZE + 4
-        for name, pt in self._get_handles(sel).items():
-            if QRect(pt.x() - hs // 2, pt.y() - hs // 2, hs, hs).contains(pos):
-                return name
-        if sel.contains(pos):
-            return "move"
-        return None
 
     def handle_mouse_press(self, event: QMouseEvent, image_rect: QRect) -> bool:
         if event.button() != Qt.MouseButton.LeftButton or image_rect.width() <= 0:
@@ -291,11 +256,3 @@ class CropOverlay(ViewerOverlay):
             top, bottom = (st, st + height) if mode == "s" else (sb - height, sb)
             left, right = middle - width / 2.0, middle + width / 2.0
         return [min(1.0, max(0.0, value)) for value in (left, top, right, bottom)]
-
-    def handle_mouse_release(self, event: QMouseEvent, image_rect: QRect) -> bool:
-        if self._drag_mode is not None:
-            self._drag_mode = None
-            self.set_cursor(Qt.CursorShape.ArrowCursor)
-            self.drag_finished.emit()
-            return True
-        return False

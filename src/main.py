@@ -46,12 +46,11 @@ def main():
     from .application.system_profile import disable_power_throttling
     disable_power_throttling()
     from PySide6.QtCore import QThreadPool
-    from resources.styles.theme_variables import THREAD_POOL_MAX_THREADS
     logger.info("计算资源策略 capacity=%s slots=%s interactive_threads=%s operator_threads=%s thumbnail_slots=%s",
                 resource_policy.thread_capacity, resource_policy.compute_slots, resource_policy.interactive_threads,
                 resource_policy.operator_threads, resource_policy.thumbnail_slots)
     logger.info("推理运行环境 token=%s reason=%s", runtime_activation.token or "builtin", runtime_activation.reason)
-    QThreadPool.globalInstance().setMaxThreadCount(THREAD_POOL_MAX_THREADS)
+    QThreadPool.globalInstance().setMaxThreadCount(2)
 
     # 配置高质量抗锯齿系统字体，字体栈与样式表共用同一份定义
     from PySide6.QtGui import QFont, QFontDatabase

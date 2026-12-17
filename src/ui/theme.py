@@ -1,8 +1,6 @@
 """Shared UI theme helpers for OpenPictureStudio.
 
-从 v1.3 开始，QSS 由 ``resources/styles/theme_variables.py`` 统一生成，
-便于维护配色 token 并支持未来自定义主题色。
-本模块继续作为对外统一入口，保持所有公共 API 向后兼容。
+样式表由 ``resources/styles/theme_variables.py`` 的 ``get_theme_qss`` 生成，本模块负责切换主题与读取当前取值。
 """
 
 from __future__ import annotations
@@ -11,40 +9,8 @@ from PySide6.QtCore import Qt, QObject, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
-try:
-    from resources.styles.theme_variables import (
-        DARK,
-        THEMES,
-        get_dark_qss,
-        get_light_qss,
-        get_theme_qss,
-        get_theme_tokens_by_name,
-    )
-except ImportError:  # pragma: no cover
-    # 如果资源路径不在 PYTHONPATH 中，尝试相对导入
-    import sys
-    from pathlib import Path
-    _repo_root = Path(__file__).resolve().parents[3]
-    if str(_repo_root) not in sys.path:
-        sys.path.insert(0, str(_repo_root))
-    from resources.styles.theme_variables import (
-        DARK,
-        THEMES,
-        get_dark_qss,
-        get_light_qss,
-        get_theme_qss,
-        get_theme_tokens_by_name,
-    )
-
-from resources.styles.semantic_colors import color_channels  # noqa: E402
-
-# 模块级 QSS 字符串，向后兼容直接引用
-try:
-    DARK_THEME_QSS = get_dark_qss()
-    LIGHT_THEME_QSS = get_light_qss()
-except Exception:  # pragma: no cover
-    DARK_THEME_QSS = ""
-    LIGHT_THEME_QSS = ""
+from resources.styles.semantic_colors import color_channels
+from resources.styles.theme_variables import DARK, THEMES, get_theme_qss, get_theme_tokens_by_name
 
 _ACTIVE_THEME_NAME = "dark"
 _ACTIVE_THEME_TOKENS = DARK

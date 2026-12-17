@@ -24,8 +24,7 @@ from .apple_button import AppleGhostButton, AppleIconButton
 from .rating_filters import RATING_FILTERS
 from .tooltip import set_tooltip
 from resources.styles.theme_variables import (
-    CANVAS_COLORS, FILMSTRIP_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS,
-    THUMBNAIL_CACHE_SIZE, px,
+    CANVAS_COLORS, FILMSTRIP_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS, px,
 )
 
 # 每个格子在缩略图之外的留白：样式表里选中描边 2 像素、内边距 1 像素，四周共 6 像素，再留 2 像素间隙
@@ -42,7 +41,7 @@ THUMB_ZOOM_STEP = 8
 SAVE_DELAY_MS = 300
 # 评分角标底的不透明度
 BADGE_OPACITY = 0.85
-MAX_CACHE_SIZE = THUMBNAIL_CACHE_SIZE
+MAX_CACHE_SIZE = 500
 LIST_BATCH_SIZE = 128
 LIST_BATCH_SECONDS = 0.004
 

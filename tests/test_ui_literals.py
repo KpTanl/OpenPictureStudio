@@ -1,8 +1,6 @@
 """界面代码里不出现写死的颜色、字号和圆角：颜色取语义取值，字号与圆角取档位常量。"""
 
-import inspect
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,10 +27,9 @@ def test_ui_code_has_no_literal_colors_font_sizes_or_radii():
 
 
 def test_global_stylesheet_takes_colors_and_font_sizes_from_tokens():
-    sys.path.insert(0, str(ROOT))
-    from resources.styles import theme_variables
-
-    source = inspect.getsource(theme_variables._build_qss)
+    source = "\n".join(path.read_text(encoding="utf-8")
+                       for path in sorted((ROOT / "resources" / "styles" / "qss").glob("*.py")))
+    assert "QPushButton#applePrimaryButton" in source
     assert not PATTERNS["color"].findall(source)
     assert not re.findall(r"font-size:\s*\d", source)
     assert set(re.findall(r"font-weight:\s*(\d+)", source)) <= {"400", "600"}

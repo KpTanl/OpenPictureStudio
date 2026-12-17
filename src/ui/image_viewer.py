@@ -12,13 +12,16 @@ from ..application.image_load_queue import ImageLoadKey
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE,
                                             NonRawDisplayMode, RawDisplayMode)
 from ..i18n import get_translation_service
-from resources.styles.theme_variables import MAX_IMAGE_PIXELS, SPACING_SM, ZOOM_LIMITS, px
+from resources.styles.theme_variables import SPACING_SM, px
 from .theme import current_theme_name, get_theme_tokens, to_qcolor
 
 
 logger = logging.getLogger(__name__)
 
-Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+Image.MAX_IMAGE_PIXELS = 500_000_000
+# 画布缩放的最小与最大倍率
+MIN_ZOOM = 0.05
+MAX_ZOOM = 5.0
 
 
 @dataclass(frozen=True)
@@ -94,8 +97,8 @@ class ImageViewer(QLabel):
         self._display_size = QSize()
         self._drag_start = None
         self._drag_pos = None
-        self._min_zoom = ZOOM_LIMITS["canvas_default"]["min"]
-        self._max_zoom = ZOOM_LIMITS["canvas_default"]["max"]
+        self._min_zoom = MIN_ZOOM
+        self._max_zoom = MAX_ZOOM
         self._zoom_changed_callback = None
         self._reported_zoom = None
         self._screen_window = None

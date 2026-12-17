@@ -11,13 +11,8 @@ from resources.styles.theme_variables import (
     LIGHT,
     BEIGE,
     REQUIRED_TOKENS,
-    ACCENT_KEYS,
-    PALETTE_KEYS,
     _build_qss,
-    build_theme,
     get_theme_qss,
-    get_dark_qss,
-    get_light_qss,
 )
 from src.ui.dwm_helper import apply_title_bar_colors
 
@@ -30,13 +25,6 @@ class TestThemeGlassTokens:
         assert frozenset(DARK.keys()) == REQUIRED_TOKENS
         assert frozenset(LIGHT.keys()) == REQUIRED_TOKENS
         assert frozenset(BEIGE.keys()) == REQUIRED_TOKENS
-
-    def test_palette_and_accent_split(self):
-        """验证 Palette 与 Accent 键拆分及重组完整性。"""
-        assert ACCENT_KEYS <= REQUIRED_TOKENS
-        assert PALETTE_KEYS == REQUIRED_TOKENS - ACCENT_KEYS
-        assert build_theme("dark", "blue") == DARK
-        assert build_theme("light", "blue") == LIGHT
 
     def test_build_qss_contains_glass_rules(self):
         """验证 QSS 生成器包含玻璃拟态选择器与关键属性。"""
@@ -58,8 +46,6 @@ class TestThemeGlassTokens:
     def test_get_theme_qss_helpers(self):
         """验证便捷主题 QSS 获取函数。"""
         assert 't["surface"]' not in get_theme_qss("dark")  # tokens interpolated
-        assert len(get_dark_qss()) > 0
-        assert len(get_light_qss()) > 0
         extra_qss = "QLabel#customLabel { color: red; }"
         with_extra = get_theme_qss("dark", extra=extra_qss)
         assert extra_qss in with_extra

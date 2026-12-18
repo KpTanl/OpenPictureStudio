@@ -464,8 +464,10 @@ class AssistantRunner(QObject):
     async def _styles(self, operation, context, *, is_cancelled, builder=None, **options):
         if self._core is None or self._pool is None:
             raise ValueError("AI_IMAGE_UNAVAILABLE")
-        from ...application.style_workflow import capture_style, analyze_style_frames, apply_style_suggestion
+        from ...application.style_workflow import (PER_PHOTO_KEYS, analyze_style_frames, apply_style_suggestion,
+                                                     capture_style)
         from ...application.photo_analysis import analysis_summary
+        from ...core.tools.color import COLOR_UI_PARAMETERS
         from ..adapters.studio_adapter import workflow_stages
 
         core, sources = self._core, self._core.image_sources
@@ -529,7 +531,8 @@ class AssistantRunner(QObject):
                 raise ValueError("AI_STYLE_HISTORY")
             def parameters(workflow):
                 stages = workflow_stages(workflow)
-                return {"color": stages.get("color_adjust", {}), "beauty": stages.get("beauty", {})}
+                return {"color": stages.get("color_adjust", {}), "beauty": stages.get("beauty", {}),
+                        "filter": stages.get("filter", {})}
             def analyze(arrays):
                 with sources.compute.borrow(is_cancelled, threads=1):
                     paired, statistics = analyze_style_frames(arrays)
@@ -544,8 +547,12 @@ class AssistantRunner(QObject):
                             except Exception:
                                 logger.exception("风格配对的人脸区域检测失败")
                 return paired, statistics
-            with sources.resources.working_memory(ANALYSIS_WORKING_BYTES * 3, is_cancelled):
-                sample, assets = capture_style(parameters(before.data), parameters(after.data), after.data, builder, render, analyze)
+            defaults = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
+            before_params, after_params = parameters(before.data), parameters(after.data)
+            extra_frame = any(before_params["color"].get(key, defaults[key]) != after_params["color"].get(key, defaults[key])
+                              for key in PER_PHOTO_KEYS)
+            with sources.resources.working_memory(ANALYSIS_WORKING_BYTES * (4 if extra_frame else 3), is_cancelled):
+                sample, assets = capture_style(before_params, after_params, after.data, builder, render, analyze)
             sample.update(before_revision=options["before_revision"], result_revision=options["result_revision"],
                           before_workflow_hash=before.data.workflow_hash(), result_workflow_hash=after.data.workflow_hash(),
                           result_workflow=after.data.to_dict())

@@ -3425,8 +3425,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.assistant_candidate(context, {})
         mapper = self.session.detached()
         defaults = {"beauty": self._stage_defaults("beauty")}
-        return lambda values, *, workflow=context.workflow, beauty=None: mapper.assistant_proposal(
-            {"color": values, "beauty": beauty or {}}, defaults, base_workflow=workflow)
+        return lambda values, *, workflow=context.workflow, beauty=None, filter=None: mapper.assistant_proposal(
+            {"color": values, "beauty": beauty or {}, "filter": filter or {}}, defaults, base_workflow=workflow)
 
     def assistant_revision_labels(self):
         timeline = self.session.timeline() if self.session else None

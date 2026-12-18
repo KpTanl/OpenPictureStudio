@@ -9,6 +9,7 @@ from .apple_menu import AppleDropDown
 from .assistant_reference import AssistantReference
 from .message_dialog import confirm_destructive
 from .setting_row import SettingRow
+from ...application.style_workflow import reusable_delta
 from ..edit_descriptions import parameter_name, value_text
 
 
@@ -278,11 +279,17 @@ class StyleManager(QWidget):
         lines = [self._tr("assistant.style.version", version=record["version"])] if record else [self._tr("assistant.style.empty")]
         if sample:
             lines.append(self._tr("assistant.style.replay_help"))
+            recorded_filter = sample.get("filter")
+            if recorded_filter and recorded_filter.get("name"):
+                name = self._tr(recorded_filter["name"]) if recorded_filter.get("builtin") else recorded_filter["name"]
+                strength = value_text("filter", "strength", recorded_filter["strength"]) or str(recorded_filter["strength"])
+                lines.append(f"{self._tr('assistant.filter.row')} {name} · {parameter_name('filter', 'strength', self._tr)} {strength}")
+            delta = reusable_delta(sample)
             for tool in ("color", "beauty"):
-                for key, value in sample["delta"][tool].items():
+                for key, value in delta[tool].items():
                     tool_id = "color_adjust" if tool == "color" else "beauty"
                     lines.append((parameter_name(tool_id, key, self._tr) or key) + " " + (value_text(tool_id, key, value) or f"{value:+g}"))
-            for color, parts in sample["delta"]["mixer"].items():
+            for color, parts in delta["mixer"].items():
                 for part, value in parts.items():
                     lines.append(parameter_name("color_adjust", "color_mixer." + color + "." + part, self._tr) + f" {value:+g}")
             for group in sample.get("feedback", ()):

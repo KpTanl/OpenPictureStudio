@@ -44,7 +44,8 @@ class AssistantStyles:
         self._refresh()
         return [{key: copy.deepcopy(record[key]) for key in ("id", "name", "description", "status", "version")}
                 | {"samples": [{key: copy.deepcopy(sample[key]) for key in (
-                    "id", "scene", "thumbnails", "delta", "feedback", "before_revision", "result_revision", "source")}
+                    "id", "scene", "thumbnails", "delta", "feedback", "before_revision", "result_revision", "source",
+                    "filter", "per_photo_neutral") if key in sample}
                     for sample in record["samples"]]} for record in self._records.values()]
 
     def get(self, identity, *, active=False):

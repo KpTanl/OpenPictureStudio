@@ -248,10 +248,14 @@ class AssistantStyleTasks:
                        if service.runs.get(key) and service.runs[key].conversation_id == identity]
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
+            from .assistant_tools import TOOLS, workflow_states
             message_id, request_id = new_id(), new_id()
-            result = await service.variant_provider("adopt", photo, workflow=WorkflowGraph.from_dict(sample["result_workflow"]),
+            result_workflow = WorkflowGraph.from_dict(sample["result_workflow"])
+            replayed_filter = TOOLS["filter"].written(workflow_states(result_workflow)["filter"])
+            result = await service.variant_provider("adopt", photo, workflow=result_workflow,
                 adjustments={"color": {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **sample["full_color"]},
-                             "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]}}, label="ai.style.replay",
+                             "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]},
+                             "filter": replayed_filter}, label="ai.style.replay",
                 model="saved-style", conversation_id=identity, message_id=message_id, request_id=request_id,
                 is_cancelled=cancelled.is_set, purpose="style", locks=service.locks(photo.object_key))
             action = {"outcome": "applied", "photo": photo.identity(), "before_revision": photo.revision_id,

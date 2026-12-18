@@ -54,6 +54,7 @@ def fit_result_rows(result, tr):
         label = (tr("assistant.fit.dimension." + field) if field in ("tone", "split_tone", "hue", "chroma")
                  else tr("assistant.fit." + field.removeprefix("split_tone.")) if field.startswith("split_tone.")
                  else tr("assistant.fit.strength") if field == "strength"
+                 else tr("assistant.filter.row") if field == "filter"
                  else parameter_name("beauty", field.removeprefix("beauty."), tr) if field.startswith("beauty.")
                  else parameter_name("color_adjust", field, tr))
         text = label + " · " + tr("assistant.fit.reason." + item["code"])

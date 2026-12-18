@@ -308,7 +308,7 @@ FIT_PRESERVE_FIELDS = ("curves", *("curves." + channel for channel in CURVE_CHAN
                        *("color_mixer." + color + "." + part for color in MIXER_CHANNELS for part in MIXER_PARTS),
                        "vibrance_amt", "saturation_amt")
 STYLE_PRESERVE_FIELDS = (*FIT_PRESERVE_FIELDS, *(key for key in COLOR.ranges if key not in FIT_PRESERVE_FIELDS),
-                         "beauty", *("beauty." + key for key in BEAUTY_KEYS))
+                         "beauty", *("beauty." + key for key in BEAUTY_KEYS), "filter")
 _VARIANT_SCHEMA = _object({"description": {"type": "string", "minLength": 1, "maxLength": 80},
                            "color": _adjustment_schema(COLOR)["properties"]["values"],
                            "beauty": _adjustment_schema(BEAUTY)["properties"]["values"],
@@ -509,7 +509,7 @@ AGENT_TOOLS = {tool.name: tool for tool in (
     AgentTool("apply_style", "Read-only suggestions for an explicitly requested or selected saved style. Correct this photo's exposure "
               "and white balance first. Samples transfer paired processing changes, never the source photo's full settings. "
               "An optional sample_id selects a sample; otherwise measurements choose one and explain why. Sharing analysis must be enabled. "
-              "Suggestions still need adjust_color/adjust_beauty or propose_variants to edit the photo.",
+              "Suggestions still need adjust_color/adjust_beauty/adjust_filter or propose_variants to edit the photo.",
               _object({"style_id": {"type": "string", "minLength": 1}, "sample_id": {"type": "string", "minLength": 1},
                        "strength": {"type": "integer", "minimum": 0, "maximum": 100},
                        "preserve": {"type": "array", "maxItems": len(STYLE_PRESERVE_FIELDS),

@@ -11,12 +11,27 @@ from ..core.contracts.result import CoreOperationError
 from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_identity, engine_to_ui,
                                 exposure_centiev, normalize_sync_fields, sync_color_settings, sync_field_values,
                                 COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
-from .workflow_mapping import to_workflow, workflow_stages
+from ..core.tools.filter import FILTER_PARAMETERS, is_empty as is_empty_filter
+from .workflow_mapping import restore_workflow, to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
+
+BATCH_SYNC_FIELDS = ("filter", *COLOR_SYNC_FIELDS)
 
 
 def normalize_batch_fields(fields):
-    return normalize_sync_fields(fields)
+    if not isinstance(fields, (list, tuple)) or not fields or any(not isinstance(field, str) for field in fields):
+        raise ValueError("batch.invalid_fields")
+    include_filter = "filter" in fields
+    color_fields = [field for field in fields if field != "filter"]
+    normalized_color = normalize_sync_fields(color_fields) if color_fields else ()
+    return (("filter",) if include_filter else ()) + normalized_color
+
+
+def _normalized_filter(settings):
+    if not settings:
+        return None
+    params = {**FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version), **settings}
+    return None if is_empty_filter(params) else params
 
 
 @dataclass(frozen=True)
@@ -115,7 +130,7 @@ class PhotoBatchService:
         selection = context["selection"]
         return {"scope": scope, "selected_count": len(selection.selected),
                 "filtered_count": len(selection.filtered), "sample_name": context["sample_name"],
-                "sample_snapshot": context["sample_snapshot"], "fields": list(COLOR_SYNC_FIELDS),
+                "sample_snapshot": context["sample_snapshot"], "fields": list(BATCH_SYNC_FIELDS),
                 "sample_revision": context["sample_revision"],
                 "default_fields": list(COLOR_STYLE_FIELDS), "list_version": selection.list_version,
                 "filter_revision": selection.filter_revision, "raw": context["raw"], "non_raw": context["non_raw"]}
@@ -143,6 +158,9 @@ class PhotoBatchService:
             if not context["sample_snapshot"] or sample_snapshot != context["sample_snapshot"]:
                 raise ValueError("batch.sample_expired")
             fields = normalize_batch_fields(fields)
+            sample_filter = _normalized_filter(context["sample_filter"])
+            if "filter" in fields and sample_filter and sample_filter["lut"] and not self.core.tools.lut_assets.has(sample_filter["lut"]):
+                raise ValueError("batch.filter_lut_missing")
             paths = tuple(path for path in paths if self.sessions.key(path) != self.sessions.key(selection.active))
         delta = exposure_centiev(delta_ev) if operation == "exposure" else 0
         if not paths:
@@ -215,24 +233,39 @@ class PhotoBatchService:
         return look, version, stages.get("filter"), raw
 
     @staticmethod
-    def _look_differs(batch, look, filter_settings, raw):
-        """观感不同：滤镜不同；或调色观感不同，而两边都是 RAW、或有一边是旧版观感（JPG 没有「标准」）。"""
+    def _color_look_differs(batch, look, raw):
+        """调色观感不同：两边都是 RAW，或有一边是旧版观感（JPG 没有「标准」）。"""
         sample = color_identity(batch.sample_ui, ui=True)[0]
         compared = raw and batch.sample_raw or is_legacy_look(look) or is_legacy_look(sample)
-        return (filter_settings != batch.sample_filter
-                or compared and canonical_look(look) != canonical_look(sample))
+        return compared and canonical_look(look) != canonical_look(sample)
+
+    @classmethod
+    def _look_differs(cls, batch, look, filter_settings, raw):
+        """观感不同：滤镜不同，或调色观感不同。"""
+        return (_normalized_filter(filter_settings) != _normalized_filter(batch.sample_filter)
+                or cls._color_look_differs(batch, look, raw))
 
     def preflight(self, batch_id):
         batch = self.get(batch_id)
         fields = batch.fields if batch.operation == "sync" else ("exposure_amt",)
+        sync_filter = batch.operation == "sync" and "filter" in fields
+        color_fields = tuple(field for field in fields if field != "filter")
+        sample_filter = _normalized_filter(batch.sample_filter)
         for item in batch.items:
             try:
                 look, version, filter_settings, raw = self._target_identity(batch, item)
+                warnings = []
                 if batch.operation == "exposure":
                     self._check_exposure_version(batch, version)
+                elif sync_filter:
+                    if _normalized_filter(filter_settings) != sample_filter:
+                        warnings.append("batch.filter_remove" if sample_filter is None else "batch.filter_replace")
+                    if color_fields and self._color_look_differs(batch, look, raw):
+                        warnings.append("batch.look_only_difference")
                 elif self._look_differs(batch, look, filter_settings, raw):
-                    item.warnings = ("batch.look_difference",)
-                if not set(fields) <= COLOR_SYNC_COMPATIBILITY.get((batch.sample_version, version), frozenset()):
+                    warnings.append("batch.look_difference")
+                item.warnings = tuple(warnings)
+                if color_fields and not set(color_fields) <= COLOR_SYNC_COMPATIBILITY.get((batch.sample_version, version), frozenset()):
                     raise ValueError("batch.incompatible_version")
             except ValueError as error:
                 self._fail(item, "failed", str(error), getattr(error, "details", {}))
@@ -316,35 +349,55 @@ class PhotoBatchService:
             batch.save_state, batch.save_error = "failed", written.error.to_dict()
 
     def _candidate(self, batch, session, workflow):
+        fields = ("exposure_amt",) if batch.operation == "exposure" else batch.fields
+        sync_filter = batch.operation == "sync" and "filter" in fields
+        color_fields = tuple(field for field in fields if field != "filter")
+        sample_filter = _normalized_filter(batch.sample_filter)
+        current_filter = _normalized_filter(workflow_stages(workflow).get("filter"))
+        filter_changed = sync_filter and current_filter != sample_filter
+
         color_node = next((node for node in workflow.nodes if self._is_color(node)), None)
-        original = (color_node.params["settings"] if color_node.node_type == "tool" else color_node.params
-                    ) if color_node is not None else ui_to_engine(session.baseline_stage("color_adjust"))
-        sample = copy.deepcopy(batch.sample_ui)
-        fields = batch.fields
-        if batch.operation == "exposure":
-            self._check_exposure_version(batch, color_identity(original)[1])
-            sample = engine_to_ui(original)
-            value = sample["exposure_amt"] + batch.delta
-            if not -300 <= value <= 300:
-                raise BatchValidationError("batch.ev_range", before=f"{sample['exposure_amt'] / 100:+.2f}",
-                                             proposed=f"{value / 100:+.2f}")
-            sample["exposure_amt"] = value
-            fields = ("exposure_amt",)
-        settings = sync_color_settings(original, sample, fields, sample_version=batch.sample_version)
-        if sync_field_values(engine_to_ui(original), fields) == sync_field_values(sample, fields):
+        color_changed, settings = False, None
+        if color_fields:
+            original = (color_node.params["settings"] if color_node.node_type == "tool" else color_node.params
+                        ) if color_node is not None else ui_to_engine(session.baseline_stage("color_adjust"))
+            sample = copy.deepcopy(batch.sample_ui)
+            if batch.operation == "exposure":
+                self._check_exposure_version(batch, color_identity(original)[1])
+                sample = engine_to_ui(original)
+                value = sample["exposure_amt"] + batch.delta
+                if not -300 <= value <= 300:
+                    raise BatchValidationError("batch.ev_range", before=f"{sample['exposure_amt'] / 100:+.2f}",
+                                                 proposed=f"{value / 100:+.2f}")
+                sample["exposure_amt"] = value
+            settings = sync_color_settings(original, sample, color_fields, sample_version=batch.sample_version)
+            color_changed = sync_field_values(engine_to_ui(original), color_fields) != sync_field_values(sample, color_fields)
+
+        if not filter_changed and not color_changed:
             return workflow
-        if color_node is None:
+        if color_changed and color_node is None:
             projection = session.detached()
+            restore_workflow(projection, workflow)
+            if filter_changed:
+                projection.set_stage("filter", copy.deepcopy(sample_filter) if sample_filter is not None else {})
             projection.color_params = engine_to_ui(settings)
             return to_workflow(projection)
+        result = workflow
+        if filter_changed:
+            projection = session.detached()
+            restore_workflow(projection, result)
+            projection.set_stage("filter", copy.deepcopy(sample_filter) if sample_filter is not None else {})
+            result = to_workflow(projection)
+        if not color_changed:
+            return result
         nodes = []
-        for node in workflow.nodes:
+        for node in result.nodes:
             if not self._is_color(node):
                 nodes.append(node)
                 continue
             params = {**copy.deepcopy(node.params), "settings": settings} if node.node_type == "tool" else settings
             nodes.append(WorkflowNode(node.node_id, node.node_type, params, inputs=node.inputs, version=node.version))
-        return WorkflowGraph(nodes=tuple(nodes), edges=workflow.edges, schema_version=workflow.schema_version)
+        return WorkflowGraph(nodes=tuple(nodes), edges=result.edges, schema_version=result.schema_version)
 
     @staticmethod
     def _is_color(node):

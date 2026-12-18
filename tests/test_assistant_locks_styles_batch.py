@@ -509,4 +509,211 @@ def test_style_details_and_fit_rows_display_filter_without_exposure_wb(qapp, tmp
     assert any(tr("assistant.fit.reason.per_photo_correction") in row for row in rows)
 
 
+def _batch_workspace(tmp_path):
+    import time
+    from src.application.core_api import CoreAPI
+    from src.application.edit_sessions import EditSessionService
+    from src.core.draft_store import DraftStore
+
+    core = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    core.tools.lut_assets.directory = tmp_path / "luts"
+    generation, stable_since = core.tools.generation, time.monotonic()
+    while time.monotonic() - stable_since < 0.3:
+        time.sleep(0.05)
+        if core.tools.generation != generation:
+            generation, stable_since = core.tools.generation, time.monotonic()
+    drafts = DraftStore()
+    sessions = EditSessionService(core, drafts, supported_tools=("color_adjust", "filter"))
+    return core, drafts, sessions
+
+
+def _make_photo(path, color=(120, 90, 60)):
+    from PIL import Image
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (64, 48), color).save(path, quality=95)
+    return str(path)
+
+
+def test_batch_sync_filter_end_to_end_preflight_apply_undo_and_missing_lut(tmp_path):
+    from src.application.output_writer import OperationCancellation
+    from src.application.photo_batch import BATCH_SYNC_FIELDS, PhotoBatchService, PhotoSelection
+    from src.core.filters.lut import cube_text, lattice
+    from src.core.tools.color import COLOR_UI_PARAMETERS
+
+    assert BATCH_SYNC_FIELDS[0] == "filter"
+    assert normalize_batch_fields(["filter"]) == ("filter",)
+    assert normalize_batch_fields(["filter", "curves"]) == (
+        "filter", "curves.rgb", "curves.r", "curves.g", "curves.b",
+    )
+
+    core, _drafts, sessions = _batch_workspace(tmp_path)
+    lut_a = core.tools.lut_assets.put(cube_text(lattice(2), "FilmA").encode("utf-8"))
+    lut_b = core.tools.lut_assets.put(cube_text(lattice(2), "WarmB").encode("utf-8"))
+    f_defaults = FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version)
+    film = {**f_defaults, "lut": lut_a, "strength": 60, "grain": 30}
+    warm = {**f_defaults, "lut": lut_b, "strength": 80}
+    c_defaults = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
+
+    p_sample = _make_photo(tmp_path / "sample.jpg")
+    p_t1 = _make_photo(tmp_path / "t1.jpg")
+    p_t2 = _make_photo(tmp_path / "t2.jpg")
+    p_t3 = _make_photo(tmp_path / "t3.jpg")
+
+    def open_session(path):
+        bound = core.bind_source(path).unwrap()
+        created = core.create_bound_session(bound).unwrap()
+        session = sessions.adopt(created, path=path).unwrap()
+        return session, bound
+
+    s_sample, _ = open_session(p_sample)
+    s_sample.color_params = {**c_defaults, "exposure_amt": 100, "contrast_amt": 25}
+    s_sample.set_stage("filter", film)
+    assert s_sample.sync("sample").success
+
+    # t1 无滤镜、无调色节点；t2 有暖调滤镜与曝光 +20；t3 与样片滤镜完全相同
+    s_t1, _ = open_session(p_t1)
+    s_t2, _ = open_session(p_t2)
+    s_t2.color_params = {**c_defaults, "exposure_amt": 20}
+    s_t2.set_stage("filter", warm)
+    assert s_t2.sync("t2").success
+    s_t3, _ = open_session(p_t3)
+    s_t3.set_stage("filter", film)
+    assert s_t3.sync("t3").success
+
+    batches = PhotoBatchService(sessions)
+    sel = PhotoSelection((p_sample, p_t1, p_t2, p_t3), (p_sample, p_t1, p_t2, p_t3), p_sample, 1, 1)
+    ctx = batches.capture(sel)
+    assert ctx["fields"][0] == "filter" and "filter" not in ctx["default_fields"]
+
+    # 1) 仅同步滤镜：预检标出替换，相同的 t3 不标；执行后保留各自曝光，可整批撤销与重做
+    bid = batches.create(ctx["scope"], "sync", fields=["filter"], sample_snapshot=ctx["sample_snapshot"])
+    pre = batches.preflight(bid)
+    assert [item["warnings"] for item in pre["items"]] == [["batch.filter_replace"], ["batch.filter_replace"], []]
+    for index, path in enumerate((p_t1, p_t2, p_t3)):
+        bound = core.bind_source(path).unwrap()
+        batches.apply_item(bid, index, bound, OperationCancellation())
+    done = batches.summary(bid)
+    assert [item["status"] for item in done["items"]] == ["success", "success", "unchanged"]
+    assert s_t1.tool_params["filter"] == film
+    assert s_t2.tool_params["filter"] == film and s_t2.color_params["exposure_amt"] == 20
+
+    for index in range(3):
+        batches.restore_item(bid, index, False, OperationCancellation())
+    assert "filter" not in s_t1.tool_params and s_t2.tool_params["filter"] == warm
+    for index in range(3):
+        batches.restore_item(bid, index, True, OperationCancellation())
+    assert s_t1.tool_params["filter"] == film and s_t2.tool_params["filter"] == film
+
+    # 2) 同时勾滤镜和对比度：先滤镜后调色，原图无调色节点（t1）与有调色节点（t2）都一次写入两项
+    s_t1.set_stage("filter", {})
+    assert s_t1.sync("clear-t1").success
+    ctx2 = batches.capture(sel)
+    bid2 = batches.create(ctx2["scope"], "sync", fields=["filter", "contrast_amt"], sample_snapshot=ctx2["sample_snapshot"])
+    batches.preflight(bid2)
+    for index, path in enumerate((p_t1, p_t2, p_t3)):
+        batches.apply_item(bid2, index, core.bind_source(path).unwrap(), OperationCancellation())
+    assert s_t1.tool_params["filter"] == film and s_t1.color_params["contrast_amt"] == 25 and s_t1.color_params["exposure_amt"] == 0
+    assert s_t2.tool_params["filter"] == film and s_t2.color_params["contrast_amt"] == 25 and s_t2.color_params["exposure_amt"] == 20
+
+    # 3) 样片去掉滤镜后仅勾滤镜：预检标 batch.filter_remove，执行后移除滤镜
+    s_sample.set_stage("filter", {})
+    assert s_sample.sync("remove-sample-filter").success
+    ctx3 = batches.capture(sel)
+    bid3 = batches.create(ctx3["scope"], "sync", fields=["filter"], sample_snapshot=ctx3["sample_snapshot"])
+    pre3 = batches.preflight(bid3)
+    assert all(item["warnings"] == ["batch.filter_remove"] for item in pre3["items"])
+    for index, path in enumerate((p_t1, p_t2, p_t3)):
+        batches.apply_item(bid3, index, core.bind_source(path).unwrap(), OperationCancellation())
+    assert all("filter" not in s.tool_params for s in (s_t1, s_t2, s_t3))
+
+    # 4) 仅勾滤镜时不报调色观感差异；缺 LUT 时建批即报错
+    s_sample.set_stage("filter", {**f_defaults, "lut": "0" * 64, "strength": 50})
+    assert s_sample.sync("missing-lut").success
+    ctx4 = batches.capture(sel)
+    with pytest.raises(ValueError, match="batch.filter_lut_missing"):
+        batches.create(ctx4["scope"], "sync", fields=["filter"], sample_snapshot=ctx4["sample_snapshot"])
+
+    # 5) 仅勾调色不勾滤镜：滤镜不同时仍报 batch.look_difference
+    s_sample.set_stage("filter", film)
+    assert s_sample.sync("restore-film").success
+    ctx5 = batches.capture(sel)
+    bid5 = batches.create(ctx5["scope"], "sync", fields=["contrast_amt"], sample_snapshot=ctx5["sample_snapshot"])
+    pre5 = batches.preflight(bid5)
+    assert pre5["items"][0]["warnings"] == ["batch.look_difference"]
+
+
+def test_batch_dialog_keeps_filter_independent_of_presets_and_shows_remove_count(qapp, tmp_path):
+    from PySide6.QtCore import QObject, QSettings, Qt, Signal
+    from src.i18n import TranslationService, get_translation_service, set_translation_service
+    from src.ui.dialogs.photo_batch_dialog import PhotoBatchDialog
+
+    class _Service:
+        def __init__(self):
+            self.started = False
+            self.warnings = ["batch.filter_remove"]
+
+        def batches(self):
+            return ("b1",)
+
+        def paths(self, _bid):
+            return ("a.jpg", "b.jpg")
+
+        def summary(self, _bid, *, offset=0, limit=50):
+            return {
+                "batch": "b1", "operation": "sync", "total": 2,
+                "counts": {"pending": 2, "preparing": 0, "success": 0, "unchanged": 0,
+                           "conflict": 0, "failed": 0, "cancelled": 0, "skipped": 0},
+                "expired": False, "reference_version": None, "active": False, "started": self.started,
+                "save_state": "pending", "save_error": None, "sample_name": "s.jpg", "offset": 0,
+                "items": [
+                    {"name": "a.jpg", "status": "pending", "error": None, "before_revision": "",
+                     "after_revision": "", "history": "unavailable", "warnings": list(self.warnings), "photo": "b1:0"},
+                    {"name": "b.jpg", "status": "pending", "error": None, "before_revision": "",
+                     "after_revision": "", "history": "unavailable", "warnings": [], "photo": "b1:1"},
+                ][:limit],
+                "has_more": False, "runtime_only": True,
+            }
+
+    class _Runner(QObject):
+        changed = Signal(str)
+        def __init__(self):
+            super().__init__()
+            self.service = _Service()
+
+    previous = get_translation_service()
+    set_translation_service(TranslationService(default_language="zh-CN", fallback_language="en"))
+    settings = QSettings(str(tmp_path / "batch.ini"), QSettings.Format.IniFormat)
+    runner = _Runner()
+    dialog = PhotoBatchDialog(runner, lambda: {}, lambda _p: None, settings=settings)
+    try:
+        # 滤镜在顶部且默认不勾
+        assert dialog._fields.topLevelItem(0) is dialog._field_items["filter"]
+        assert "filter" not in dialog._selected_fields()
+        assert dialog._preset.currentData() == "style"
+
+        # 勾选滤镜后切换预设：保留滤镜勾选
+        dialog._field_items["filter"].setCheckState(0, Qt.CheckState.Checked)
+        assert "filter" in dialog._selected_fields()
+        assert dialog._preset.currentData() == "style"
+        dialog._select_preset(dialog._preset.findData("all"))
+        assert "filter" in dialog._selected_fields()
+        dialog._select_preset(dialog._preset.findData("basic"))
+        assert "filter" in dialog._selected_fields()
+
+        # 保存自定义范围不含 filter
+        dialog._ranges["mine"] = list(dialog._selected_color_fields())
+        assert "filter" not in dialog._ranges["mine"]
+
+        # 开始执行前显示将移除滤镜张数，开始后不再显示
+        dialog.show_batch("b1")
+        assert "将移除 1 张照片的滤镜" in dialog._status.text()
+        runner.service.started = True
+        dialog._refresh()
+        assert "将移除 1 张照片的滤镜" not in dialog._status.text()
+    finally:
+        dialog.deleteLater()
+        set_translation_service(previous)
+
+
+
 

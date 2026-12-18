@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QInputDialog, QLabel, QL
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_XL, px
 from ...utils.app_info import APP_NAME
+from ...application.photo_batch import BATCH_SYNC_FIELDS
 from ...core.tools.color import COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS
 from ..base_window import BaseDialog
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
@@ -59,14 +60,14 @@ class PhotoBatchDialog(BaseDialog):
         self._fields.setObjectName("batchFieldList")
         self._fields.setHeaderHidden(True)
         self._field_items = {}
-        for field in COLOR_SYNC_FIELDS:
+        for field in BATCH_SYNC_FIELDS:
             item = QTreeWidgetItem(self._fields)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(0, Qt.CheckState.Unchecked)
             self._field_items[field] = item
         saved = self._settings.value("fields", list(COLOR_STYLE_FIELDS))
         self._set_fields(saved if isinstance(saved, list) else list(COLOR_STYLE_FIELDS))
-        if set(self._selected_fields()) == set(COLOR_STYLE_FIELDS):
+        if set(self._selected_color_fields()) == set(COLOR_STYLE_FIELDS):
             self._preset.setCurrentIndex(1)
         layout.addWidget(self._fields, 2)
         operations = QGridLayout()
@@ -153,6 +154,9 @@ class PhotoBatchDialog(BaseDialog):
     def _selected_fields(self):
         return tuple(field for field, item in self._field_items.items() if item.checkState(0) == Qt.CheckState.Checked)
 
+    def _selected_color_fields(self):
+        return tuple(field for field in self._selected_fields() if field != "filter")
+
     def _set_fields(self, fields):
         for field, item in self._field_items.items():
             item.setCheckState(0, Qt.CheckState.Checked if field in fields else Qt.CheckState.Unchecked)
@@ -163,7 +167,7 @@ class PhotoBatchDialog(BaseDialog):
     def _input_changed(self, *_):
         key = self._preset.currentData()
         preset = self._preset_fields(key)
-        if preset is not None and set(preset) != set(self._selected_fields()):
+        if preset is not None and set(preset) != set(self._selected_color_fields()):
             self._preset.setCurrentIndex(0)
         if self._prepared_signature != self._signature():
             self._prepared_signature = None
@@ -173,7 +177,9 @@ class PhotoBatchDialog(BaseDialog):
         key = self._preset.itemData(index)
         fields = self._preset_fields(key)
         if fields is not None:
-            self._set_fields(fields)
+            selected = (("filter",) if "filter" in self._selected_fields() else ()) + tuple(
+                field for field in fields if field != "filter")
+            self._set_fields(selected)
             self._preset.setCurrentIndex(self._preset.findData(key))
 
     def _preset_fields(self, key):
@@ -181,7 +187,7 @@ class PhotoBatchDialog(BaseDialog):
             return None
         return (COLOR_STYLE_FIELDS if key == "style" else tuple(field for field in COLOR_SYNC_FIELDS
             if field not in COLOR_STYLE_FIELDS) if key == "basic" else COLOR_SYNC_FIELDS if key == "all"
-            else self._ranges[key.removeprefix("custom:")])
+            else tuple(field for field in self._ranges[key.removeprefix("custom:")] if field != "filter"))
 
     def _remember_range(self):
         name, accepted = QInputDialog.getText(self, self._tr("batch.save_range"), self._tr("batch.range_name"))
@@ -189,7 +195,7 @@ class PhotoBatchDialog(BaseDialog):
             name = name.strip()
             if name not in self._ranges:
                 self._preset.addItem(name, "custom:" + name)
-            self._ranges[name] = list(self._selected_fields())
+            self._ranges[name] = list(self._selected_color_fields())
             self._settings.setValue("ranges", json.dumps(self._ranges, ensure_ascii=False))
 
     def _prepare(self, operation):
@@ -255,9 +261,15 @@ class PhotoBatchDialog(BaseDialog):
         self._batches.setCurrentIndex(self._batches.findData(self._batch))
         paths = service.paths(self._batch)
         result = service.summary(self._batch, limit=len(paths))
-        skipped = self._tr("batch.skipped_count", count=result["counts"]["skipped"]) if result["counts"].get("skipped") else ""
-        self._status.setText(self._tr("batch.summary", **result["counts"]) + (" · " + skipped if skipped else "") + " · " +
-                             self._tr("batch.save." + result["save_state"]))
+        parts = [self._tr("batch.summary", **result["counts"])]
+        if result["counts"].get("skipped"):
+            parts.append(self._tr("batch.skipped_count", count=result["counts"]["skipped"]))
+        removing = (sum("batch.filter_remove" in item.get("warnings", ()) for item in result["items"])
+                    if not result["started"] else 0)
+        if removing:
+            parts.append(self._tr("batch.filter_remove_count", count=removing))
+        parts.append(self._tr("batch.save." + result["save_state"]))
+        self._status.setText(" · ".join(parts))
         selected_row = max(0, self._results.indexOfTopLevelItem(self._results.currentItem()))
         scroll_position = self._results.verticalScrollBar().value()
         self._results.clear()
@@ -307,7 +319,8 @@ class PhotoBatchDialog(BaseDialog):
         channels = {"rgb": "rgb", "r": "red", "g": "green", "b": "blue"}
         for field, item in self._field_items.items():
             parts = field.split(".")
-            text = (self._tr("color_adjust.curves." + channels[parts[1]]) + " · " + self._tr("color_adjust.group.curves")
+            text = (self._tr("assistant.filter.row") if field == "filter"
+                    else self._tr("color_adjust.curves." + channels[parts[1]]) + " · " + self._tr("color_adjust.group.curves")
                     if parts[0] == "curves" else self._tr("color_adjust.mixer." + parts[1]) + " · " +
                     self._tr("color_adjust.mixer." + parts[2]) if parts[0] == "color_mixer"
                     else self._tr(_FIELD_LABELS[field]))

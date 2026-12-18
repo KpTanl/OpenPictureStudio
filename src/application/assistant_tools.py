@@ -9,6 +9,7 @@ import copy
 import json
 import math
 from .assistant_images import MIN_REGION_SIDE, OBSERVATION_IMAGE_LIMIT
+from .photo_batch import BATCH_SYNC_FIELDS
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -465,12 +466,12 @@ AGENT_TOOLS = {tool.name: tool for tool in (
               "Ask request_input when the requested scope is unclear; never infer whole-library permission.",
               _object({"offset": {"type": "integer", "minimum": 0},
                        "limit": {"type": "integer", "minimum": 1, "maximum": 100}})),
-    AgentTool("sync_batch_adjustments", "For an explicit user request, copy the fixed sample_photo's selected global fields to the captured scope. "
+    AgentTool("sync_batch_adjustments", "For an explicit user request, copy the fixed sample_photo's selected global fields (and optionally filter) to the captured scope. "
               "Excludes the sample itself. Omitted fields and each target's masks, crop, beauty, look and effect versions remain. "
-              "Waits for actual per-photo commits and draft save results. No automatic bulk image sharing.",
+              "Respects each target photo's locks. Waits for actual per-photo commits and draft save results. No automatic bulk image sharing.",
               _object({"scope": {"type": "string", "minLength": 1}, "sample_snapshot": {"type": "string", "minLength": 1},
-                       "fields": {"type": "array", "minItems": 1, "maxItems": len(COLOR_SYNC_FIELDS),
-                                  "items": {"type": "string", "enum": [*COLOR_SYNC_FIELDS, "curves", "color_mixer"]}},
+                       "fields": {"type": "array", "minItems": 1, "maxItems": len(BATCH_SYNC_FIELDS),
+                                  "items": {"type": "string", "enum": [*BATCH_SYNC_FIELDS, "curves", "color_mixer"]}},
                        "range": {"type": "string", "enum": ["selected", "filtered"]}},
                       ("scope", "sample_snapshot", "fields")), writes=True),
     AgentTool("adjust_batch_exposure", "For an explicit user request, add the same EV delta to each captured target's current exposure. "

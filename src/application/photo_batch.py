@@ -4,7 +4,7 @@ import copy
 import os
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..core.contracts import WorkflowGraph, WorkflowNode
 from ..core.contracts.result import CoreOperationError
@@ -12,6 +12,7 @@ from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_ide
                                 exposure_centiev, normalize_sync_fields, sync_color_settings, sync_field_values,
                                 COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
 from ..core.tools.filter import FILTER_PARAMETERS, is_empty as is_empty_filter
+from .assistant_models import photo_object_key
 from .workflow_mapping import restore_workflow, to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
 
@@ -58,6 +59,7 @@ class BatchItem:
     draft_version: int | None = None
     undone: bool = False
     warnings: tuple[str, ...] = ()
+    blocked: tuple[str, ...] = ()
     before_hash: str = ""
     render_contract: str = ""
     captured_source_hash: str = ""
@@ -90,6 +92,7 @@ class PhotoBatch:
     expired: bool = False
     sample_filter: dict | None = None
     sample_raw: bool = False
+    locks: dict = field(default_factory=dict)
 
 
 class PhotoBatchService:
@@ -146,7 +149,7 @@ class PhotoBatchService:
         return state.success and state.data.state_version == context["sample_state"]
 
     def create(self, scope, operation, *, fields=(), delta_ev=0, range_kind="selected",
-               sample_snapshot=None, origin="manual"):
+               sample_snapshot=None, origin="manual", locks=None):
         context = self._contexts.get(scope)
         if context is None:
             raise ValueError("batch.scope_expired")
@@ -176,11 +179,12 @@ class PhotoBatchService:
             if session is not None:
                 self._capture_item(item, session)
             items.append(item)
+        lock_snapshot = {key: tuple(items) for key, items in locks.items() if items} if locks else {}
         batch = PhotoBatch(uuid.uuid4().hex, operation, tuple(items), copy.deepcopy(context["sample_ui"]),
                            context["sample_version"], context["sample_name"], tuple(fields), delta, origin,
                            tool_generation=self.core.tools.generation, raw_display_mode=context["raw"],
                            non_raw_display_mode=context["non_raw"], sample_filter=copy.deepcopy(context["sample_filter"]),
-                           sample_raw=context["sample_raw"])
+                           sample_raw=context["sample_raw"], locks=lock_snapshot)
         if operation == "exposure":
             # 曝光增减与样板无关：以本批目标中张数最多的处理版本为参照（并列取较新），其余逐张跳过
             versions = []
@@ -329,7 +333,17 @@ class PhotoBatchService:
             return self._fail(item, "failed", "studio.project_read_only")
         try:
             if item.candidate is None:
-                item.candidate = self._candidate(batch, session, current.data.draft_workflow)
+                target_locks = ()
+                if batch.locks:
+                    key = photo_object_key(
+                        document_id=current.data.document_id,
+                        source_hash=item.source.file_hash if item.source else "",
+                        path=item.path,
+                        project_path=session.project_path,
+                    )
+                    target_locks = batch.locks.get(key, ())
+                item.candidate = self._candidate(batch, session, current.data.draft_workflow,
+                                                 item=item, target_locks=target_locks)
         except ValueError as error:
             return self._fail(item, "failed", str(error), getattr(error, "details", {}))
         return True
@@ -348,8 +362,31 @@ class PhotoBatchService:
         else:
             batch.save_state, batch.save_error = "failed", written.error.to_dict()
 
-    def _candidate(self, batch, session, workflow):
+    def _candidate(self, batch, session, workflow, *, item=None, target_locks=()):
         fields = ("exposure_amt",) if batch.operation == "exposure" else batch.fields
+        blocked = ()
+        if target_locks:
+            from .assistant_tools import LOCKS, lock_of
+            writable, hit = [], set()
+            for field_name in fields:
+                lock = lock_of(field_name, target_locks)
+                if lock is not None:
+                    hit.add(lock)
+                else:
+                    writable.append(field_name)
+            fields = tuple(writable)
+            blocked = tuple(lock for lock in LOCKS if lock in hit)
+        if item is not None:
+            item.blocked = blocked
+            dropped = set()
+            if "filter" in blocked:
+                dropped.update(("batch.filter_replace", "batch.filter_remove"))
+            if blocked and not any(field_name != "filter" for field_name in fields):
+                dropped.update(("batch.look_difference", "batch.look_only_difference"))
+            if dropped:
+                item.warnings = tuple(warning for warning in item.warnings if warning not in dropped)
+        if not fields:
+            return workflow
         sync_filter = batch.operation == "sync" and "filter" in fields
         color_fields = tuple(field for field in fields if field != "filter")
         sample_filter = _normalized_filter(batch.sample_filter)
@@ -458,7 +495,7 @@ class PhotoBatchService:
                 history = "unavailable"
             items.append({"name": os.path.basename(item.path), "status": item.status, "error": item.error,
                           "before_revision": item.before_revision, "after_revision": item.after_revision,
-                          "history": history, "warnings": list(item.warnings),
+                          "history": history, "warnings": list(item.warnings), "blocked": list(item.blocked),
                           "photo": batch.id + ":" + str(offset + len(items))})
         return {"batch": batch.id, "operation": batch.operation, "total": len(batch.items), "counts": counts,
                 "expired": batch.expired,
@@ -543,6 +580,19 @@ class PhotoBatchService:
         session.refresh()
         state = self.core.get_session(session.core_id).unwrap()
         return state, session.snapshot(), session.project_path
+
+    def sample_filter(self, scope):
+        context = self._contexts.get(scope)
+        if context is None:
+            raise ValueError("batch.scope_expired")
+        if not context["sample_snapshot"]:
+            return None
+        raw = context["sample_filter"]
+        if not raw:
+            return None
+        from .assistant_tools import filter_entries
+        from .filter_library import describe_filter
+        return describe_filter(raw, filter_entries())
 
     def sample_values(self, scope, *, offset=0, limit=20):
         context = self._contexts.get(scope)

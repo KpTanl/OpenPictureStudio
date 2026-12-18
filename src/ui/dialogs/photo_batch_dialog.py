@@ -12,6 +12,7 @@ from ...core.tools.color import COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS
 from ..base_window import BaseDialog
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
+from ..widgets.assistant_transcript import lock_names
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
 
 _FIELD_LABELS = {spec.key: spec.label_key for spec in WB_SLIDER_DEFS + TONE_SLIDER_DEFS + PRESENCE_SLIDER_DEFS}
@@ -275,10 +276,15 @@ class PhotoBatchDialog(BaseDialog):
         self._results.clear()
         for index, item in enumerate(result["items"]):
             error = item["error"]
+            if error:
+                reason = self._tr(error["message_key"], **error.get("details", {}))
+            else:
+                notes = [self._tr(key) for key in item.get("warnings", ())]
+                if item.get("blocked"):
+                    notes.append(self._tr("assistant.lock.blocked", items=lock_names(item["blocked"], self._tr)))
+                reason = " · ".join(notes)
             row = QTreeWidgetItem(self._results, [f"{index + 1}. {item['name']}",
-                self._tr("batch.status." + item["status"]), self._tr("batch.history." + item["history"]),
-                self._tr(error["message_key"], **error.get("details", {})) if error else
-                " · ".join(self._tr(key) for key in item.get("warnings", ()))])
+                self._tr("batch.status." + item["status"]), self._tr("batch.history." + item["history"]), reason])
             row.setToolTip(0, paths[index])
         if self._results.topLevelItemCount():
             self._results.setCurrentItem(self._results.topLevelItem(min(selected_row, len(paths) - 1)))

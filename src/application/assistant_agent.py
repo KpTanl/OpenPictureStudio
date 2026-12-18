@@ -514,7 +514,14 @@ class AssistantAgentRuntime:
             if writing:
                 run.phase = "applying"
                 self._publish()
-            result = await service.batch_provider(name, values, run.batch_context,
+            payload_values = dict(values)
+            if name in ("sync_batch_adjustments", "adjust_batch_exposure"):
+                payload_values["_locks"] = {
+                    key.removeprefix("locks:"): [lock for lock in LOCKS if lock in items]
+                    for key, items in service.store.settings_by_prefix("locks:").items()
+                    if isinstance(items, list)
+                }
+            result = await service.batch_provider(name, payload_values, run.batch_context,
                 is_cancelled=lambda: run.cancelled.is_set() or run.goal_version != version,
                 progress=progress)
             photo = result.pop("_photo", None)

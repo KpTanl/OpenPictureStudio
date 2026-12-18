@@ -90,6 +90,7 @@ class AssistantBatchBridge(QObject):
                 if not context:
                     raise ValueError("batch.scope_expired")
                 result = service.context(context["scope"])
+                result["sample_filter"] = service.sample_filter(context["scope"])
                 result["sample_parameters"] = service.sample_values(context["scope"], offset=values.get("offset", 0),
                                                                        limit=values.get("limit", 20))
                 result["recent_batches"] = [service.summary(identity, limit=0) for identity in service.batches()[-16:]]
@@ -120,7 +121,8 @@ class AssistantBatchBridge(QObject):
                 batch_id = service.create(values["scope"],
                     "sync" if operation == "sync_batch_adjustments" else "exposure",
                     fields=values.get("fields", ()), delta_ev=values.get("delta_ev", 0),
-                    range_kind=range_kind, sample_snapshot=values.get("sample_snapshot"), origin="agent")
+                    range_kind=range_kind, sample_snapshot=values.get("sample_snapshot"), origin="agent",
+                    locks=values.get("_locks"))
                 service.preflight(batch_id)
                 action = "apply"
             else:
@@ -262,4 +264,4 @@ class AssistantBatchBridge(QObject):
             photo_object_key(document_id=state.document_id, source_hash=source.file_hash,
                              path=source.path, project_path=project_path),
             os.path.basename(source.path), state.document_id, source.file_hash, state.current_revision.revision_id,
-            *size, beauty=params["beauty"], tools={"beauty": "resources"})
+            *size, beauty=params["beauty"], filter=params["tools"].get("filter") or {}, tools={"beauty": "resources"})

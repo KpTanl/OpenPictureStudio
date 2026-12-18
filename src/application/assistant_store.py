@@ -57,6 +57,16 @@ class AssistantStore:
         with self.database:
             self.database.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, _json(value)))
 
+    def settings_by_prefix(self, prefix: str) -> dict:
+        if not prefix:
+            return {}
+        upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+        rows = self.database.execute(
+            "SELECT key, value FROM settings WHERE key >= ? AND key < ?",
+            (prefix, upper),
+        ).fetchall()
+        return {key: json.loads(value) for key, value in rows}
+
     def migrate(self) -> str:
         if self.setting("legacy_migrated", False):
             return ""

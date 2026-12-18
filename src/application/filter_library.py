@@ -21,7 +21,7 @@ import numpy as np
 from ..core.filters.lut import MAX_BYTES, LutError, cube_text, lattice
 from ..core.filters.pack import SEGMENTS
 from ..core.project.project_store import atomic_write
-from ..core.tools.filter import FILTER_PARAMETERS
+from ..core.tools.filter import FILTER_PARAMETERS, is_empty
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,19 @@ def based_on(entries, settings, chosen=None):
     """这组参数用的是哪个滤镜的 LUT，有几个时先认点选的 chosen；没用 LUT 或滤镜已经删掉时为 None。"""
     return min((entry for entry in entries if settings["lut"] and entry.settings["lut"] == settings["lut"]),
                key=lambda entry: entry.entry_id != chosen, default=None)
+
+
+def describe_filter(settings, entries):
+    """描述一组滤镜参数：条目 ID、名称、是否内置、强度、是否手调过；没有滤镜时为 None。"""
+    if not settings:
+        return None
+    params = {**FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version), **settings}
+    if is_empty(params):
+        return None
+    exact = selected(entries, params)
+    source = exact or based_on(entries, params)
+    return {"entry": source.entry_id if source else None, "name": source.name if source else None,
+            "builtin": bool(source and source.builtin), "strength": params["strength"], "modified": exact is None}
 
 
 def _settings(value):

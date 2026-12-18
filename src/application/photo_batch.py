@@ -15,6 +15,10 @@ from .workflow_mapping import to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
 
 
+def normalize_batch_fields(fields):
+    return normalize_sync_fields(fields)
+
+
 @dataclass(frozen=True)
 class PhotoSelection:
     selected: tuple[str, ...]
@@ -138,7 +142,7 @@ class PhotoBatchService:
         if operation == "sync":
             if not context["sample_snapshot"] or sample_snapshot != context["sample_snapshot"]:
                 raise ValueError("batch.sample_expired")
-            fields = normalize_sync_fields(fields)
+            fields = normalize_batch_fields(fields)
             paths = tuple(path for path in paths if self.sessions.key(path) != self.sessions.key(selection.active))
         delta = exposure_centiev(delta_ev) if operation == "exposure" else 0
         if not paths:

@@ -12,7 +12,6 @@ Features:
 from __future__ import annotations
 
 import copy
-import hashlib
 from dataclasses import replace
 from datetime import datetime
 import json
@@ -42,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from ..application.studio_service import STUDIO_PREVIEW_MAX_DIMENSION, StudioRenderService, comparison_workflow
 from ..application.agent_service import AgentService
-from ..application.assistant_models import AssistantContext
+from ..application.assistant_models import AssistantContext, photo_object_key
 from ..application.audit import AuditLog
 from ..application.services import ExportRequest
 from ..application.result_types import CoreOperationError, CoreResult, ErrorCode, SourceChangedError
@@ -3399,10 +3398,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         source = state.data.active_source
         identity = self.core.source_identity(self.session.core_id)
         digest = identity.file_hash if identity else source.file_hash
-        if self.session.project_path:
-            key = "project:" + state.data.document_id
-        else:
-            key = "source:" + (digest or hashlib.sha256(os.path.normcase(os.path.abspath(source.path)).encode("utf-8")).hexdigest())
+        key = photo_object_key(document_id=state.data.document_id, source_hash=digest,
+                               path=source.path, project_path=self.session.project_path)
         return key, os.path.basename(self.session.project_path or source.path)
 
     def assistant_history_impact(self, affected):

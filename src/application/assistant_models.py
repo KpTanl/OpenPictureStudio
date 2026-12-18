@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -236,6 +238,14 @@ class AssistantContext:
                 "source_hash": self.source_hash, "revision_id": self.revision_id, "session_id": self.session_id,
                 "state_version": self.state_version, "workflow_hash": self.workflow.workflow_hash(),
                 "width": self.width, "height": self.height}
+
+
+def photo_object_key(*, document_id: str = "", source_hash: str = "", path: str = "", project_path=None) -> str:
+    """照片的稳定标识：项目用文档 ID，其余用源文件摘要（缺摘要时按路径）。"""
+    if project_path:
+        return "project:" + document_id
+    digest = source_hash or (hashlib.sha256(os.path.normcase(os.path.abspath(path)).encode("utf-8")).hexdigest() if path else "")
+    return "source:" + digest if digest else ""
 
 
 def context_matches(photo: AssistantContext, session) -> bool:

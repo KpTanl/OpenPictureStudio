@@ -250,7 +250,7 @@ class AssistantBatchBridge(QObject):
             update(identity)
 
     def _photo_context(self, reference):
-        from ...application.assistant_models import AssistantContext
+        from ...application.assistant_models import AssistantContext, photo_object_key
         from ...core.tools.color import COLOR_UI_PARAMETERS
         state, params, project_path = self.runner.service.photo_snapshot(reference)
         size = self.runner.service.core.source_size(state.session_id)
@@ -259,6 +259,7 @@ class AssistantBatchBridge(QObject):
         source = state.active_source
         return AssistantContext(state.session_id, state.state_version,
             {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **params["color"]}, state.draft_workflow,
-            "project:" + state.document_id if project_path else "source:" + source.file_hash,
+            photo_object_key(document_id=state.document_id, source_hash=source.file_hash,
+                             path=source.path, project_path=project_path),
             os.path.basename(source.path), state.document_id, source.file_hash, state.current_revision.revision_id,
             *size, beauty=params["beauty"], tools={"beauty": "resources"})

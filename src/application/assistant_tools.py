@@ -224,18 +224,16 @@ class FilterTool(AssistantTool):
 
     def current(self, state: Mapping) -> dict:
         """当前是哪个滤镜（手调过的认它的来源）和强度；没有滤镜时两项都是 None。"""
-        params = {**self.contract.defaults(self.contract.version), **state}
-        if is_empty(params):
+        from .filter_library import describe_filter
+        info = describe_filter(state, filter_entries())
+        if info is None:
             return {"filter": None, "strength": None}
-        from .filter_library import based_on, selected
-        entries = filter_entries()
-        exact = selected(entries, params)
-        source = exact or based_on(entries, params)
-        described = {"id": source.entry_id if source else None, "name": source.name if source else None,
-                     "builtin": bool(source and source.builtin), "modified": exact is None}
-        if source is not None and source.builtin:
-            described["label"] = filter_label(source)
-        return {"filter": described, "strength": params["strength"]}
+        described = {"id": info["entry"], "name": info["name"],
+                     "builtin": info["builtin"], "modified": info["modified"]}
+        if info["builtin"] and info["name"]:
+            from ..i18n.translation_service import tr
+            described["label"] = tr(info["name"])
+        return {"filter": described, "strength": info["strength"]}
 
     def written(self, state: Mapping) -> dict:
         return {**self.contract.defaults(self.contract.version), **state}
@@ -820,13 +818,36 @@ class LockedError(ValueError):
         self.details = {"locked": list(items)}
 
 
+def _lock_prefixes(lock: str) -> tuple[str, ...]:
+    tool, keys = LOCKS[lock]
+    if tool == "color":
+        return keys or ("color",)
+    if keys is None or set(keys) >= TOOLS[tool].ranges.keys():
+        return (tool,)
+    return tuple(f"{tool}.{key}" for key in keys)
+
+
+def lock_paths(locks) -> tuple[str, ...]:
+    """锁定项对应的参数路径前缀，供拟合与风格套用作保留参数。"""
+    return tuple(path for lock in LOCKS if lock in locks for path in _lock_prefixes(lock))
+
+
+def lock_of(path: str, locks) -> str | None:
+    """反查一个参数路径属于哪个已锁定项；未锁定时返回 None。"""
+    for lock in LOCKS:
+        if lock not in locks:
+            continue
+        if any(path == prefix or path.startswith(prefix + ".") for prefix in _lock_prefixes(lock)):
+            return lock
+    return None
+
+
 def _lock_value(states: Mapping, lock: str):
     tool, keys = LOCKS[lock]
-    contract = TOOLS[tool].contract
-    state = {**contract.defaults(contract.version), **(states.get(tool) or {})}
+    state = TOOLS[tool].written(states.get(tool) or {})
     if keys is None:
-        return None if is_empty(state) else state
-    return {key: curve_channels(state.get(key)) if key == "curves" else state.get(key) for key in keys}
+        return None if tool == "filter" and is_empty(state) else state
+    return {key: state.get(key) for key in keys}
 
 
 def photo_states(photo) -> dict:

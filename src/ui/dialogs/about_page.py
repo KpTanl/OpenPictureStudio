@@ -39,7 +39,6 @@ class AboutPage(QWidget, ThemedI18nMixin):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(px(SPACING_LG))

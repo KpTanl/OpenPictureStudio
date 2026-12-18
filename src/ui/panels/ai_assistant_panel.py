@@ -90,7 +90,6 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         self._comparison_loading = False
         self._submitted_text, self._draft_pending = None, None
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         self.setObjectName("aiAssistantPanel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._draft_timer = QTimer(self)

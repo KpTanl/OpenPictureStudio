@@ -35,7 +35,6 @@ class ModelSelector(QWidget, ThemedI18nMixin):
         self._readiness = READY
         self._missing = ""
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(px(SPACING_SM))

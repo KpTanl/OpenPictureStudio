@@ -107,10 +107,6 @@ class FileAssociationPage(QWidget, ThemedI18nMixin):
         self._item_widgets: dict[str, FormatItemWidget] = {}
         self._current_filter = "all"
         self._init_themed_i18n()
-        # 销毁时退订翻译服务；回调不能是本对象的方法，销毁时它已经不会被调用
-        service, callback = self.translation_service, self._on_language_changed
-        if service:
-            self.destroyed.connect(lambda: service.remove_observer(callback))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

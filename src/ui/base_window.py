@@ -293,11 +293,6 @@ class BaseDialog(_TitledWindow, QDialog):
 
         self._setup_icon()
 
-        if self.translation_service:
-            # 没有经过 done() 或关闭就被销毁时（如嵌在别的界面里）同样退订
-            service, callback = self.translation_service, self._on_language_changed
-            self.destroyed.connect(lambda: service.remove_observer(callback))
-
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------

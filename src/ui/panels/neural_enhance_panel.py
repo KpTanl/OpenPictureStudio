@@ -67,7 +67,6 @@ class AIEnhancePanel(BaseToolPanel):
         self._params = self._default_model_params()
         super().__init__(image_path, parent, edit_state_store=edit_state_store, **services)
         self._sync_ui_from_params()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         if self._owned_runtime is not None:
             self.destroyed.connect(self._owned_runtime.close)
         self.load_panel_source(image_path)

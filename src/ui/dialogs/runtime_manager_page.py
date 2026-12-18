@@ -25,7 +25,6 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
         self._libraries = ()
         self._detail_key = ""
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._page = ManagementPage(self)

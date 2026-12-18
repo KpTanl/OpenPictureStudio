@@ -11,6 +11,9 @@ class ThemedI18nMixin:
         self.translation_service = get_translation_service()
         if self.translation_service:
             self.translation_service.add_observer(self._on_language_changed)
+            # 销毁时退订。回调不能是本对象的方法：对象销毁时，接在它自己 destroyed 上的方法不会被调用
+            service, callback = self.translation_service, self._on_language_changed
+            self.destroyed.connect(lambda: service.remove_observer(callback))
         self._theme_subscribed = False
         self._subscribe_theme_manager()
 

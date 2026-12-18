@@ -36,7 +36,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self._discoveries, self._discovery_signature = {}, None
         self._addition, self._focus_model = None, False
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(500)

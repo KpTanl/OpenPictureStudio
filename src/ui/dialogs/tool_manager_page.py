@@ -153,7 +153,6 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
         self._refreshing = False
         self._requested_tool = tool_id
         self._init_themed_i18n()
-        self.destroyed.connect(self._cleanup_themed_i18n)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._tool_page = ManagementPage(self)

@@ -75,3 +75,101 @@ def test_normalize_batch_fields_delegates_color_fields():
     assert normalize_batch_fields(list(COLOR_SYNC_FIELDS)) == COLOR_SYNC_FIELDS
     with pytest.raises(ValueError, match="batch.invalid_fields"):
         normalize_batch_fields([])
+
+
+def test_six_locks_cover_all_assistant_tools_and_ignore_non_ai_fields():
+    from src.application.assistant_context import AssistantContextBuilder
+    from src.application.assistant_models import AssistantContext, AssistantModel, context_defaults
+    from src.application.assistant_tools import BEAUTY, COLOR, drop_locked, lock_summary, pin_locked
+    from src.core.tools.color import COLOR_UI_PARAMETERS
+
+    assert list(LOCKS) == ["exposure", "white_balance", "curves", "other_color", "beauty", "filter"]
+    assert set(LOCKS["other_color"][1]) == (set(COLOR.ranges) | {"color_mixer"}) - {
+        "exposure_amt", "temperature", "tint", "curves",
+    }
+    assert LOCKS["beauty"][1] == tuple(BEAUTY.ranges)
+    assert "face_locator_model" not in LOCKS["beauty"][1]
+
+    # None 混色器与全零混色器等价，不含人脸模型字段误报
+    assert locked_changes(
+        {"color": {"color_mixer": None}},
+        {"color": {"color_mixer": mixer_values(None)}},
+        ["other_color"],
+    ) == []
+    assert locked_changes(
+        {"color": {"color_mixer": None}},
+        {"color": {"color_mixer": {**mixer_values(None), "orange": {"hue": 0, "sat": 10, "lum": 0}}}},
+        ["other_color"],
+    ) == ["other_color"]
+    assert locked_changes(
+        {"beauty": {}},
+        {"beauty": {"face_locator_model": "mediapipe"}},
+        ["beauty"],
+    ) == []
+    assert locked_changes(
+        {"beauty": {"face_locator_model": "mediapipe"}},
+        {"beauty": {"face_locator_model": "mediapipe", "skin_smooth": 25}},
+        ["beauty"],
+    ) == ["beauty"]
+
+    # lock_paths / lock_of 覆盖全部六项
+    assert "color_mixer" in lock_paths(["other_color"])
+    assert "contrast_amt" in lock_paths(["other_color"])
+    assert lock_paths(["beauty"]) == ("beauty",)
+    assert lock_of("color_mixer.orange.sat", ["other_color"]) == "other_color"
+    assert lock_of("vibrance_amt", ["other_color"]) == "other_color"
+    assert lock_of("beauty.skin_smooth", ["beauty"]) == "beauty"
+    assert lock_of("beauty", ["beauty"]) == "beauty"
+
+    # drop_locked 与 pin_locked 保留人脸模型字段
+    kept, blocked = drop_locked(
+        {"color": {"exposure_amt": 10, "contrast_amt": 15}, "beauty": {"skin_smooth": 20}},
+        ["other_color", "beauty"],
+    )
+    assert kept == {"color": {"exposure_amt": 10}} and blocked == ["other_color", "beauty"]
+
+    class _W:
+        nodes = ()
+        def workflow_hash(self):
+            return "h"
+
+    defaults = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
+    base = AssistantContext("s", 1, {**defaults, "contrast_amt": 20}, _W(), "source:x", "x.jpg",
+                            beauty={"face_locator_model": "custom", "skin_smooth": 40})
+    source = AssistantContext("s", 1, {**defaults, "contrast_amt": 5}, _W(), "source:x", "x.jpg",
+                              beauty={"skin_smooth": 10})
+    pinned = pin_locked(base, source, ["other_color", "beauty"])
+    assert pinned.color["contrast_amt"] == 5
+    assert pinned.beauty["skin_smooth"] == 10 and pinned.beauty["face_locator_model"] == "custom"
+
+    # 上下文说明由 LOCKS 表生成
+    summary = lock_summary(["other_color", "beauty"])
+    assert "other_color is " in summary and "color_mixer" in summary and "beauty.skin_smooth" in summary
+    built = AssistantContextBuilder().build(
+        [{"id": "u", "role": "user", "text": "调整", "status": "completed"}],
+        {"context": {**context_defaults(), "image": False}, "context_start": ""},
+        AssistantModel(connection_id="c", model="m", tool_calling=True),
+        source, language="zh-CN", mode="agent", locks=["other_color", "beauty"],
+    )
+    assert built["data"]["locked"] == ["other_color", "beauty"]
+    assert summary in built["instructions"]
+
+
+def test_composer_lock_menu_lists_six_locks_and_hides_in_batch_scope(qapp):
+    from src.i18n import TranslationService
+    from src.ui.widgets.assistant_composer import AssistantComposer
+
+    tr = TranslationService(default_language="zh-CN", fallback_language="en").translate
+    composer = AssistantComposer()
+    try:
+        composer.set_state({"conversation": {"id": "c1", "preferences": {}}, "photo": "source:1",
+                            "locks": ["other_color", "beauty"], "models": [], "connections": [], "messages": []}, tr)
+        assert composer.lock.isVisibleTo(composer)
+        assert composer.lock.text() == tr("assistant.lock.count", count=2)
+        composer._select_scope("selected")
+        assert not composer.lock.isVisibleTo(composer)
+        composer._select_scope("current")
+        assert composer.lock.isVisibleTo(composer)
+    finally:
+        composer.deleteLater()
+

@@ -1891,6 +1891,8 @@
   "assistant.lock.exposure": "曝光",
   "assistant.lock.white_balance": "白平衡",
   "assistant.lock.curves": "曲线",
+  "assistant.lock.other_color": "其他调色",
+  "assistant.lock.beauty": "美颜",
   "assistant.lock.filter": "滤镜",
   "assistant.lock.separator": "、",
   "assistant.lock.blocked": "已锁定，未修改：{items}",

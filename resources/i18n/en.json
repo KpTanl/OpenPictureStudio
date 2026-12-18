@@ -1891,6 +1891,8 @@
   "assistant.lock.exposure": "Exposure",
   "assistant.lock.white_balance": "White balance",
   "assistant.lock.curves": "Curves",
+  "assistant.lock.other_color": "Other color",
+  "assistant.lock.beauty": "Beauty",
   "assistant.lock.filter": "Filter",
   "assistant.lock.separator": ", ",
   "assistant.lock.blocked": "Locked, not changed: {items}",

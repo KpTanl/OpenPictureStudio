@@ -805,9 +805,18 @@ def with_states(photo, states: Mapping):
     return replace(photo, **{tool: copy.deepcopy(states[tool]) for tool in TOOLS if tool in states})
 
 
+_OTHER_COLOR_KEYS = tuple(key for key in (*COLOR.ranges, *COLOR.nested)
+                          if key not in ("exposure_amt", "temperature", "tint", "curves"))
+
 # 锁定项：{锁定 ID: (工具, 参数)}；参数为 None 时锁整个工具
-LOCKS = {"exposure": ("color", ("exposure_amt",)), "white_balance": ("color", ("temperature", "tint")),
-         "curves": ("color", ("curves",)), "filter": ("filter", None)}
+LOCKS = {
+    "exposure": ("color", ("exposure_amt",)),
+    "white_balance": ("color", ("temperature", "tint")),
+    "curves": ("color", ("curves",)),
+    "other_color": ("color", _OTHER_COLOR_KEYS),
+    "beauty": ("beauty", tuple(BEAUTY.ranges)),
+    "filter": ("filter", None),
+}
 
 
 class LockedError(ValueError):
@@ -816,6 +825,22 @@ class LockedError(ValueError):
     def __init__(self, items):
         super().__init__("AI_LOCKED")
         self.details = {"locked": list(items)}
+
+
+def lock_summary(locks=None) -> str:
+    """给模型的锁定范围说明，由 LOCKS 表生成。"""
+    parts = []
+    for lock, (tool, keys) in LOCKS.items():
+        if locks is not None and lock not in locks:
+            continue
+        if keys is None:
+            detail = f"the whole {tool}"
+        elif keys == ("curves",):
+            detail = "all curve channels"
+        else:
+            detail = ", ".join(f"{tool}.{key}" if tool != "color" else key for key in keys)
+        parts.append(f"{lock} is {detail}")
+    return "; ".join(parts)
 
 
 def _lock_prefixes(lock: str) -> tuple[str, ...]:

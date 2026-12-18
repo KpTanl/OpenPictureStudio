@@ -5,7 +5,7 @@ import json
 import re
 
 from .assistant_models import IMAGE_SOURCES, AssistantContext, AssistantModel
-from .assistant_tools import agent_functions, current_values, instructions as tool_instructions
+from .assistant_tools import agent_functions, current_values, instructions as tool_instructions, lock_summary
 from .assistant_references import reference_context, reference_text
 from .photo_analysis import analysis_summary
 from .assistant_images import estimate_tokens, image_capability, image_token_estimate, preview_size
@@ -183,9 +183,8 @@ class AssistantContextBuilder:
                 items.append({"kind": "color", "version": photo.state_version})
             if locks and mode in ("agent", "plan"):
                 context_data["locked"] = list(locks)
-                instructions += ("The user locked " + ", ".join(locks) + " on this photo (exposure is exposure_amt, "
-                                 "white_balance is temperature and tint, curves is all curve channels, filter is the whole "
-                                 "filter). Edits never change locked items; leave them out and tell the user when a request needs them. ")
+                instructions += ("The user locked " + ", ".join(locks) + " on this photo (" + lock_summary(locks)
+                                 + "). Edits never change locked items; leave them out and tell the user when a request needs them. ")
             if selection["workflow"]:
                 context_data["workflow"] = [
                     {"tool": node.node_type, "version": node.version, "parameters": safe_parameters(node.params)}

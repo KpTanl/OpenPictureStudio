@@ -173,3 +173,111 @@ def test_composer_lock_menu_lists_six_locks_and_hides_in_batch_scope(qapp):
     finally:
         composer.deleteLater()
 
+
+def _synthetic_stats(*, luma_shift=0.0, split_a=0.0, split_b=0.0, orange_c=30.0, chroma_p50=25.0):
+    from src.application.photo_analysis import MEASUREMENT_SPEC
+    from src.core.mixer_sampling import MIXER_CHANNELS
+
+    luma = {key: min(1.0, max(0.0, val + luma_shift))
+            for key, val in (("p1", 0.05), ("p5", 0.1), ("p10", 0.15), ("p25", 0.3), ("p50", 0.5),
+                             ("p75", 0.7), ("p90", 0.85), ("p95", 0.9), ("p99", 0.95))}
+    hues = {name: {"share": 0.0, "status": "missing"} for name in MIXER_CHANNELS}
+    hues["orange"] = {"share": 0.25, "status": "available", "L": 60.0, "C": orange_c, "hab": 55.0}
+    return {
+        "status": "available", "spec": dict(MEASUREMENT_SPEC),
+        "histogram": {"luma": [1] * 256},
+        "luma_percentiles": luma,
+        "chroma_percentiles": {"p50": chroma_p50, "p75": chroma_p50 + 5, "p90": chroma_p50 + 10, "p99": chroma_p50 + 15},
+        "split_tone": {
+            "shadows": {"status": "weak", "share": 0.1, "a": split_a, "b": split_b, "L": 25.0, "rgb": [0.2, 0.2, 0.2]},
+            "midtones": {"status": "weak", "share": 0.1, "a": 0.0, "b": 0.0, "L": 50.0, "rgb": [0.5, 0.5, 0.5]},
+            "highlights": {"status": "missing", "share": 0.0},
+        },
+        "hues": hues,
+    }
+
+
+def test_fitter_records_locked_skips_only_when_change_is_needed_with_parameter_paths():
+    from src.application.style_fit import ReferenceFitter
+
+    base = _synthetic_stats()
+    fitter = ReferenceFitter(lambda values: values, lambda _values, _edge: base, lambda: False)
+
+    # 目标与当前一致：锁住全部参数也不记锁定
+    same = fitter.fit({}, base, dimensions=["tone", "split_tone", "hue", "chroma"], colors=("orange",),
+                      strength=100, preserve=lock_paths(["curves", "other_color"]))
+    assert not any(item["code"] == "locked" for item in same["skipped"])
+
+    # 目标在影调、暗部色调、橙色彩度与整体彩度上超过下限：只记录真正受阻的参数路径
+    target = _synthetic_stats(luma_shift=0.05, split_a=3.0, orange_c=42.0, chroma_p50=35.0)
+    blocked = fitter.fit({}, target, dimensions=["tone", "split_tone", "hue", "chroma"], colors=("orange",),
+                         strength=100, preserve=("curves.rgb", "curves.r", "color_mixer.orange.sat",
+                                                 "vibrance_amt", "saturation_amt"))
+    locked_fields = [item["field"] for item in blocked["skipped"] if item["code"] == "locked"]
+    assert locked_fields == ["curves.rgb", "curves.r", "color_mixer.orange.sat", "vibrance_amt", "saturation_amt"]
+
+
+def test_apply_style_records_master_curve_lock_in_display_scale():
+    import numpy as np
+    from src.application.assistant_models import AssistantContext
+    from src.application.style_workflow import apply_style_suggestion
+    from src.core.tools.color import COLOR_UI_PARAMETERS
+
+    class _W:
+        nodes = ()
+        def workflow_hash(self):
+            return "h"
+
+    base = _synthetic_stats()
+    context = AssistantContext("s", 1, COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), _W(), "source:1", "a.jpg")
+
+    def run_with_transfer(transfer, strength=60):
+        sample = {
+            "id": "s1",
+            "delta": {"color": {}, "beauty": {}, "mixer": {}},
+            "paired": {
+                "transfer": transfer, "transfer_status": "available",
+                "split_tone": {k: {"status": "missing"} for k in ("shadows", "midtones", "highlights")},
+                "hues": {k: {"status": "missing"} for k in base["hues"]},
+            },
+            "before_analysis": base,
+        }
+        style = {"id": "st1", "name": "Test", "version": 1, "samples": [sample]}
+        return apply_style_suggestion(
+            context, style, build=lambda values, **_: values, measure=lambda _w, _e: base,
+            is_cancelled=lambda: False, sample_id="s1", strength=strength, preserve=("curves",),
+        )
+
+    identity = np.linspace(0, 1, 256).tolist()
+    assert not any(item["code"] == "locked" for item in run_with_transfer(identity)["skipped"])
+
+    shifted = np.clip(np.linspace(0, 1, 256) + 0.05, 0, 1).tolist()
+    assert {"field": "curves.rgb", "code": "locked"} in run_with_transfer(shifted, strength=60)["skipped"]
+    # 强度很低、乘以 255 后不超过 FIT_CURVE_ERROR (1.5) 时不误报锁定
+    assert not any(item["code"] == "locked" for item in run_with_transfer(shifted, strength=10)["skipped"])
+
+
+def test_agent_records_only_user_locked_skips_into_message_blocked():
+    from types import SimpleNamespace
+    from src.application.assistant_agent import AssistantAgentRuntime
+
+    message = {"id": "m1"}
+    published = []
+    service = SimpleNamespace(
+        runs={"r1": SimpleNamespace(runtime_state={}, photo=SimpleNamespace(object_key="source:1"))},
+        records={"c1": {"messages": {"m1": message}}},
+        locks=lambda _key: ["curves"],
+        _save=lambda _record, touch=False: None,
+        _publish=lambda: published.append(True),
+    )
+    runtime = AssistantAgentRuntime(service, {"run_id": "r1", "conversation": "c1", "message": "m1"})
+    runtime._record_skipped_locks({
+        "skipped": [
+            {"field": "curves.rgb", "code": "locked"},
+            {"field": "color_mixer.orange.sat", "code": "locked"},  # 仅模型保留，用户未锁
+            {"field": "curves.r", "code": "at_upper_limit"},
+        ],
+    })
+    assert message["blocked"] == ["curves"] and len(published) == 1
+
+

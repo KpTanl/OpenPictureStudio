@@ -10,7 +10,7 @@ from ..core.tools.beauty import BEAUTY_PARAMETERS
 from ..core.tools.color import COLOR_UI_PARAMETERS, curve_channels, mixer_values
 from .assistant_tools import TOOLS
 from .photo_analysis import photo_statistics, paired_style_measurements, reference_thumbnail, encode_jpeg
-from .style_fit import ReferenceFitter, simplify_curve, FIT_HUE_SHARE, FIT_VALIDATION_EDGE
+from .style_fit import ReferenceFitter, simplify_curve, FIT_CURVE_ERROR, FIT_HUE_SHARE, FIT_VALIDATION_EDGE
 
 
 def style_parameters(before, after):
@@ -119,9 +119,13 @@ def apply_style_suggestion(context, style, *, build, measure, is_cancelled, samp
             skipped.append({"field": "beauty." + key, "code": "beauty_unavailable"})
     color["curves"] = curve_channels(color.get("curves"))
     transfer = np.asarray(sample["paired"]["transfer"])
+    deviation = float(np.max(np.abs(transfer - np.linspace(0, 1, 256))))
     if sample["paired"].get("transfer_status") == "narrow_luma_range":
         skipped.append({"field": "curves.rgb", "code": "narrow_luma_range"})
-    if not locked("curves.rgb") and np.max(np.abs(transfer - np.linspace(0, 1, 256))) > 1e-7:
+    elif locked("curves.rgb"):
+        if deviation * 255 * scale > FIT_CURVE_ERROR:
+            skipped.append({"field": "curves.rgb", "code": "locked"})
+    elif deviation > 1e-7:
         existing = curve_lut(color["curves"]["rgb"], 256)
         mapped = np.interp(existing * 255, np.arange(256), transfer)
         points = simplify_curve((existing * (1 - scale) + mapped * scale) * 255)

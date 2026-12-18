@@ -10,7 +10,8 @@ from .assistant_context import available_tools, estimate_tokens, safe_parameters
 from .assistant_protocols import build_payload, request_token_estimate, tool_result_items
 from .assistant_request import AssistantRequestError
 from .assistant_runs import AGENT_MAX_CALLS
-from .assistant_tools import AGENT_TOOLS, LOCKS, TOOLS, agent_arguments, drop_locked, agent_functions, changed_only, current_values, ToolArgumentError
+from .assistant_tools import (AGENT_TOOLS, LOCKS, TOOLS, ToolArgumentError, agent_arguments, agent_functions,
+                              changed_only, current_values, drop_locked, lock_of)
 from .assistant_references import reference_context
 from .photo_analysis import analysis_summary, reference_difference
 from .assistant_variants import variant_groups, variant_summary
@@ -65,6 +66,19 @@ class AssistantAgentRuntime:
     def _publish(self):
         self.service._save(self.service.records[self.job["conversation"]], touch=False)
         self.service._publish()
+
+    def _record_blocked(self, blocked):
+        if not blocked:
+            return
+        message = self._message()
+        message["blocked"] = [lock for lock in LOCKS if lock in {*message.get("blocked", ()), *blocked}]
+        self._publish()
+
+    def _record_skipped_locks(self, result):
+        user_locks = self.service.locks(self.run.photo.object_key)
+        blocked = [lock for item in result.get("skipped", ()) if item.get("code") == "locked"
+                   for lock in (lock_of(item["field"], user_locks),) if lock]
+        self._record_blocked(blocked)
 
     def _updates(self):
         if not self.run.updates:
@@ -634,7 +648,9 @@ class AssistantAgentRuntime:
         if name == "evaluate_versions":
             return await service.evaluations.compare(job, values), []
         if name == "fit_reference":
-            return await service.fit_reference(job, values), []
+            result = await service.fit_reference(job, values)
+            self._record_skipped_locks(result)
+            return result, []
         if name == "list_filters":
             from .assistant_tools import filter_entries, filter_label, filter_usable
             return {"filters": [{"id": entry.entry_id, "name": filter_label(entry), "category": entry.category,
@@ -647,7 +663,9 @@ class AssistantAgentRuntime:
         if name == "remember_style":
             return await service.style_tasks.begin(job["conversation"], job["message"], run.photo, values), []
         if name == "apply_style":
-            return await service.apply_style(job, values), []
+            result = await service.apply_style(job, values)
+            self._record_skipped_locks(result)
+            return result, []
         if name == "view_photo":
             return await self._view_photo(values)
         if name in ("analyze_photo", "compare_reference"):
@@ -685,10 +703,7 @@ class AssistantAgentRuntime:
         supplied = TOOLS[group].normalize(values["values"], run.photo) if group == "filter" else values["values"]
         adjustments, blocked = drop_locked(changed_only(run.photo, {group: supplied}),
                                            service.locks(run.photo.object_key))
-        if blocked:
-            message = self._message()
-            message["blocked"] = [lock for lock in LOCKS if lock in {*message.get("blocked", ()), *blocked}]
-            self._publish()
+        self._record_blocked(blocked)
         if not adjustments:
             return {"changed": False, "revision": run.photo.revision_id,
                     **({"locked_not_changed": blocked} if blocked else {})}, []

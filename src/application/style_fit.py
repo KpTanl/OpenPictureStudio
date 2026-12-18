@@ -83,6 +83,11 @@ class ReferenceFitter:
     def _skip(self, field, code):
         self.skipped.append({"field": field, "code": code})
 
+    def _skip_once(self, field, code):
+        item = {"field": field, "code": code}
+        if item not in self.skipped:
+            self.skipped.append(item)
+
     def _residuals(self, stats):
         result = {}
         if "tone" in self.dimensions:
@@ -138,8 +143,12 @@ class ReferenceFitter:
             self.values, self.stats = candidate, measured
 
     def _tone(self):
+        diff = max(abs(255 * (self.stats["luma_percentiles"][key] - self.target["luma_percentiles"][key]))
+                   for key in _TONE_POINTS)
+        if diff <= FIT_CURVE_ERROR:
+            return
         if self._locked("curves.rgb"):
-            self._skip("tone", "locked")
+            self._skip("curves.rgb", "locked")
             return
         neutral = copy.deepcopy(self.values)
         neutral["curves"]["rgb"] = copy.deepcopy(_NEUTRAL)
@@ -172,13 +181,7 @@ class ReferenceFitter:
 
     def _split_tone(self):
         channels = ("r", "g", "b")
-        if any(self._locked("curves." + channel) for channel in channels):
-            self._skip("split_tone", "locked")
-            return
-        if any(type(value) is not int for channel in channels for point in self.values["curves"][channel] for value in point):
-            self._skip("split_tone", "non_integer_curve")
-            return
-        curves = {channel: {int(x): int(y) for x, y in self.values["curves"][channel]} for channel in channels}
+        curves = None
         anchors = set()
         for segment, point in (("shadows", "p10"), ("midtones", "p50"), ("highlights", "p90")):
             field = "split_tone." + segment
@@ -186,9 +189,22 @@ class ReferenceFitter:
             if segment not in self.split_segments or "rgb" not in row:
                 self._skip(field, "insufficient_neutral_samples")
                 continue
+            if max(abs(target["a"] - row["a"]), abs(target["b"] - row["b"])) < FIT_RESPONSE_FLOORS["C"]:
+                continue
             if row["L"] < 5:
                 self._skip(field, "near_black")
                 continue
+            locked = [channel for channel in channels if self._locked("curves." + channel)]
+            if locked:
+                for channel in locked:
+                    self._skip_once("curves." + channel, "locked")
+                continue
+            if curves is None:
+                if any(type(value) is not int for channel in channels
+                       for point_xy in self.values["curves"][channel] for value in point_xy):
+                    self._skip("split_tone", "non_integer_curve")
+                    return
+                curves = {channel: {int(x): int(y) for x, y in self.values["curves"][channel]} for channel in channels}
             rgb = np.asarray(row["rgb"], dtype=np.float64)
             columns = []
             for channel in range(3):
@@ -215,6 +231,8 @@ class ReferenceFitter:
                 curves[channel][x] = int(round(np.clip(value, 0, 255)))
                 if not 0 <= value <= 255:
                     self._skip("curves." + channel, "at_upper_limit" if value > 255 else "at_lower_limit")
+        if curves is None:
+            return
         if any(len(points) > 16 for points in curves.values()):
             self._skip("split_tone", "curve_point_limit")
             return
@@ -229,20 +247,34 @@ class ReferenceFitter:
         return int(round(np.clip(value, -100, 100)))
 
     def _hue(self):
-        baseline = self._render(self.values, FIT_RESPONSE_EDGE)
+        baseline = None
         candidate = copy.deepcopy(self.values)
         for color in self.colors:
             # 与目标的差取同一尺寸的 self.stats；小图 baseline 只作求响应的起点
-            level, row, target = self.stats["hues"][color], baseline["hues"][color], self.target["hues"][color]
-            if color not in self.hue_colors or level["share"] < FIT_HUE_SHARE or row["share"] < FIT_HUE_SHARE:
+            level, target = self.stats["hues"][color], self.target["hues"][color]
+            if color not in self.hue_colors or level["share"] < FIT_HUE_SHARE:
                 self._skip("color_mixer." + color, "insufficient_color_share")
                 continue
             for part, metric in (("hue", "hab"), ("sat", "C"), ("lum", "L")):
                 field = "color_mixer." + color + "." + part
+                if level.get(metric) is None or target.get(metric) is None:
+                    self._skip(field, "missing_hue_angle")
+                    continue
+                difference = target[metric] - level[metric]
+                if metric == "hab":
+                    difference = _angle(difference)
+                if abs(difference) < FIT_RESPONSE_FLOORS[metric]:
+                    continue
                 if self._locked(field):
                     self._skip(field, "locked")
                     continue
-                if level.get(metric) is None or row.get(metric) is None or target.get(metric) is None:
+                if baseline is None:
+                    baseline = self._render(self.values, FIT_RESPONSE_EDGE)
+                row = baseline["hues"][color]
+                if row["share"] < FIT_HUE_SHARE:
+                    self._skip("color_mixer." + color, "insufficient_color_share")
+                    break
+                if row.get(metric) is None:
                     self._skip(field, "missing_hue_angle")
                     continue
                 value = self.values["color_mixer"][color][part]
@@ -254,26 +286,32 @@ class ReferenceFitter:
                     self._skip(field, "insufficient_color_share")
                     continue
                 response = measured[metric] - row[metric]
-                difference = target[metric] - level[metric]
                 if metric == "hab":
-                    response, difference = _angle(response), _angle(difference)
+                    response = _angle(response)
                 if abs(response) < FIT_RESPONSE_FLOORS[metric]:
                     self._skip(field, "no_response")
                     continue
                 candidate["color_mixer"][color][part] = self._bounded(field, value, difference * step / response * self.strength)
-        self._validate("hue", candidate)
+        if candidate != self.values:
+            self._validate("hue", candidate)
 
     def _chroma(self):
-        keys = [key for key in ("vibrance_amt", "saturation_amt") if not self._locked(key)]
-        if not keys:
-            self._skip("chroma", "locked")
-            return
-        baseline = self._render(self.values, FIT_RESPONSE_EDGE)
         points = ("p50", "p90")
         # 响应在小图上取两次渲染之差；与目标的差取同一尺寸的 self.stats
-        reference = np.array([baseline["chroma_percentiles"][point] for point in points])
         current = np.array([self.stats["chroma_percentiles"][point] for point in points])
         target = np.array([self.target["chroma_percentiles"][point] for point in points])
+        if float(np.max(np.abs(target - current))) < FIT_RESPONSE_FLOORS["C"]:
+            return
+        keys = []
+        for key in ("vibrance_amt", "saturation_amt"):
+            if self._locked(key):
+                self._skip(key, "locked")
+            else:
+                keys.append(key)
+        if not keys:
+            return
+        baseline = self._render(self.values, FIT_RESPONSE_EDGE)
+        reference = np.array([baseline["chroma_percentiles"][point] for point in points])
         columns = []
         for key in keys:
             value = self.values[key]

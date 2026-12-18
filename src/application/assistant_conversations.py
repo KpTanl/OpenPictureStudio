@@ -885,18 +885,24 @@ class AssistantConversationService:
             self.variants.load_images(identity, group_id, ticket)
 
     async def fit_reference(self, job, values):
+        from .assistant_tools import lock_paths
         run = self.runs[job["run_id"]]
         if not run.preferences["context"].get("analysis", True):
             raise ValueError("AI_ANALYSIS_DISABLED")
         if not run.reference:
             raise ValueError("AI_REFERENCE_REQUIRED")
+        fit_values = copy.deepcopy(values)
+        preserve = list(dict.fromkeys([*fit_values.get("preserve", ()), *lock_paths(self.locks(run.photo.object_key))]))
+        if preserve:
+            fit_values["preserve"] = preserve
         future = asyncio.get_running_loop().create_future()
         self.proposals[job["message"]] = {**job, "kind": "fit", "photo": run.photo,
-                                         "fit_values": copy.deepcopy(values), "write_future": future}
+                                         "fit_values": fit_values, "write_future": future}
         self.emit("fit_proposal", {"conversation_id": job["conversation"], "message_id": job["message"], "photo": run.photo})
         return await future
 
     async def apply_style(self, job, values):
+        from .assistant_tools import lock_paths
         run = self.runs[job["run_id"]]
         if not run.preferences["context"].get("analysis", True):
             raise ValueError("AI_ANALYSIS_DISABLED")
@@ -906,6 +912,9 @@ class AssistantConversationService:
         selected = run.preferences.get("selected_style") or {}
         if selected.get("id") == style["id"] and selected.get("sample_id"):
             options.setdefault("sample_id", selected["sample_id"])
+        preserve = list(dict.fromkeys([*options.get("preserve", ()), *lock_paths(self.locks(run.photo.object_key))]))
+        if preserve:
+            options["preserve"] = preserve
         self.proposals[job["message"]] = {**job, "kind": "style_apply", "photo": run.photo,
                                          "fit_values": options, "style": style, "write_future": future}
         self.emit("fit_proposal", {"conversation_id": job["conversation"], "message_id": job["message"], "photo": run.photo})

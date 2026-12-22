@@ -49,7 +49,14 @@ def fit_result_rows(result, tr):
                            after=f'{step["after_error"][step["dimension"]]:.2f}'))
         else:
             rows.append(dimension + " · " + outcome)
-    for item in result.get("skipped", ()):
+    rows.extend(row for row in skipped_rows(result.get("skipped", ()), tr) if row not in rows)
+    return rows
+
+
+def skipped_rows(skipped, tr):
+    """拟合与套用风格没有照做的项目，每项一行：名称和原因。"""
+    rows = []
+    for item in skipped:
         field = item["field"]
         label = (tr("assistant.fit.dimension." + field) if field in ("tone", "split_tone", "hue", "chroma")
                  else tr("assistant.fit." + field.removeprefix("split_tone.")) if field.startswith("split_tone.")
@@ -61,6 +68,16 @@ def fit_result_rows(result, tr):
         if text not in rows:
             rows.append(text)
     return rows
+
+
+def style_result_text(message, tr):
+    """直接套用风格的结果：套了哪个风格、多大强度，以及哪些没有改。"""
+    name = message["style"]["name"]
+    rows = [tr("assistant.style.applied_name", name=name, strength=message["strength"]) if message.get("action")
+            else tr("assistant.style.applied_nothing", name=name)]
+    if message.get("blocked"):
+        rows.append(tr("assistant.lock.blocked", items=lock_names(message["blocked"], tr)))
+    return "\n".join(rows + skipped_rows(message.get("skipped", ()), tr))
 
 
 def evaluation_result_rows(result, tr):
@@ -307,6 +324,8 @@ class AssistantMessage(QWidget):
         if message.get("notice") == "style_replayed":
             self.status.setText(tr("assistant.style.deleted") if message["style"].get("deleted") else
                                 tr("assistant.style.replayed_name", name=message["style"]["name"]))
+        elif message.get("notice") == "style_applied":
+            self.status.setText(tr("assistant.style.deleted") if message["style"].get("deleted") else style_result_text(message, tr))
         self.status.setVisible(bool(self.status.text()))
         self.status.setProperty("kind", "error" if status == "failed" else "info")
         self.status.style().unpolish(self.status)

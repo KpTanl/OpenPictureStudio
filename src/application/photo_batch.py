@@ -592,7 +592,11 @@ class PhotoBatchService:
             return None
         from .assistant_tools import filter_entries
         from .filter_library import describe_filter
-        return describe_filter(raw, filter_entries())
+        info = describe_filter(raw, filter_entries())
+        if info is not None and info["builtin"] and info["name"]:
+            from ..i18n.translation_service import tr
+            info = {**info, "name": tr(info["name"])}
+        return info
 
     def sample_values(self, scope, *, offset=0, limit=20):
         context = self._contexts.get(scope)

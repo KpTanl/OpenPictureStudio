@@ -20,6 +20,13 @@ AI_TOOL_LABEL = "ai.tool."
 logger = logging.getLogger(__name__)
 
 
+def adjustment_changes(context, adjustments):
+    """一次调整逐项的改前、改后取值，供结果卡列出。"""
+    return [{"tool": TOOLS[tool].tool_id, "key": change.key, "before": change.before, "after": change.after}
+            for tool, values in grouped(adjustments).items()
+            for change in parameter_changes(current_values(context, tool), current_values(context, tool, values), {})]
+
+
 class AssistantActionService:
     def __init__(self, core, agent):
         self.core, self.agent = core, agent
@@ -56,15 +63,10 @@ class AssistantActionService:
             self.agent.discard(candidate)
             rendered.data.close()
             raise ValueError("AI_CANCELLED" if committed.error.code == "CANCELLED" else committed.error.code)
-        changes = []
-        for tool, values in grouped(adjustments).items():
-            changes += [{"tool": TOOLS[tool].tool_id, "key": change.key, "before": change.before, "after": change.after}
-                        for change in parameter_changes(current_values(context, tool),
-                                                        current_values(context, tool, values), {})]
         result = {"revision_id": committed.data.revision.revision_id if committed.success
                   else committed.error.details.get("revision_id", ""),
                   "error": None if committed.success else committed.error.code,
-                  "image": rendered.data.image, "changes": changes,
+                  "image": rendered.data.image, "changes": adjustment_changes(context, adjustments),
                   "before_workflow_hash": context.workflow.workflow_hash(), "after_workflow_hash": workflow.workflow_hash()}
         state = self.core.get_session(context.session_id)
         current = (state.success and state.data.current_revision.revision_id == result["revision_id"]
@@ -99,6 +101,23 @@ class AssistantActionService:
                     if not is_cancelled():
                         result["error"] = result["error"] or "AI_IMAGE_UNAVAILABLE"
         return result
+
+    def write(self, context, workflow, adjustments, *, label, is_cancelled, locks=()):
+        """用户自己点的写入（套用、复现风格）：和手动调节一样只记一步参数，画面由画布接着计算。"""
+        blocked = locked_changes(workflow_states(context.workflow), workflow_states(workflow), locks)
+        if blocked:
+            raise LockedError(blocked)
+        if is_cancelled():
+            raise ValueError("AI_CANCELLED")
+        written = self.core.edit_workflow(context.session_id, workflow, label=label, expected_version=context.state_version)
+        if not written.success:
+            raise ValueError("AI_PHOTO_CHANGED" if written.error.code == "CANCELLED" else written.error.code)
+        state = written.data
+        return {"revision_id": state.current_revision.revision_id, "error": None, "image": None,
+                "changes": adjustment_changes(context, adjustments),
+                "before_workflow_hash": context.workflow.workflow_hash(), "after_workflow_hash": workflow.workflow_hash(),
+                "context": replace(with_adjustments(context, adjustments), workflow=workflow,
+                                   revision_id=state.current_revision.revision_id, state_version=state.state_version)}
 
     def variants(self, source, base, adjustments, workflows, *, model, is_cancelled, regions=(), detector=None):
         from .assistant_variants import changes_between

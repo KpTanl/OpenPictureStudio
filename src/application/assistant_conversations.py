@@ -904,14 +904,15 @@ class AssistantConversationService:
     async def apply_style(self, job, values):
         from .assistant_tools import lock_paths
         run = self.runs[job["run_id"]]
-        if not run.preferences["context"].get("analysis", True):
-            raise ValueError("AI_ANALYSIS_DISABLED")
         style = self.styles.get(values["style_id"], active=True)
-        future = asyncio.get_running_loop().create_future()
         options = {key: value for key, value in values.items() if key != "style_id"}
         selected = run.preferences.get("selected_style") or {}
         if selected.get("id") == style["id"] and selected.get("sample_id"):
             options.setdefault("sample_id", selected["sample_id"])
+        if (len(style["samples"]) > 1 and not options.get("sample_id")
+                and not run.preferences["context"].get("analysis", True)):
+            raise ValueError("AI_ANALYSIS_DISABLED")
+        future = asyncio.get_running_loop().create_future()
         preserve = list(dict.fromkeys([*options.get("preserve", ()), *lock_paths(self.locks(run.photo.object_key))]))
         if preserve:
             options["preserve"] = preserve
@@ -937,14 +938,14 @@ class AssistantConversationService:
         self._save(self.records[identity], touch=False)
         self._publish()
 
-    def _command_style_confirm(self, identity: str, ticket: str, fields, photo=None, builder=None):
+    def _command_style_confirm(self, identity: str, ticket: str, fields, photo=None):
         pending = self.style_tasks.pending.get(identity)
         if identity != self.current or not pending or pending["ticket"] != ticket:
             raise ValueError("AI_STYLE_CHANGED")
         source = pending["photo"]
         if source and (photo is None or source.identity() != photo.identity()):
             raise ValueError("AI_PHOTO_CHANGED")
-        self.style_tasks.confirm(identity, ticket, fields, builder)
+        self.style_tasks.confirm(identity, ticket, fields)
 
     def _command_style_edit(self, style_id: str, version: int, fields):
         self.styles.edit(style_id, version, **fields)
@@ -959,13 +960,10 @@ class AssistantConversationService:
             raise ValueError("AI_STYLE_CHANGED")
         self.style_tasks.replay(identity, style_id, sample_id, photo)
 
-    def _command_style_select(self, identity: str, style_id: str, sample_id=""):
-        style = self.styles.get(style_id, active=True)
-        if sample_id and not any(sample["id"] == sample_id for sample in style["samples"]):
-            raise ValueError("AI_STYLE_MISSING")
-        self._modify(identity, lambda record: record["preferences"].update(
-            selected_style={"id": style_id, "sample_id": sample_id, "name": style["name"], "version": style["version"]}), touch=False)
-        self._publish()
+    def _command_style_apply(self, identity: str, style_id: str, sample_id: str, strength: int, photo, builder):
+        if identity != self.current:
+            raise ValueError("AI_STYLE_CHANGED")
+        self.style_tasks.apply(identity, style_id, sample_id, strength, photo, builder)
 
     def preferences_updated(self):
         for run in tuple(self.runs.values()):
@@ -996,7 +994,7 @@ class AssistantConversationService:
             if job.get("kind") == "style_apply":
                 if self.style_provider is None:
                     raise ValueError("AI_IMAGE_UNAVAILABLE")
-                result = await self.style_provider("apply", job["photo"], builder=builder, style=job["style"],
+                result = await self.style_provider("apply", job["photo"], style=job["style"],
                     is_cancelled=cancelled, beauty=not run.photo.tools.get("beauty", "disabled") and run.faces is not False,
                     **job["fit_values"])
                 current = self.styles.get(job["style"]["id"], active=True)

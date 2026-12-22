@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollAre
 from resources.styles.theme_variables import SPACING_MD, px
 from .apple_button import AppleButton, AppleGhostButton
 from .apple_menu import AppleDropDown
+from .apple_spin_box import AppleSpinBox
 from .assistant_reference import AssistantReference
 from .message_dialog import confirm_destructive
 from .setting_row import SettingRow
@@ -134,7 +135,7 @@ class StyleConfirmation(QWidget):
 
 class StyleManager(QWidget):
     command_requested = Signal(str, object)
-    apply_requested = Signal(str, str, str)
+    apply_requested = Signal(str, str, int)
     replay_requested = Signal(str, str)
     preference_requested = Signal(str)
     back_requested = Signal()
@@ -198,6 +199,11 @@ class StyleManager(QWidget):
         self.layout.addStretch()
         scroll.setWidget(body)
         root.addWidget(scroll, 1)
+        self.strength = AppleSpinBox(self)
+        self.strength.setRange(1, 100)
+        self.strength.setValue(100)
+        self.strength_row = _row(self.strength, self)
+        root.addWidget(self.strength_row)
         self.buttons = {}
         for key, action in (("apply", self._apply), ("replay", self._replay), ("save", self._save),
                             ("toggle", self._toggle), ("remove", lambda: self._remove(False))):
@@ -213,6 +219,7 @@ class StyleManager(QWidget):
         self.name_row.set_text(tr("assistant.style.field.name"))
         self.description_row.set_text(tr("assistant.style.description"))
         self.scene_row.set_text(tr("assistant.style.field.scene"))
+        self.strength_row.set_text(tr("assistant.style.strength"), tr("assistant.style.strength_help"))
         self.remove_sample.setText(tr("assistant.style.remove_sample"))
         self.preferences_title.setText(tr("assistant.style.preferences"))
         self.remember.setText(tr("assistant.style.add_preference"))
@@ -236,7 +243,8 @@ class StyleManager(QWidget):
             for style in self._styles:
                 self.picker.setItemText(self.picker.findData(style["id"]), style["name"] +
                     (" · " + tr("assistant.style.disabled") if style["status"] == "disabled" else ""))
-            self.sample_picker.setItemText(0, tr("assistant.style.auto_sample"))
+            if not self.sample_picker.itemData(0):
+                self.sample_picker.setItemText(0, tr("assistant.style.auto_sample"))
             if language_changed:
                 scene = self.scene.text()
                 self._sample()
@@ -251,9 +259,14 @@ class StyleManager(QWidget):
         self.name.setText(record["name"] if record else "")
         self.description.setText(record["description"] if record else "")
         self.sample_picker.clear()
-        self.sample_picker.addItem(self._tr("assistant.style.auto_sample"), "")
-        for sample in record["samples"] if record else ():
+        samples = record["samples"] if record else ()
+        if len(samples) != 1:
+            self.sample_picker.addItem(self._tr("assistant.style.auto_sample"), "")
+        for sample in samples:
             self.sample_picker.addItem(sample["scene"] or self._tr("assistant.style.unnamed_scene"), sample["id"])
+        self.sample_picker.setVisible(len(samples) > 1)
+        self.strength.setValue(100)
+        self.show_result()
         self._sample()
         self._labels()
 
@@ -262,7 +275,9 @@ class StyleManager(QWidget):
         busy = bool(self._state.get("busy") or self._state.get("style_busy"))
         for key, button in self.buttons.items():
             button.setText(self._tr("assistant.style." + ("restore" if key == "toggle" and record and record["status"] == "disabled" else key)))
-            button.setEnabled(bool(record) and not busy and (key != "apply" or record["status"] == "active" and bool(record["samples"])))
+            button.setEnabled(bool(record) and not busy and (key != "apply" or record["status"] == "active"
+                                                             and bool(record["samples"]) and bool(self._state.get("photo"))))
+        self.strength_row.setVisible(bool(record))
         sample = next((item for item in record["samples"] if item["id"] == self.sample_picker.currentData()), None) if record else None
         self.buttons["replay"].setEnabled(bool(sample and record["status"] == "active"
             and sample["source"]["object_key"] == self._state.get("photo") and not busy))
@@ -292,6 +307,7 @@ class StyleManager(QWidget):
             for color, parts in delta["mixer"].items():
                 for part, value in parts.items():
                     lines.append(parameter_name("color_adjust", "color_mixer." + color + "." + part, self._tr) + f" {value:+g}")
+            lines.extend(parameter_name("color_adjust", "curves." + channel, self._tr) for channel in delta["curves"])
             for group in sample.get("feedback", ()):
                 lines.extend(item["text"] for item in group["feedback"] if item.get("text") and item.get("origin") == "user_message")
         self.details.setText("\n".join(lines))
@@ -328,7 +344,12 @@ class StyleManager(QWidget):
     def _apply(self):
         record = self._record()
         if record:
-            self.apply_requested.emit(record["id"], self.sample_picker.currentData() or "", record["name"])
+            self.show_result()
+            self.apply_requested.emit(record["id"], self.sample_picker.currentData() or "", self.strength.value())
+
+    def show_result(self, text="", kind="success"):
+        """强度下方的一句话：刚才套用得怎样。"""
+        self.strength_row.set_message(text, kind)
 
     def _replay(self):
         record = self._record()

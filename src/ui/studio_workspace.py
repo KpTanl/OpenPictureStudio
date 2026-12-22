@@ -3070,8 +3070,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         if revision.label.startswith("ai."):
             if revision.label.startswith("ai.variant."):
                 return self._tr("history.ai_variant", variant=revision.label.rsplit(".", 1)[1]) + " · " + text
-            if revision.label == "ai.style.replay":
-                return self._tr("history.ai_style_replay") + " · " + text
+            if revision.label in ("ai.style.replay", "ai.style.apply"):
+                return self._tr("history." + revision.label.replace(".", "_")) + " · " + text
             prefix = (self._tr("history.ai_step", step=revision.label.rsplit(".", 1)[1]) if revision.label.startswith("ai.tool.")
                       else self._tr("history.ai_round", round=revision.label.rsplit(".", 1)[1])
                       if revision.label.startswith("ai.round.") else self._tr("history.ai"))

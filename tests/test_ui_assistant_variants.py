@@ -150,7 +150,7 @@ def test_older_pairs_do_not_block_new_tasks_and_saving_a_style_ends_the_wait(qap
         _call(1, "propose_variants", A={"description": "亮一点", "color": {"exposure_amt": 30}},
               B={"description": "暗一点", "color": {"exposure_amt": -30}}),
         "好的，先不选。",
-        _call(2, "adjust_color", values={"exposure_amt": 20, "temperature": 10}, purpose="style"), "已提亮。",
+        _call(2, "adjust_color", values={"exposure_amt": 20, "temperature": 10, "contrast_amt": 15}, purpose="style"), "已提亮。",
         _call(3, "remember_style", kind="style", name="暖调", scene="室内"),
     ]
     try:
@@ -177,6 +177,33 @@ def test_older_pairs_do_not_block_new_tasks_and_saving_a_style_ends_the_wait(qap
         wait_until(lambda: _run(runner).get("reason") == "completed" and not panel._agent_active(), "任务收尾", timeout=30)
         style = next(style for style in runner.state["styles"] if style["name"] == "暖调")
         assert style["samples"][0]["delta"]["color"]["exposure_amt"] == 20
+
+        # 风格页点「套用」：不经过模型，加上存下的改动；换强度再点是换掉上一次，不叠加
+        wait_until(lambda: not panel.is_busy() and not runner.state["style_busy"], "空闲", timeout=30)
+        requests, steps = len(sent), len(_history_texts(studio))
+        panel._open_styles()
+        manager = panel.style_manager
+        assert manager.strength.value() == 100 and manager.buttons["apply"].isEnabled()
+        for strength, expected in ((60, 24), (100, 30)):
+            manager.strength.setValue(strength)
+            manager.buttons["apply"].click()
+            steps += 1
+            wait_until(lambda: len(_history_texts(studio)) == steps and not panel.is_busy()
+                       and not runner.state["style_busy"], f"套用强度 {strength}", timeout=30)
+            assert studio.session.color_params["contrast_amt"] == expected
+            assert studio.session.color_params["exposure_amt"] == 20 and studio.session.color_params["temperature"] == 10
+        assert _history_texts(studio)[-1].startswith("AI · 套用风格") and len(sent) == requests
+        assert runner.state["messages"][-1]["notice"] == "style_applied"
+        # 锁定的项目跳过，并写明是哪一项
+        studio.undo()
+        studio.undo()
+        wait_until(lambda: studio.session.color_params["contrast_amt"] == 15, "撤销", timeout=30)
+        runner.command("locks", object_key=runner.state["photo"], locks=["other_color"])
+        wait_until(lambda: "other_color" in runner.state["locks"], "锁定", timeout=30)
+        manager.buttons["apply"].click()
+        wait_until(lambda: runner.state["messages"][-1].get("blocked") == ["other_color"] and not panel.is_busy(), "跳过锁定项", timeout=30)
+        assert studio.session.color_params["contrast_amt"] == 15
+        assert manager.strength_row._message.text() == "风格“暖调”没有需要修改的参数\n已锁定，未修改：其他调色"
         assert not [value for kind, value in events if kind == "error"]
     finally:
         set_translation_service(previous)

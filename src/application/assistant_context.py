@@ -132,7 +132,7 @@ class AssistantContextBuilder:
                 "Leave purpose unspecified when intent is unclear; purpose labels do not isolate style from correction. "
                 "Use list_styles and apply_style only when the user names or selects a saved style; never choose one automatically. "
                 "First correct this photo's exposure and white balance, then apply_style supplies read-only suggestions. "
-                "Write those suggestions through the normal edit tools with purpose=style. Saved full settings belong to the source photo. "
+                "Write the suggested values unchanged through the normal edit tools with purpose=style, unless the user asked for a variation. Saved full settings belong to the source photo. "
                 "Only call remember_style when the user explicitly asks to save a named style or a long-term preference. "
                 "It opens a confirmation card and pauses; nothing is saved until the user confirms. Do not claim it is saved beforehand. "
                 "When the user requests an independent comparison, evaluate_versions compares revisions or saved variants without "

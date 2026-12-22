@@ -217,44 +217,48 @@ def test_fitter_records_locked_skips_only_when_change_is_needed_with_parameter_p
     assert locked_fields == ["curves.rgb", "curves.r", "color_mixer.orange.sat", "vibrance_amt", "saturation_amt"]
 
 
-def test_apply_style_records_master_curve_lock_in_display_scale():
-    import numpy as np
-    from src.application.assistant_models import AssistantContext
-    from src.application.style_workflow import apply_style_suggestion
-    from src.core.tools.color import COLOR_UI_PARAMETERS
+def _style_photo(**groups):
+    """风格套用只看照片的三组参数。"""
+    from types import SimpleNamespace
+    return SimpleNamespace(**{"color": {}, "beauty": {}, "filter": {}, **groups})
 
-    class _W:
-        nodes = ()
-        def workflow_hash(self):
-            return "h"
 
-    base = _synthetic_stats()
-    context = AssistantContext("s", 1, COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), _W(), "source:1", "a.jpg")
+def test_style_changes_carries_curves_and_reports_locks_only_when_needed():
+    from src.application.style_workflow import style_changes
 
-    def run_with_transfer(transfer, strength=60):
-        sample = {
-            "id": "s1",
-            "delta": {"color": {}, "beauty": {}, "mixer": {}},
-            "paired": {
-                "transfer": transfer, "transfer_status": "available",
-                "split_tone": {k: {"status": "missing"} for k in ("shadows", "midtones", "highlights")},
-                "hues": {k: {"status": "missing"} for k in base["hues"]},
-            },
-            "before_analysis": base,
-        }
-        style = {"id": "st1", "name": "Test", "version": 1, "samples": [sample]}
-        return apply_style_suggestion(
-            context, style, build=lambda values, **_: values, measure=lambda _w, _e: base,
-            is_cancelled=lambda: False, sample_id="s1", strength=strength, preserve=("curves",),
-        )
+    s_curve = [[0, 0], [64, 48], [190, 206], [255, 255]]
+    sample = {"delta": {}, "curves": {"before": {}, "after": {"rgb": s_curve, "r": [[0, 10], [255, 255]]}}}
 
-    identity = np.linspace(0, 1, 256).tolist()
-    assert not any(item["code"] == "locked" for item in run_with_transfer(identity)["skipped"])
+    # 没调过曲线的照片：强度 100 时控制点原样照搬；没改过的通道不写
+    changes, skipped = style_changes(sample, _style_photo())
+    assert changes == {"color": {"curves": {"rgb": s_curve, "r": [[0, 10], [255, 255]]}}} and not skipped
 
-    shifted = np.clip(np.linspace(0, 1, 256) + 0.05, 0, 1).tolist()
-    assert {"field": "curves.rgb", "code": "locked"} in run_with_transfer(shifted, strength=60)["skipped"]
-    # 强度很低、乘以 255 后不超过 FIT_CURVE_ERROR (1.5) 时不误报锁定
-    assert not any(item["code"] == "locked" for item in run_with_transfer(shifted, strength=10)["skipped"])
+    # 照片自己调过曲线：在原来的形状上叠加，端点和走向都保留
+    lifted = [[0, 20], [255, 255]]
+    points = style_changes(sample, _style_photo(color={"curves": {"rgb": lifted}}))[0]["color"]["curves"]["rgb"]
+    assert points[0] == [0, 20] and points[-1] == [255, 255] and dict(points)[64] > 48
+    assert all(a[1] <= b[1] for a, b in zip(points, points[1:]))
+
+    # 点数超过助手可写的个数时减到上限以内，首尾两点保留：叠加后超过，或样例本来就超过
+    dense = [[0, 0], *([x, x] for x in range(12, 250, 16)), [255, 255]]
+    raised = {"delta": {}, "curves": {"before": {}, "after": {"rgb": [[x, min(255, x + 5)] for x, _y in dense]}}}
+    for source, photo in ((sample, _style_photo(color={"curves": {"rgb": dense}})), (raised, _style_photo())):
+        points = style_changes(source, photo)[0]["color"]["curves"]["rgb"]
+        assert len(dense) > len(points) == 16 and points[0][0] == 0 and points[-1][0] == 255
+        assert TOOLS["color"].normalize({"curves": {"rgb": points}})["curves"]["rgb"] == points
+
+    # 样例没有改曲线时不报锁定；改了才报
+    assert style_changes({"delta": {}, "curves": {"before": {}, "after": {}}}, _style_photo(), preserve=("curves",)) == ({}, [])
+    changes, skipped = style_changes(sample, _style_photo(), preserve=("curves",))
+    assert not changes and {"field": "curves.rgb", "code": "locked"} in skipped
+
+    # 旧样例没有记改前的曲线：改后的曲线取自整组参数，改前按直线算
+    old = {"delta": {}, "full_color": {"curves": {"rgb": s_curve}}}
+    assert style_changes(old, _style_photo())[0] == {"color": {"curves": {"rgb": s_curve}}}
+
+    # 往下走的曲线（反相）照搬，不改成只升不降
+    inverted = {"delta": {}, "curves": {"before": {}, "after": {"rgb": [[0, 255], [255, 0]]}}}
+    assert style_changes(inverted, _style_photo())[0]["color"]["curves"]["rgb"] == [[0, 255], [255, 0]]
 
 
 def test_agent_records_only_user_locked_skips_into_message_blocked():
@@ -281,172 +285,107 @@ def test_agent_records_only_user_locked_skips_into_message_blocked():
     assert message["blocked"] == ["curves"] and len(published) == 1
 
 
-def test_capture_style_excludes_per_photo_exposure_wb_and_records_filter(monkeypatch):
-    import numpy as np
+def test_capture_style_records_changes_curves_and_filter(monkeypatch):
     from PIL import Image
     from src.application import style_workflow
-    from src.application.style_workflow import analyze_style_frames, capture_style, reusable_delta
+    from src.application.style_workflow import capture_style, reusable_delta
 
     defaults = FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version)
     lut = "d" * 64
     film = FilterEntry("builtin:film", "filter.builtin.film", "", {**defaults, "lut": lut, "strength": 80}, builtin=True)
     monkeypatch.setattr(style_workflow, "filter_entries", lambda: (film,))
+    rendered, analyzed = [], []
 
-    def build(color, *, workflow=None):
-        return {"color": dict(color), "workflow": workflow}
+    def render(workflow, _edge):
+        rendered.append(workflow)
+        return Image.new("RGB", (64, 48), (120, 90, 60))
 
-    rendered = []
+    def analyze(_image, workflow):
+        analyzed.append(workflow)
+        return {"status": "available"}
 
-    def render(candidate, _edge):
-        rendered.append(candidate)
-        color = candidate["color"] if isinstance(candidate, dict) else candidate[0]
-        # 亮度随曝光变化，偏红随 contrast_amt 变化，模拟单张曝光 vs 可复用调色
-        base_r = int(np.clip(120 + color.get("exposure_amt", 0) // 2 + color.get("contrast_amt", 0), 0, 255))
-        base_gb = int(np.clip(120 + color.get("exposure_amt", 0) // 2, 0, 255))
-        arr = np.full((64, 64, 3), (base_r, base_gb, base_gb), dtype=np.uint8)
-        arr[:32, :32] = (20, 20, 20)
-        arr[32:, 32:] = (230, 230, 230)
-        return Image.fromarray(arr)
-
-    # 1) 改了曝光和对比度并加了滤镜：渲染 4 帧，配对测量不含曝光，改前统计仍取真实改前，记录滤镜
-    before = {"color": {"exposure_amt": 0, "contrast_amt": 0}, "beauty": {}}
-    after = {"color": {"exposure_amt": 80, "contrast_amt": 20}, "beauty": {},
-             "filter": {**defaults, "lut": lut, "strength": 60, "grain": 15}}
-    sample, assets = capture_style(before, after, (after["color"],), build, render, analyze_style_frames)
-    assert len(rendered) == 4 and set(assets) == {"before", "result"}
-    assert sample["per_photo_neutral"] is True
+    before = {"color": {"exposure_amt": 0}, "beauty": {}}
+    after = {"color": {"exposure_amt": 80, "temperature": 20, "contrast_amt": 20, "curves": {"b": [[0, 12], [255, 255]]}},
+             "beauty": {}, "filter": {**defaults, "lut": lut, "strength": 60, "grain": 15}}
+    sample, assets = capture_style(before, after, ("before", "after"), render, analyze)
+    # 只渲染改前、结果两张，只测量改前那张
+    assert rendered == ["before", "after"] and analyzed == ["before"] and set(assets) == {"before", "result"}
     assert sample["filter"] == {"entry": "builtin:film", "name": "filter.builtin.film", "builtin": True, "strength": 60}
-    assert sample["before_analysis"]["luma_percentiles"]["p50"] < sample["result_analysis"]["luma_percentiles"]["p50"]
-    assert reusable_delta(sample)["color"] == {"contrast_amt": 20}
-    assert "exposure_amt" not in reusable_delta(sample)["color"]
+    delta = reusable_delta(sample)
+    assert delta["color"] == {"contrast_amt": 20}
+    assert delta["curves"] == {"b": ([[0, 0], [255, 255]], [[0, 12], [255, 255]])}
 
-    # 2) 未改曝光和白平衡：只渲染 3 帧；无库中条目时不记滤镜
-    rendered.clear()
-    after_plain = {"color": {"contrast_amt": 10}, "beauty": {},
-                   "filter": {**defaults, "lut": "e" * 64, "strength": 50}}
-    sample3, _ = capture_style({"color": {}, "beauty": {}}, after_plain, (after_plain["color"],), build, render, analyze_style_frames)
-    assert len(rendered) == 3 and "filter" not in sample3
-
-    # 3) analyze_style_frames 兼容 3 帧旧调用
-    three = [np.full((32, 32, 4), (100, 100, 100, 255), dtype=np.uint8) for _ in range(3)]
-    paired3, stats3 = analyze_style_frames(three)
-    assert len(stats3) == 2 and "transfer" in paired3
+    # 库中没有对应条目时不记滤镜
+    unknown = {**after, "filter": {**defaults, "lut": "e" * 64, "strength": 50}}
+    assert "filter" not in capture_style(before, unknown, ("before", "after"), render, analyze)[0]
 
 
-def test_apply_style_unifies_filter_space_skips_old_contaminated_and_handles_missing_filters(monkeypatch):
-    import numpy as np
+def test_apply_style_adds_saved_changes_without_measuring_and_handles_filters(monkeypatch):
     from src.application import assistant_tools, style_workflow
-    from src.application.assistant_models import AssistantContext
     from src.application.assistant_tools import STYLE_PRESERVE_FIELDS, agent_arguments
     from src.application.style_workflow import apply_style_suggestion
-    from src.core.tools.color import COLOR_UI_PARAMETERS
 
     assert "filter" in STYLE_PRESERVE_FIELDS
     assert agent_arguments("apply_style", '{"style_id":"s","preserve":["filter"]}', {"apply_style"})["preserve"] == ["filter"]
 
     defaults_f = FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version)
-    lut = "f" * 64
-    film = FilterEntry("builtin:film", "filter.builtin.film", "", {**defaults_f, "lut": lut, "strength": 80}, builtin=True)
+    film = FilterEntry("builtin:film", "filter.builtin.film", "", {**defaults_f, "lut": "f" * 64, "strength": 80}, builtin=True)
     usable = {"builtin:film": True}
-    monkeypatch.setattr(style_workflow, "filter_entries", lambda: (film,))
-    monkeypatch.setattr(style_workflow, "filter_usable", lambda entry: usable.get(entry.entry_id, False))
-    monkeypatch.setattr(assistant_tools, "filter_entries", lambda: (film,))
-    monkeypatch.setattr(assistant_tools, "filter_usable", lambda entry: usable.get(entry.entry_id, False))
+    for module in (style_workflow, assistant_tools):
+        monkeypatch.setattr(module, "filter_entries", lambda: (film,))
+        monkeypatch.setattr(module, "filter_usable", lambda entry: usable.get(entry.entry_id, False))
 
-    class _W:
-        nodes = ()
-        def workflow_hash(self):
-            return "h"
+    def forbidden(*_args):
+        raise AssertionError("只有一个样例时不应测量画面")
 
-    base_color = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
-    context = AssistantContext("s", 1, base_color, _W(), "source:1", "a.jpg")
-    identity = np.linspace(0, 1, 256).tolist()
-    base_no_filter = _synthetic_stats(split_a=0.0, orange_c=30.0)
-    base_with_filter = _synthetic_stats(split_a=5.0, orange_c=40.0)
+    recorded = {"entry": "builtin:film", "name": "filter.builtin.film", "builtin": True, "strength": 60}
+    sample = {"id": "s1", "filter": recorded,
+              "delta": {"color": {"exposure_amt": 80, "temperature": 20, "contrast_amt": 15}, "beauty": {"skin_smooth": 10},
+                        "mixer": {"orange": {"sat": 20}}}}
+    style = {"id": "st1", "name": "Film", "version": 1, "samples": [sample]}
+    photo = _style_photo(workflow="w", color={"contrast_amt": -10, "exposure_amt": -30})
 
-    measured_calls = []
+    # 默认强度 100：照片自己的值加上存下的改动，不带曝光和白平衡，没改过的颜色不动
+    result = apply_style_suggestion(photo, style, measure=forbidden)
+    assert result["status"] == "suggested" and result["selection"] == {"code": "only_sample"} and not result["skipped"]
+    assert result["adjustments"] == {"color": {"contrast_amt": 5, "color_mixer": {"orange": {"sat": 20}}},
+                                     "beauty": {"skin_smooth": 10}, "filter": {"id": "builtin:film", "strength": 60}}
+    half = apply_style_suggestion(photo, style, measure=forbidden, strength=50, beauty=False)
+    assert half["adjustments"] == {"color": {"contrast_amt": -2, "color_mixer": {"orange": {"sat": 10}}},
+                                   "filter": {"id": "builtin:film", "strength": 30}}
+    assert half["skipped"] == [{"field": "beauty.skin_smooth", "code": "beauty_unavailable"}]
+    none = apply_style_suggestion(photo, style, measure=forbidden, strength=0)
+    assert none["status"] == "no_changes" and none["adjustments"] == {}
 
-    def build(values, *, workflow=None, beauty=None, filter=None):
-        return {"color": dict(values), "filter": filter}
+    # 锁定滤镜只跳过滤镜；滤镜和强度已经相同时不出建议也不记锁定
+    locked = apply_style_suggestion(photo, style, measure=forbidden, preserve=("filter",))
+    assert "filter" not in locked["adjustments"] and locked["skipped"] == [{"field": "filter", "code": "locked"}]
+    same = apply_style_suggestion(_style_photo(workflow="w", filter=film.params(60)), style, measure=forbidden, preserve=("filter",))
+    assert "filter" not in same["adjustments"] and not same["skipped"]
 
-    def measure(wf, _edge):
-        measured_calls.append(wf)
-        if isinstance(wf, dict) and wf.get("filter"):
-            return base_with_filter
-        return base_no_filter
-
-    # 1) 纯滤镜风格：起点与拟合都在「当前 + 建议滤镜」上，不反向抵消，也不因锁曲线/其他调色误报锁定
-    filter_only_sample = {
-        "id": "s-filter", "per_photo_neutral": True,
-        "delta": {"color": {}, "beauty": {}, "mixer": {}},
-        "filter": {"entry": "builtin:film", "name": "filter.builtin.film", "builtin": True, "strength": 60},
-        "paired": {
-            "transfer": identity, "transfer_status": "available",
-            "split_tone": {"shadows": {"status": "paired", "a": 0.0, "b": 0.0},
-                           "midtones": {"status": "paired", "a": 0.0, "b": 0.0},
-                           "highlights": {"status": "missing"}},
-            "hues": {k: {"status": "missing"} for k in base_no_filter["hues"]},
-        },
-        "before_analysis": base_no_filter,
-    }
-    style = {"id": "st1", "name": "Film", "version": 1, "samples": [filter_only_sample]}
-    res = apply_style_suggestion(
-        context, style, build=build, measure=measure, is_cancelled=lambda: False,
-        sample_id="s-filter", strength=50, preserve=lock_paths(["curves", "other_color"]),
-    )
-    assert res["status"] == "suggested"
-    assert res["adjustments"] == {"filter": {"id": "builtin:film", "strength": 30}}
-    assert not any(item["code"] == "locked" for item in res["skipped"])
-    # 终测复用拟合器结果：只需 initial + base_with_filter + fitter 初始渲染，共 3 次（没有第 4 次冗余终测）
-    assert len(measured_calls) == 3 and res["analysis"] == base_with_filter
-
-    # 2) 锁定滤镜：跳过并记 filter / locked
-    res_locked = apply_style_suggestion(
-        context, style, build=build, measure=measure, is_cancelled=lambda: False,
-        sample_id="s-filter", strength=50, preserve=("filter",),
-    )
-    assert "filter" not in res_locked["adjustments"]
-    assert {"field": "filter", "code": "locked"} in res_locked["skipped"]
-
-    # 3) 已有相同滤镜和强度：不出建议也不记锁定
-    same_ctx = AssistantContext("s", 1, base_color, _W(), "source:1", "a.jpg", filter=film.params(30))
-    res_same = apply_style_suggestion(
-        same_ctx, style, build=build, measure=measure, is_cancelled=lambda: False,
-        sample_id="s-filter", strength=50, preserve=("filter",),
-    )
-    assert res_same["adjustments"] == {} and not any(item["code"] == "locked" for item in res_same["skipped"])
-
-    # 4) 缺 LUT 与条目已删
+    # 缺 LUT 与条目已删：其余改动照常
     usable["builtin:film"] = False
-    res_lut = apply_style_suggestion(context, style, build=build, measure=measure, is_cancelled=lambda: False, sample_id="s-filter", strength=50)
-    assert {"field": "filter", "code": "lut_missing"} in res_lut["skipped"]
-    usable["builtin:film"] = True
-    missing_style = {"id": "st2", "name": "Gone", "version": 1, "samples": [
-        {**filter_only_sample, "filter": {"entry": "removed", "name": "Old", "builtin": False, "strength": 80}},
-    ]}
-    res_missing = apply_style_suggestion(context, missing_style, build=build, measure=measure, is_cancelled=lambda: False, sample_id="s-filter", strength=50)
-    assert {"field": "filter", "code": "filter_missing"} in res_missing["skipped"]
+    missing_lut = apply_style_suggestion(photo, style, measure=forbidden)
+    assert missing_lut["skipped"] == [{"field": "filter", "code": "lut_missing"}] and missing_lut["adjustments"]["color"]
+    gone = {**style, "samples": [{**sample, "filter": {**recorded, "entry": "removed"}}]}
+    assert apply_style_suggestion(photo, gone, measure=forbidden)["skipped"] == [{"field": "filter", "code": "filter_missing"}]
 
-    # 5) 旧风格（无 per_photo_neutral 且含曝光差值）：跳过分区色调/色相校正并保留可复用差值
-    old_sample = {
-        "id": "s-old",
-        "delta": {"color": {"exposure_amt": 80, "contrast_amt": 20}, "beauty": {}, "mixer": {}},
-        "paired": {
-            "transfer": identity, "transfer_status": "available",
-            "split_tone": {"shadows": {"status": "paired", "a": 4.0, "b": 2.0},
-                           "midtones": {"status": "missing"}, "highlights": {"status": "missing"}},
-            "hues": {**{k: {"status": "missing"} for k in base_no_filter["hues"]},
-                     "orange": {"status": "paired", "L": 2.0, "C": 5.0, "hab": 3.0}},
-        },
-        "before_analysis": base_no_filter,
-    }
-    res_old = apply_style_suggestion(
-        context, {"id": "old", "name": "Old", "version": 1, "samples": [old_sample]},
-        build=build, measure=measure, is_cancelled=lambda: False, sample_id="s-old", strength=100,
-    )
-    assert res_old["adjustments"] == {"color": {"contrast_amt": 20}}
-    assert {"field": "split_tone", "code": "per_photo_correction"} in res_old["skipped"]
-    assert {"field": "hue", "code": "per_photo_correction"} in res_old["skipped"]
+
+def test_select_style_sample_measures_only_when_several_samples_compete():
+    from src.application.style_workflow import select_style_sample
+
+    near, far = _synthetic_stats(), _synthetic_stats()
+    far["luma_percentiles"] = {key: value + 0.4 for key, value in far["luma_percentiles"].items()}
+    style = {"samples": [{"id": "far", "before_analysis": far}, {"id": "near", "before_analysis": near}]}
+    calls = []
+
+    def measure():
+        calls.append(True)
+        return near
+
+    assert select_style_sample(style, measure, "far")[0]["id"] == "far" and not calls
+    selected, reason = select_style_sample(style, measure)
+    assert selected["id"] == "near" and reason["code"] == "measured_similarity" and len(calls) == 1
 
 
 def test_style_details_and_fit_rows_display_filter_without_exposure_wb(qapp, tmp_path):
@@ -466,21 +405,21 @@ def test_style_details_and_fit_rows_display_filter_without_exposure_wb(qapp, tmp
             "delta": {"color": {"exposure_amt": 100, "temperature": 25, "tint": -10, "contrast_amt": 15},
                       "beauty": {}, "mixer": {"orange": {"sat": 20}}},
             "filter": {"entry": "u1", "name": "自定义胶片", "builtin": False, "strength": 60},
-            "per_photo_neutral": True,
+            "curves": {"before": {}, "after": {"rgb": [[0, 0], [128, 150], [255, 255]]}},
             "feedback": [], "before_revision": "r1", "result_revision": "r2",
             "source": {"object_key": "source:1"},
         }],
     }
-    # view_records 带上新字段且兼容缺这两个字段的旧样本
+    # view_records 带上滤镜与曲线，并兼容缺这两项的旧样本
     db = sqlite3.connect(":memory:")
     styles = AssistantStyles(db, tmp_path)
     new_sample = {**style["samples"][0]}
-    old_sample = {k: v for k, v in new_sample.items() if k not in ("filter", "per_photo_neutral")}
+    old_sample = {k: v for k, v in new_sample.items() if k not in ("filter", "curves")}
     record, _ = styles.save_sample(new_sample, {"before": b"1", "result": b"2"}, name="新风格")
     styles.save_sample(old_sample, {"before": b"1", "result": b"2"}, name="新风格", style_id=record["id"], version=record["version"])
     viewed = styles.view_records()[0]["samples"]
-    assert viewed[0]["filter"] == new_sample["filter"] and viewed[0]["per_photo_neutral"] is True
-    assert "filter" not in viewed[1] and "per_photo_neutral" not in viewed[1]
+    assert viewed[0]["filter"] == new_sample["filter"] and viewed[0]["curves"] == new_sample["curves"]
+    assert "filter" not in viewed[1] and "curves" not in viewed[1]
     db.close()
 
     manager = StyleManager()
@@ -489,24 +428,24 @@ def test_style_details_and_fit_rows_display_filter_without_exposure_wb(qapp, tmp
         manager.select_sample("sp1")
         text = manager.details.text()
         assert "自定义胶片" in text and "60" in text
-        assert parameter_name("color_adjust", "exposure_amt", tr) not in text
-        assert parameter_name("color_adjust", "temperature", tr) not in text
-        assert parameter_name("color_adjust", "tint", tr) not in text
+        for key in ("exposure_amt", "temperature", "tint"):
+            assert not any(row.startswith(parameter_name("color_adjust", key, tr) + " ") for row in text.split("\n"))
         assert parameter_name("color_adjust", "contrast_amt", tr) in text
+        assert parameter_name("color_adjust", "curves.rgb", tr) in text
+        assert parameter_name("color_adjust", "curves.r", tr) not in text
     finally:
         manager.deleteLater()
 
     rows = fit_result_rows({
-        "status": "no_fittable_dimensions",
+        "status": "no_changes",
         "skipped": [
             {"field": "filter", "code": "filter_missing"},
             {"field": "filter", "code": "lut_missing"},
-            {"field": "split_tone", "code": "per_photo_correction"},
         ],
     }, tr)
     assert any(tr("assistant.filter.row") in row and tr("assistant.fit.reason.filter_missing") in row for row in rows)
     assert any(tr("assistant.filter.row") in row and tr("assistant.fit.reason.lut_missing") in row for row in rows)
-    assert any(tr("assistant.fit.reason.per_photo_correction") in row for row in rows)
+    assert rows[0] == tr("assistant.fit.status.no_changes") != "assistant.fit.status.no_changes"
 
 
 from contextlib import contextmanager
@@ -795,10 +734,27 @@ def test_agent_batch_tool_schema_sample_filter_and_per_photo_locks(tmp_path, mon
         sel = PhotoSelection((p_sample, p_locked, p_open), (p_sample, p_locked, p_open), p_sample, 1, 1)
         ctx = batches.capture(sel)
 
-        # sample_filter 在顶层返回纯描述，不在分页 sample_values 里
-        assert batches.sample_filter(ctx["scope"]) == {
-            "entry": "builtin:film", "name": "filter.builtin.film", "builtin": True, "strength": 60, "modified": False,
-        }
+        # sample_filter 在顶层返回带当前语言译名的描述，不在分页 sample_values 里
+        from src.i18n import TranslationService, get_translation_service, set_translation_service
+        previous_i18n = get_translation_service()
+        i18n = TranslationService(default_language="zh-CN", fallback_language="en")
+        set_translation_service(i18n)
+        try:
+            assert batches.sample_filter(ctx["scope"]) == {
+                "entry": "builtin:film", "name": "胶片", "builtin": True, "strength": 60, "modified": False,
+            }
+            i18n.set_language("en")
+            assert batches.sample_filter(ctx["scope"]) == {
+                "entry": "builtin:film", "name": "Film", "builtin": True, "strength": 60, "modified": False,
+            }
+            user_entry = FilterEntry("u1", "My Warm", "", {**f_defaults, "lut": lut_a, "strength": 80}, builtin=False)
+            monkeypatch.setattr(assistant_tools, "filter_entries", lambda: (user_entry,))
+            assert batches.sample_filter(ctx["scope"]) == {
+                "entry": "u1", "name": "My Warm", "builtin": False, "strength": 60, "modified": False,
+            }
+        finally:
+            monkeypatch.setattr(assistant_tools, "filter_entries", lambda: (entry,))
+            set_translation_service(previous_i18n)
         assert all(row["field"] != "filter" for row in batches.sample_values(ctx["scope"], limit=100))
 
         # 桥接 _photo_context 带上滤镜与统一标识
@@ -901,6 +857,26 @@ def test_batch_dialog_translates_structured_blocked_across_languages(qapp, tmp_p
         set_translation_service(previous)
 
 
+def test_style_changes_skips_lock_when_locked_parameter_would_not_change():
+    from src.application.style_workflow import style_changes
+
+    def run(current, change, *, strength=60, preserve=()):
+        return style_changes({"delta": {"color": {"contrast_amt": change}}}, _style_photo(color={"contrast_amt": current}),
+                             strength=strength, preserve=preserve)[1]
+
+    lock = ("contrast_amt",)
+    assert run(100, 20, preserve=lock) == run(-100, -20, preserve=lock) == run(0, 1, strength=20, preserve=lock) == []
+    assert run(95, 20, preserve=lock) == [{"field": "contrast_amt", "code": "locked"}]
+    assert run(100, 20) == [{"field": "contrast_amt", "code": "at_upper_limit"}]
 
 
+def test_batch_i18n_uses_consistent_sample_term_and_future_tense_in_french():
+    from src.i18n import TranslationService
 
+    zh = TranslationService(default_language="zh-CN", fallback_language="en").translate
+    assert zh("batch.filter_replace") == "换成样板的滤镜"
+    assert zh("batch.filter_lut_missing") == "样板的滤镜缺少 LUT 文件。"
+    assert "样片" not in zh("batch.filter_replace") and "样片" not in zh("batch.filter_lut_missing")
+
+    fr = TranslationService(default_language="fr", fallback_language="en").translate
+    assert fr("batch.filter_remove_count", count=2) == "Le filtre sera supprimé sur 2 photo(s)"

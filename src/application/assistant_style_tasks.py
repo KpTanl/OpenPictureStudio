@@ -136,7 +136,7 @@ class AssistantStyleTasks:
                 self.tasks.pop(identity, None)
             self.service._publish()
 
-    def confirm(self, identity, ticket, fields, builder=None):
+    def confirm(self, identity, ticket, fields):
         pending = self.pending.get(identity)
         if not pending or pending["ticket"] != ticket or pending["status"] != "ready":
             raise ValueError("AI_STYLE_CHANGED")
@@ -156,19 +156,19 @@ class AssistantStyleTasks:
         if before not in ids or after not in ids or ids.index(before) >= ids.index(after):
             raise ValueError("AI_STYLE_HISTORY")
         name, scene = fields.get("name", "").strip(), fields.get("scene", "").strip()
-        if not 1 <= len(name) <= 80 or len(scene) > 240 or builder is None:
+        if not 1 <= len(name) <= 80 or len(scene) > 240:
             raise ValueError("AI_STYLE_ARGUMENTS")
         pending["status"] = "saving"
         cancelled = Event()
-        task = asyncio.create_task(self._capture(pending, fields, builder, cancelled))
+        task = asyncio.create_task(self._capture(pending, fields, cancelled))
         self.tasks[identity] = (task, cancelled)
         self._track(task, cancelled)
         self.service._publish()
 
-    async def _capture(self, pending, fields, builder, cancelled):
+    async def _capture(self, pending, fields, cancelled):
         service, identity = self.service, pending["identity"]
         try:
-            result = await service.style_provider("capture", pending["photo"], builder=builder,
+            result = await service.style_provider("capture", pending["photo"],
                 before_revision=fields["before_revision"], result_revision=fields["result_revision"], is_cancelled=cancelled.is_set)
             if cancelled.is_set() or self.pending.get(identity) is not pending:
                 return
@@ -215,9 +215,20 @@ class AssistantStyleTasks:
             await asyncio.gather(*(task for task, _cancelled in tasks), return_exceptions=True)
         self.pending.clear()
 
-    def replay(self, identity, style_id, sample_id, photo):
+    def _writable(self, identity, photo):
         if identity in self.tasks or identity in self.service.variants.adoptions or photo is None:
             raise ValueError("AI_CONVERSATION_BUSY")
+
+    def _start(self, identity, style, photo, prepare, *, label, notice):
+        self.service._cancel_conversation(identity)
+        cancelled = Event()
+        task = asyncio.create_task(self._write(identity, style, photo, prepare, cancelled, label=label, notice=notice))
+        self.tasks[identity] = (task, cancelled)
+        self._track(task, cancelled)
+        self.service._publish()
+
+    def replay(self, identity, style_id, sample_id, photo):
+        self._writable(identity, photo)
         style = self.service.styles.get(style_id, active=True)
         sample = next((item for item in style["samples"] if item["id"] == sample_id), None)
         if sample is None:
@@ -225,58 +236,89 @@ class AssistantStyleTasks:
         source = sample["source"]
         if not photo.source_hash or source["source_hash"] != photo.source_hash or source["object_key"] != photo.object_key:
             raise ValueError("AI_PHOTO_CHANGED")
-        if WorkflowGraph.from_dict(sample["result_workflow"]).workflow_hash() == photo.workflow.workflow_hash():
-            self.service.emit("style_replayed", {"conversation_id": identity, "photo": photo, "image": None, "error": None})
+        workflow = WorkflowGraph.from_dict(sample["result_workflow"])
+        if workflow.workflow_hash() == photo.workflow.workflow_hash():
+            self.service.emit("style_written", {"conversation_id": identity, "photo": photo, "image": None, "error": None})
             return
-        from .assistant_tools import LockedError, locked_changes, workflow_states
-        blocked = locked_changes(workflow_states(photo.workflow),
-                                 workflow_states(WorkflowGraph.from_dict(sample["result_workflow"])),
-                                 self.service.locks(photo.object_key))
+        from .assistant_tools import TOOLS, LockedError, locked_changes, workflow_states
+        blocked = locked_changes(workflow_states(photo.workflow), workflow_states(workflow), self.service.locks(photo.object_key))
         if blocked:
             raise LockedError(blocked)
-        self.service._cancel_conversation(identity)
-        cancelled = Event()
-        task = asyncio.create_task(self._replay(identity, style, sample, photo, cancelled))
-        self.tasks[identity] = (task, cancelled)
-        self._track(task, cancelled)
-        self.service._publish()
 
-    async def _replay(self, identity, style, sample, photo, cancelled):
+        async def prepare(_cancelled):
+            return {"workflow": workflow, "adjustments": {
+                "color": {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **sample["full_color"]},
+                "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]},
+                "filter": TOOLS["filter"].written(workflow_states(workflow)["filter"])}}, {}
+
+        self._start(identity, style, photo, prepare, label="ai.style.replay", notice="style_replayed")
+
+    def apply(self, identity, style_id, sample_id, strength, photo, builder):
+        """把风格直接写进当前照片，不经过模型；锁定的项目跳过，其余照常套用。"""
+        self._writable(identity, photo)
+        service = self.service
+        if service.style_provider is None:
+            raise ValueError("AI_IMAGE_UNAVAILABLE")
+        style = service.styles.get(style_id, active=True)
+        from .assistant_tools import LOCKS, lock_of, lock_paths
+        from .style_workflow import STYLE_APPLY_LABEL
+        locks = service.locks(photo.object_key)
+
+        async def prepare(cancelled):
+            result = await service.style_provider("place", photo, style=style, sample_id=sample_id, strength=strength,
+                builder=builder, locks=locks, preserve=lock_paths(locks),
+                beauty=not photo.tools.get("beauty", "disabled"), is_cancelled=cancelled)
+            hit = {lock_of(item["field"], locks) for item in result["skipped"] if item["code"] == "locked"}
+            selected = {"id": style["id"], "sample_id": sample_id, "name": style["name"], "version": style["version"]}
+            return {**result, "selected_style": selected}, {
+                "strength": strength, "blocked": [lock for lock in LOCKS if lock in hit],
+                "skipped": [item for item in result["skipped"] if item["code"] != "locked"],
+                "raw": "Saved style applied directly by the user (data): "
+                       + json.dumps({"style": style["name"], "strength": strength}, ensure_ascii=False)}
+
+        self._start(identity, style, photo, prepare, label=STYLE_APPLY_LABEL, notice="style_applied")
+
+    async def _write(self, identity, style, photo, prepare, cancelled, *, label, notice):
+        """复现与套用共用的写入：一步历史、对话里一张结果卡。没有要改的参数时只留结果卡。"""
         service = self.service
         try:
             pending = [task for key, task in service.operations.items()
                        if service.runs.get(key) and service.runs[key].conversation_id == identity]
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
-            from .assistant_tools import TOOLS, workflow_states
-            message_id, request_id = new_id(), new_id()
-            result_workflow = WorkflowGraph.from_dict(sample["result_workflow"])
-            replayed_filter = TOOLS["filter"].written(workflow_states(result_workflow)["filter"])
-            result = await service.variant_provider("adopt", photo, workflow=result_workflow,
-                adjustments={"color": {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **sample["full_color"]},
-                             "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]},
-                             "filter": replayed_filter}, label="ai.style.replay",
-                model="saved-style", conversation_id=identity, message_id=message_id, request_id=request_id,
-                is_cancelled=cancelled.is_set, purpose="style", locks=service.locks(photo.object_key))
-            action = {"outcome": "applied", "photo": photo.identity(), "before_revision": photo.revision_id,
-                      "before_workflow_hash": photo.workflow.workflow_hash(), "after_revision": result["revision_id"],
-                      "after_workflow_hash": result["after_workflow_hash"], "changes": result["changes"], "purpose": "style"}
-            record = service.records[identity]
-            record["messages"][message_id] = {"id": message_id, "parent": record["head"], "role": "assistant", "text": "",
+            prepared, details = await prepare(cancelled.is_set)
+            if cancelled.is_set():
+                raise ValueError("AI_CANCELLED")
+            message_id = new_id()
+            message = {"id": message_id, "role": "assistant", "text": "",
                 "raw": "", "status": "completed", "mode": "agent", "created": time.time(), "attachments": [],
-                "notice": "style_replayed", "style": {key: style[key] for key in ("id", "name", "version")},
-                "action": action, "usage": {}, "configuration": {}, "error": None, "reasoning_summary": "",
-                "writes": [{key: action[key] for key in ("purpose", "before_revision", "before_workflow_hash", "after_revision", "after_workflow_hash")}]}
+                "notice": notice, "style": {key: style[key] for key in ("id", "name", "version")},
+                "usage": {}, "configuration": {}, "error": None, "reasoning_summary": "", **details}
+            result = {"context": photo, "image": None}
+            if prepared["adjustments"]:
+                result = await service.variant_provider("write", photo, workflow=prepared["workflow"],
+                    adjustments=prepared["adjustments"], label=label,
+                    is_cancelled=cancelled.is_set, locks=service.locks(photo.object_key))
+                action = {"outcome": "applied", "photo": photo.identity(), "before_revision": photo.revision_id,
+                          "before_workflow_hash": photo.workflow.workflow_hash(), "after_revision": result["revision_id"],
+                          "after_workflow_hash": result["after_workflow_hash"], "changes": result["changes"], "purpose": "style"}
+                message.update(action=action, writes=[{key: action[key] for key in (
+                    "purpose", "before_revision", "before_workflow_hash", "after_revision", "after_workflow_hash")}])
+            record = service.records[identity]
+            if "selected_style" in prepared:
+                record["preferences"]["selected_style"] = prepared["selected_style"]
+            message["parent"] = record["head"]
+            record["messages"][message_id] = message
             record["head"] = message_id
             error = result.get("error")
             try:
                 service._save(record)
             except (OSError, sqlite3.Error):
                 error = "AI_STORE_FAILED"
-            service.emit("style_replayed", {"conversation_id": identity, "photo": result["context"], "image": result["image"],
-                                            "error": {"code": error} if error else None})
-        except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
-            service.emit("style_replay_failed", {"conversation_id": identity,
+            service.emit("style_written", {"conversation_id": identity, "photo": result["context"], "image": result["image"],
+                                           "message": copy.deepcopy(message), "error": {"code": error} if error else None})
+        except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as exc:
+            service.emit("style_write_failed", {"conversation_id": identity,
                 "error": {"code": str(exc) if isinstance(exc, ValueError) else "AI_REQUEST_FAILED", **getattr(exc, "details", {})}})
         finally:
             if self.tasks.get(identity, (None,))[0] is asyncio.current_task():

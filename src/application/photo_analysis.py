@@ -99,63 +99,6 @@ def photo_statistics(rgb8: np.ndarray) -> dict:
     return result
 
 
-def paired_style_measurements(before, result, without_master):
-    if before.shape != result.shape or before.shape != without_master.shape:
-        raise ValueError("AI_STYLE_GEOMETRY")
-    step = _sample_step(*before.shape[:2])
-    frames = [frame[::step, ::step].reshape(-1, frame.shape[2]) for frame in (before, result, without_master)]
-    valid = np.logical_and.reduce([frame[:, 3] >= 128 for frame in frames])
-    if not np.any(valid):
-        raise ValueError("AI_FIT_MEASUREMENT")
-    a, b, prime = [frame[valid, :3].astype(np.float32) / 255 for frame in frames]
-    luma_a, luma_b, luma_prime = [frame @ _LUMA for frame in (a, b, prime)]
-    bins = np.clip(np.rint(luma_prime * 255), 0, 255).astype(np.uint8)
-    indices = np.unique(bins)
-    medians = np.array([np.median(luma_b[bins == index]) for index in indices])
-    curve = np.interp(np.arange(256), indices, medians)
-    weights = np.maximum(np.bincount(bins, minlength=256), 1)
-    blocks = []
-    for index, (value, weight) in enumerate(zip(curve, weights)):
-        blocks.append([value * weight, float(weight), index, index + 1])
-        while len(blocks) >= 2 and blocks[-2][0] / blocks[-2][1] > blocks[-1][0] / blocks[-1][1]:
-            right, left = blocks.pop(), blocks.pop()
-            blocks.append([left[0] + right[0], left[1] + right[1], left[2], right[3]])
-    for total, weight, start, end in blocks:
-        curve[start:end] = total / weight
-    lab_a, lab_b = display_lab(a), display_lab(b)
-    chroma_a, chroma_b = [np.hypot(lab[:, 1], lab[:, 2]) for lab in (lab_a, lab_b)]
-    split = {}
-    for name, segment in (("shadows", luma_a < .25), ("midtones", (luma_a >= .25) & (luma_a <= .75)),
-                          ("highlights", luma_a > .75)):
-        neutral = segment & (chroma_a < 10)
-        share = float(np.mean(neutral))
-        split[name] = ({"status": "paired", "share": share,
-                        "a": float(np.mean(lab_b[neutral, 1] - lab_a[neutral, 1])),
-                        "b": float(np.mean(lab_b[neutral, 2] - lab_a[neutral, 2]))}
-                       if share >= .005 else {"status": "missing", "share": share})
-    hue, saturation, _lightness = rgb_to_hsl(a)
-    hues = {}
-    for name, weight in mixer_weights(hue, saturation):
-        total = float(np.sum(weight, dtype=np.float64))
-        row = {"status": "paired" if total / len(a) >= .02 else "missing", "share": total / len(a)}
-        if row["status"] == "paired":
-            angles = []
-            for lab in (lab_a, lab_b):
-                angle = np.arctan2(lab[:, 2], lab[:, 1])
-                sine, cosine = [float(np.sum(weight * values, dtype=np.float64)) for values in (np.sin(angle), np.cos(angle))]
-                angles.append(math.degrees(math.atan2(sine, cosine)) if math.hypot(sine, cosine) > total * 1e-7 else None)
-            row.update(L=float(np.sum(weight * (lab_b[:, 0] - lab_a[:, 0]), dtype=np.float64) / total),
-                       C=float(np.sum(weight * (chroma_b - chroma_a), dtype=np.float64) / total),
-                       hab=(angles[1] - angles[0] + 180) % 360 - 180 if all(value is not None for value in angles) else None)
-        hues[name] = row
-    narrow = float(np.percentile(luma_prime, 99) - np.percentile(luma_prime, 1)) < .02
-    if narrow:
-        curve = np.linspace(0, 1, 256)
-    return {"spec": dict(MEASUREMENT_SPEC), "sample_count": len(a), "sample_step": step,
-            "transfer_status": "narrow_luma_range" if narrow else "available",
-            "transfer": np.clip(curve, 0, 1).tolist(), "split_tone": split, "hues": hues}
-
-
 def analysis_summary(analysis):
     if analysis is None:
         return None

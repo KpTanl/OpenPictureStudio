@@ -18,7 +18,7 @@ from ..core.tools.beauty import BEAUTY_PARAMETERS
 from ..core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..core.tools.color import (COLOR_UI_PARAMETERS, CURVE_CHANNELS, MIXER_PARTS, UI_RANGES, curve_channels,
                                 is_neutral_curve, mixer_values, validate_params, merge_color_components,
-                                COLOR_SYNC_FIELDS, exposure_centiev)
+                                exposure_centiev)
 
 # AI 写入曲线时每通道的控制点数。Core 允许更多点，已有的曲线读回时照原样。
 AGENT_CURVE_POINTS = (2, 16)
@@ -508,8 +508,9 @@ AGENT_TOOLS = {tool.name: tool for tool in (
                        "text": {"type": "string", "minLength": 1, "maxLength": 2000},
                        "style_id": {"type": "string", "minLength": 1}}, ("kind",))),
     AgentTool("apply_style", "Read-only suggestions for an explicitly requested or selected saved style. Correct this photo's exposure "
-              "and white balance first. Samples transfer paired processing changes, never the source photo's full settings. "
-              "An optional sample_id selects a sample; otherwise measurements choose one and explain why. Sharing analysis must be enabled. "
+              "and white balance first. Adds the sample's saved parameter changes to this photo's own values, scaled by strength "
+              "(default 100 = as saved). Exposure and white balance are never transferred. "
+              "An optional sample_id selects a sample; a style with several samples otherwise needs analysis sharing to measure and choose one. "
               "Suggestions still need adjust_color/adjust_beauty/adjust_filter or propose_variants to edit the photo.",
               _object({"style_id": {"type": "string", "minLength": 1}, "sample_id": {"type": "string", "minLength": 1},
                        "strength": {"type": "integer", "minimum": 0, "maximum": 100},

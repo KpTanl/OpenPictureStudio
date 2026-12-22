@@ -5,6 +5,7 @@ import copy
 import logging
 import sqlite3
 from concurrent.futures import CancelledError
+from dataclasses import replace
 from pathlib import Path
 from io import BytesIO
 from threading import Event, Lock, Thread
@@ -461,58 +462,83 @@ class AssistantRunner(QObject):
             await asyncio.gather(future, return_exceptions=True)
             raise
 
-    async def _styles(self, operation, context, *, is_cancelled, builder=None, **options):
+    async def _styles(self, operation, context, *, is_cancelled, **options):
         if self._core is None or self._pool is None:
             raise ValueError("AI_IMAGE_UNAVAILABLE")
-        from ...application.style_workflow import (PER_PHOTO_KEYS, analyze_style_frames, apply_style_suggestion,
-                                                     capture_style)
-        from ...application.photo_analysis import analysis_summary
-        from ...core.tools.color import COLOR_UI_PARAMETERS
-        from ..adapters.studio_adapter import workflow_stages
+        from ...application.beauty_analysis import query_face_regions
+        from ...application.assistant_tools import pin_locked, workflow_states
+        from ...application.style_workflow import (STYLE_APPLY_LABEL, apply_style_suggestion, capture_style,
+                                                   parameter_writes, replace_style_suggestion, styled)
 
         core, sources = self._core, self._core.image_sources
         detector = self._face_detector
-        measured_faces = False
         loop, future = asyncio.get_running_loop(), asyncio.get_running_loop().create_future()
 
-        def render(workflow, edge):
+        def valid():
             state = core.get_session(context.session_id)
             if is_cancelled() or not state.success or not context_matches(context, state.data):
                 raise ValueError("AI_PHOTO_CHANGED")
+
+        def render(workflow, edge):
+            valid()
             result = core.preview(context.session_id, workflow, update_draft=False, max_dimension=edge, is_cancelled=is_cancelled)
             if not result.success:
                 raise ValueError(result.error.code)
-            state = core.get_session(context.session_id)
-            if is_cancelled() or not state.success or not context_matches(context, state.data):
+            try:
+                valid()
+            except ValueError:
                 result.data.close()
-                raise ValueError("AI_PHOTO_CHANGED")
+                raise
             return result.data.image
 
+        def analyze(image, workflow):
+            faces = None
+            if detector is not None:
+                try:
+                    faces = query_face_regions(detector, image, dict(context.beauty), is_cancelled,
+                                               photo=context, workflow=workflow)
+                except Exception:
+                    logger.exception("风格样例的人脸区域检测失败")
+            with sources.resources.working_memory(ANALYSIS_WORKING_BYTES, is_cancelled), \
+                    sources.compute.borrow(is_cancelled, threads=1):
+                analysis = analyzed_photo(image)
+            if isinstance(faces, (list, tuple)):
+                analysis["face_count"] = len(faces)
+            return analysis
+
         def measure(workflow, edge):
-            nonlocal measured_faces
             with render(workflow, edge) as image:
-                regions, face_count = (), None
-                if detector is not None and not measured_faces:
-                    try:
-                        from ...application.beauty_analysis import query_face_regions
-                        detected = query_face_regions(detector, image, dict(context.beauty), is_cancelled,
-                                                      photo=context, workflow=workflow)
-                        regions = detected if isinstance(detected, (list, tuple)) else ()
-                        face_count = len(detected) if isinstance(detected, (list, tuple)) else None
-                    except Exception:
-                        logger.exception("风格样例的人脸区域检测失败")
-                measured_faces = True
-                with sources.resources.working_memory(ANALYSIS_WORKING_BYTES, is_cancelled), \
-                        sources.compute.borrow(is_cancelled, threads=1):
-                    analysis = analyzed_photo(image, regions)
-                    if face_count is not None:
-                        analysis["face_count"] = face_count
-                    return analysis
+                return analyze(image, workflow)
+
+        def unstyled():
+            """照片在用户连续点「套用」之前的样子：再套一次是换掉上一次，不叠加。没有这样的步骤时就是当前状态。"""
+            timeline = core.history_timeline(context.session_id)
+            if not timeline.success:
+                raise ValueError("AI_PHOTO_CHANGED")
+            line = timeline.data["revisions"][:timeline.data["current"] + 1]
+            if not line or line[-1].label != STYLE_APPLY_LABEL or line[-1].workflow_hash != context.workflow.workflow_hash():
+                return context
+            earlier = next((revision for revision in reversed(line) if revision.label != STYLE_APPLY_LABEL), None)
+            if earlier is None:
+                return context
+            workflow = core.revision_workflow(context.session_id, earlier.revision_id)
+            if not workflow.success:
+                raise ValueError("AI_PHOTO_CHANGED")
+            return replace(context, workflow=workflow.data, **workflow_states(workflow.data))
+
+        def place(*, style, builder, locks, **settings):
+            start = unstyled()
+            base = pin_locked(start, context, locks)
+            result = apply_style_suggestion(base, style, measure=measure, **settings)
+            target = styled(base, result["adjustments"])
+            values = parameter_writes(start, target)
+            result["adjustments"] = parameter_writes(context, target)
+            result["workflow"] = builder(values.get("color", {}), workflow=start.workflow,
+                                         beauty=values.get("beauty"), filter=values.get("filter"))
+            return result
 
         def perform():
-            state = core.get_session(context.session_id)
-            if is_cancelled() or not state.success or not context_matches(context, state.data):
-                raise ValueError("AI_PHOTO_CHANGED")
+            valid()
             if operation == "history":
                 timeline = core.history_timeline(context.session_id)
                 if not timeline.success:
@@ -520,45 +546,19 @@ class AssistantRunner(QObject):
                 return [{"id": revision.revision_id, "number": index + 1, "label": revision.label,
                          "workflow_hash": revision.workflow_hash} for index, revision in enumerate(timeline.data["revisions"])]
             if operation == "apply":
-                result = apply_style_suggestion(context, options.pop("style"), build=builder, measure=measure,
-                                                is_cancelled=is_cancelled, **options)
-                if result.get("analysis"):
-                    result["analysis"] = analysis_summary(result["analysis"])
-                return result
+                return replace_style_suggestion(context, unstyled(), options.pop("style"), measure=measure, **options)
+            if operation == "place":
+                return place(**options)
             before = core.revision_workflow(context.session_id, options["before_revision"])
             after = core.revision_workflow(context.session_id, options["result_revision"])
             if not before.success or not after.success:
                 raise ValueError("AI_STYLE_HISTORY")
-            def parameters(workflow):
-                stages = workflow_stages(workflow)
-                return {"color": stages.get("color_adjust", {}), "beauty": stages.get("beauty", {}),
-                        "filter": stages.get("filter", {})}
-            def analyze(arrays):
-                with sources.compute.borrow(is_cancelled, threads=1):
-                    paired, statistics = analyze_style_frames(arrays)
-                if detector is not None:
-                    from PIL import Image
-                    for array, stats in zip(arrays, statistics):
-                        with Image.fromarray(array) as image:
-                            try:
-                                faces = detector(image, parameters(after.data)["beauty"], is_cancelled)
-                                if isinstance(faces, (list, tuple)):
-                                    stats["face_count"] = len(faces)
-                            except Exception:
-                                logger.exception("风格配对的人脸区域检测失败")
-                return paired, statistics
-            defaults = COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version)
-            before_params, after_params = parameters(before.data), parameters(after.data)
-            extra_frame = any(before_params["color"].get(key, defaults[key]) != after_params["color"].get(key, defaults[key])
-                              for key in PER_PHOTO_KEYS)
-            with sources.resources.working_memory(ANALYSIS_WORKING_BYTES * (4 if extra_frame else 3), is_cancelled):
-                sample, assets = capture_style(before_params, after_params, after.data, builder, render, analyze)
+            sample, assets = capture_style(workflow_states(before.data), workflow_states(after.data),
+                                           (before.data, after.data), render, analyze)
             sample.update(before_revision=options["before_revision"], result_revision=options["result_revision"],
                           before_workflow_hash=before.data.workflow_hash(), result_workflow_hash=after.data.workflow_hash(),
                           result_workflow=after.data.to_dict())
-            state = core.get_session(context.session_id)
-            if is_cancelled() or not state.success or not context_matches(context, state.data):
-                raise ValueError("AI_PHOTO_CHANGED")
+            valid()
             return {"sample": sample, "assets": assets}
 
         self._pool.start(_ActionJob(perform, loop, future))
@@ -575,11 +575,11 @@ class AssistantRunner(QObject):
         def perform():
             if operation == "generate":
                 return actions.variants(context, detector=detector, **options)
-            if operation == "adopt":
+            if operation in ("adopt", "write"):
                 state = self._core.get_session(context.session_id)
                 if not state.success or not context_matches(context, state.data):
-                    raise ValueError("AI_VARIANT_STALE")
-                return actions.apply(context, **options)
+                    raise ValueError("AI_VARIANT_STALE" if operation == "adopt" else "AI_PHOTO_CHANGED")
+                return (actions.apply if operation == "adopt" else actions.write)(context, **options)
             from PIL import Image
             images = {}
             with sources.resources.working_memory(ANALYSIS_WORKING_BYTES, cancelled.is_set), \

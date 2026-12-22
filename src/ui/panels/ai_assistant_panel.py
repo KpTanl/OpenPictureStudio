@@ -27,7 +27,7 @@ from ..widgets.apple_menu import AppleMenu, AppleMenuButton
 from ..widgets.assistant_composer import AssistantComposer
 from ..widgets.assistant_context_inspector import ContextInspector, disclosure_text
 from ..widgets.assistant_conversation_list import ConversationList
-from ..widgets.assistant_transcript import AssistantTranscript, assistant_error_text
+from ..widgets.assistant_transcript import AssistantTranscript, assistant_error_text, style_result_text
 from ..widgets.assistant_variants import AssistantVariants
 from ..widgets.assistant_styles import StyleConfirmation, StyleManager
 from ..widgets.chip import Chip
@@ -235,7 +235,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         self.style_manager = StyleManager(self.pages)
         self.style_manager.back_requested.connect(lambda: self.pages.setCurrentWidget(self.chat_page))
         self.style_manager.command_requested.connect(self._style_command)
-        self.style_manager.apply_requested.connect(self._select_style)
+        self.style_manager.apply_requested.connect(self._apply_style)
         self.style_manager.replay_requested.connect(self._replay_style)
         self.style_manager.preference_requested.connect(lambda text: self._runner.command("style_begin", identity=self._identity,
             fields={"kind": "preference", "text": text}))
@@ -399,8 +399,8 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
             self.expanded_requested.emit(True)
         elif kind == "variant_images" and value["conversation_id"] == self._identity:
             self.variants.set_images(value["group"], value["ticket"], value["images"])
-        elif kind in ("variant_applied", "variant_apply_failed", "style_replayed", "style_replay_failed"):
-            if kind in ("variant_applied", "style_replayed"):
+        elif kind in ("variant_applied", "variant_apply_failed", "style_written", "style_write_failed"):
+            if kind in ("variant_applied", "style_written"):
                 if value["conversation_id"] == self._identity and value["photo"].object_key == self._host.assistant_binding()[0]:
                     self.committed.emit(value["image"])
                 elif value["image"] is not None:
@@ -410,6 +410,8 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
                 self.commit_busy.emit(False)
                 if value.get("error"):
                     self._show_error(value["error"])
+                elif (value.get("message") or {}).get("notice") == "style_applied":
+                    self.style_manager.show_result(style_result_text(value["message"], self._tr))
                 self.refresh()
         elif kind == "proposal":
             if value["conversation_id"] == self._identity:
@@ -450,7 +452,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
                 self._summary_busy.discard(value["conversation_id"])
             self.refresh()
         elif kind == "error" and value.get("operation") not in ("configuration", "diagnose"):
-            if value.get("operation") in ("adopt_variant", "style_replay"):
+            if value.get("operation") in ("adopt_variant", "style_replay", "style_apply"):
                 self._committing = False
                 self.commit_busy.emit(False)
             if value.get("operation") == "apply_proposal" and self._committing:
@@ -639,12 +641,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
     def _confirm_style(self, ticket, fields):
         pending = self._state.get("style_pending") or {}
         photo = self._host.assistant_context() if pending.get("kind") == "style" else None
-        try:
-            builder = self._host.assistant_candidate_builder(photo) if photo else None
-        except ValueError:
-            self._show_error({"code": "AI_PHOTO_CHANGED"})
-            return
-        self._runner.command("style_confirm", identity=self._identity, ticket=ticket, fields=fields, photo=photo, builder=builder)
+        self._runner.command("style_confirm", identity=self._identity, ticket=ticket, fields=fields, photo=photo)
 
     def _begin_style(self, message_id=""):
         if self._identity and not self.is_busy():
@@ -662,12 +659,20 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         elif command == "preference_remove":
             self._runner.command("preference_remove", preference_id=values["preference_id"])
 
-    def _select_style(self, style_id, sample_id, name):
-        self._runner.command("style_select", identity=self._identity, style_id=style_id, sample_id=sample_id)
-        self.input.setPlainText(self._tr("assistant.style.apply_request", name=name))
-        self._input_edited(self.input.toPlainText())
-        self.pages.setCurrentWidget(self.chat_page)
-        self.input.setFocus()
+    def _apply_style(self, style_id, sample_id, strength):
+        """直接套到当前照片。留在风格页，方便换强度、换风格再试；结果写在强度下方，对话里也留一张卡。"""
+        photo = self._host.assistant_context()
+        if photo is None or self.is_busy():
+            return
+        try:
+            builder = self._host.assistant_candidate_builder(photo)
+        except ValueError:
+            self.style_manager.show_result(assistant_error_text({"code": "AI_PHOTO_CHANGED"}, self._tr), "error")
+            return
+        self._begin_style_write()
+        self._runner.command("style_apply", identity=self._identity, style_id=style_id, sample_id=sample_id,
+                             strength=strength, photo=photo, builder=builder)
+        self.refresh()
 
     def _open_styles(self):
         self._context_open = False
@@ -678,12 +683,15 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         photo = self._host.assistant_context()
         if photo is None or self.is_busy():
             return
+        self._begin_style_write()
+        self._runner.command("style_replay", identity=self._identity, style_id=style_id, sample_id=sample_id, photo=photo)
+        self.refresh()
+        self.pages.setCurrentWidget(self.chat_page)
+
+    def _begin_style_write(self):
         self._host.stop_preview()
         self._committing = True
         self.commit_busy.emit(True)
-        self._runner.command("style_replay", identity=self._identity, style_id=style_id, sample_id=sample_id, photo=photo)
-        self.pages.setCurrentWidget(self.chat_page)
-        self.refresh()
 
     def _prepare_variants(self, job):
         if job["conversation_id"] != self._identity or self._committing or not self._valid_context(job["photo"]):
@@ -1050,7 +1058,10 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
             self._runner.command("clear_attachments")
 
     def _show_error(self, value):
-        self.notice.set_text(assistant_error_text(value, self._tr))
+        text = assistant_error_text(value, self._tr)
+        self.notice.set_text(text)
+        if self.pages.currentWidget() is self.style_manager:
+            self.style_manager.show_result(text, "error")
         self.notice.set_action_text(self._tr("assistant.manage_connections") if value.get("code") in (
             "AI_MODEL_MISSING", "AI_KEY_MISSING", "AI_CONNECTION_MISSING", "AI_HTTP_401", "AI_HTTP_403") else "")
         self.notice.show()

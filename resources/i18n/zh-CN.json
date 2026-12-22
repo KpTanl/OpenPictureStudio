@@ -733,7 +733,7 @@
   "id_photo.position_tip": "把头顶和下巴对到两条虚线上。在框里拖动可以移动，拖四角改大小。",
   "id_photo.position_result_tip": "要动裁切框，先点底部的“继续调整”。",
   "id_photo.aligning": "正在找人脸…",
-  "id_photo.no_face": "没有找到人脸，已按居中放置。",
+  "id_photo.no_face": "没有找到人脸。可以自己拖动框来摆，拖动后会显示头顶和下巴的位置。",
   "id_photo.background.keep": "原背景",
   "id_photo.background.custom": "自定义",
   "id_photo.background_hint.keep": "保留原背景：只裁切和缩放，不抠图。",

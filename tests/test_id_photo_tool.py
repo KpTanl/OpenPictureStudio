@@ -14,10 +14,9 @@ from src.core.photo_engine import RenderSource, _pil_from, linear_to_srgb, srgb_
 from src.core.tools.effects import (make_id_photo, make_id_photo_memory,
                                     resize_arrays)
 from src.core.tools.id_photo import (BG_PRESETS, ID_PHOTO_RESOURCE_FEATURES, LAYOUT_SHEET,
-                                     MANAGED_ID_PHOTO_PARAMETERS, SHEET_SIZE, SIZE_PRESETS,
+                                     MANAGED_ID_PHOTO_PARAMETERS, PORTRAIT_GUIDE, SHEET_SIZE, SIZE_PRESETS,
                                      id_photo_required_resources, photo_bounds, sheet_grid, sheet_positions)
-from src.core.tools.id_photo_alignment import (_detect_face_cascade, _detect_face_skin, detect_primary_face,
-                                               portrait_crop_rect)
+from src.core.tools.id_photo_alignment import detect_primary_face, portrait_crop_rect
 
 ONE_INCH = SIZE_PRESETS["一寸"]
 BLUE = list(BG_PRESETS["蓝色"])
@@ -125,25 +124,27 @@ def test_sheet_grid_and_positions():
 def test_portrait_crop_rect_puts_head_and_chin_on_the_guides():
     left, top, right, bottom = portrait_crop_rect((1200, 1600), ONE_INCH[0] / ONE_INCH[1], (450, 380, 760, 800))
     face_height = 800 - 380
-    head_top, chin = 380 - face_height * 0.18, 800 + face_height * 0.08
+    head_top = 380 - face_height * PORTRAIT_GUIDE["head_top_pad_ratio"]
+    chin = 800 + face_height * PORTRAIT_GUIDE["chin_bottom_pad_ratio"]
     assert (head_top - top) / (bottom - top) == pytest.approx(0.12, abs=0.01)
     assert (chin - top) / (bottom - top) == pytest.approx(0.68, abs=0.01)
     assert (right - left) / (bottom - top) == pytest.approx(ONE_INCH[0] / ONE_INCH[1], abs=0.005)
 
 
-def test_face_detection_finds_skin_and_real_faces():
-    # 肤色回退：灰底上一块肤色的椭圆
+def test_face_detection_finds_real_faces_and_ignores_skin_colours():
+    # 日落的橙色天空、肤色的色块都不是人脸
+    rows = np.linspace(0, 1, 600)[:, None, None]
+    sunset = np.broadcast_to((1 - rows) * (150, 95, 90) + rows * (255, 150, 60), (600, 900, 3))
+    assert detect_primary_face(Image.fromarray(sunset.astype(np.uint8))) is None
     image = Image.new("RGB", (900, 1200), (120, 130, 140))
     ImageDraw.Draw(image).ellipse((330, 260, 590, 600), fill=(224, 172, 140))
-    found = _detect_face_skin(image)
-    assert found is not None and found[0] < 330 < 590 < found[2] and found[1] < 260 < 600 < found[3]
-    assert _detect_face_skin(Image.new("RGB", (400, 400), (30, 60, 200))) is None
+    assert detect_primary_face(image) is None
 
-    # 级联检测器：真实的人像
+    # 真实的人像
     data = pytest.importorskip("skimage.data")
     portrait = Image.fromarray(data.astronaut())
-    face = _detect_face_cascade(portrait)
-    assert face is not None and detect_primary_face(portrait) == face
+    face = detect_primary_face(portrait)
+    assert face is not None
     assert face[0] < 256 < face[2] and face[1] < 110 < face[3]
 
 

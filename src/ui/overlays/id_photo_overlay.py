@@ -1,4 +1,4 @@
-"""证件照的裁切框：锁在规格的宽高比上，框里画人像参考线。
+"""证件照的裁切框：锁在规格的宽高比上，框里画头顶线、下巴线和头部轮廓；没有找到人脸时先不画。
 
 坐标是相对画布上那幅画面（这一步的输入）的比例 [左, 上, 右, 下]。比例按画面的像素计算，拖动时由画面在画布上
 的宽高换算，所以框在任何缩放下都保持规格的形状。框的位置只由面板经 ``set_frame()`` 回填；用户拖动时发出
@@ -30,6 +30,7 @@ class IDPhotoOverlay(ViewerOverlay):
         self._ratio = 1.0
         self._head_label = ""
         self._chin_label = ""
+        self._guides = False
         self._drag_mode: Optional[str] = None
         self._drag_start = QPoint()
         self._drag_norm = list(self._norm)
@@ -47,6 +48,11 @@ class IDPhotoOverlay(ViewerOverlay):
     def set_labels(self, head: str, chin: str) -> None:
         self._head_label, self._chin_label = head, chin
         self.update_view()
+
+    def set_guides_visible(self, visible: bool) -> None:
+        if self._guides != visible:
+            self._guides = visible
+            self.update_view()
 
     def is_dragging(self) -> bool:
         return self._drag_mode is not None
@@ -78,23 +84,11 @@ class IDPhotoOverlay(ViewerOverlay):
         scrim.addRect(selection)
         painter.fillPath(scrim, to_qcolor(OVERLAY_COLORS["scrim"]))
 
-        # 头顶线、下巴线与头部范围
-        head_top = selection.top() + selection.height() * PORTRAIT_GUIDE["head_top_ratio"]
-        chin = selection.top() + selection.height() * PORTRAIT_GUIDE["chin_ratio"]
-        head_width = selection.width() * PORTRAIT_GUIDE["head_width_ratio"]
-        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["portrait_guide"]), 1.2, Qt.PenStyle.DashLine))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLine(QPointF(selection.left(), head_top), QPointF(selection.right(), head_top))
-        painter.drawLine(QPointF(selection.left(), chin), QPointF(selection.right(), chin))
-        painter.drawRect(QRectF(selection.center().x() - head_width / 2, head_top, head_width, chin - head_top))
-        painter.setPen(to_qcolor(OVERLAY_COLORS["portrait_label"]))
-        metrics = painter.fontMetrics()
-        if self._head_label:
-            painter.drawText(QPointF(selection.left() + 6, head_top - 4), self._head_label)
-        if self._chin_label:
-            painter.drawText(QPointF(selection.left() + 6, chin + metrics.ascent() + 2), self._chin_label)
+        if self._guides:
+            self._paint_guides(painter, selection)
 
         painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["frame"]), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(selection)
         size = self.HANDLE_SIZE
         painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["handle"]), 1))
@@ -102,6 +96,23 @@ class IDPhotoOverlay(ViewerOverlay):
         for point in self._corners(selection).values():
             painter.drawRect(QRectF(point.x() - size / 2, point.y() - size / 2, size, size))
         painter.restore()
+
+    def _paint_guides(self, painter: QPainter, selection: QRectF) -> None:
+        """头顶线、下巴线，以及两线之间按真人头部宽高比画的轮廓。"""
+        head_top = selection.top() + selection.height() * PORTRAIT_GUIDE["head_top_ratio"]
+        chin = selection.top() + selection.height() * PORTRAIT_GUIDE["chin_ratio"]
+        head_width = min(selection.width(), (chin - head_top) * PORTRAIT_GUIDE["head_aspect"])
+        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["portrait_guide"]), 1.2, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(QPointF(selection.left(), head_top), QPointF(selection.right(), head_top))
+        painter.drawLine(QPointF(selection.left(), chin), QPointF(selection.right(), chin))
+        painter.drawEllipse(QRectF(selection.center().x() - head_width / 2, head_top, head_width, chin - head_top))
+        painter.setPen(to_qcolor(OVERLAY_COLORS["portrait_label"]))
+        metrics = painter.fontMetrics()
+        if self._head_label:
+            painter.drawText(QPointF(selection.left() + 6, head_top - 4), self._head_label)
+        if self._chin_label:
+            painter.drawText(QPointF(selection.left() + 6, chin + metrics.ascent() + 2), self._chin_label)
 
     def _hit_test(self, position: QPoint, selection: QRectF) -> Optional[str]:
         reach = self.HANDLE_SIZE + 4

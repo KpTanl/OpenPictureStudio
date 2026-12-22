@@ -26,14 +26,14 @@ BG_PRESETS = {
 }
 
 
-# 人像参考线：头顶线与下巴线距裁切范围上沿的比例、头部范围的宽度，
-# 以及从人脸框推到头顶与下巴时各留的余量（相对人脸的高度）
+# 人像参考线：头顶线与下巴线距裁切范围上沿的比例、头部轮廓的宽度（相对头顶到下巴的高度），
+# 以及从人脸框推到头顶（含头发）与下巴时各留的余量（相对人脸框的高度，按实拍照片量得）
 PORTRAIT_GUIDE = {
     "head_top_ratio": 0.12,
     "chin_ratio": 0.68,
-    "head_width_ratio": 0.40,
-    "head_top_pad_ratio": 0.18,
-    "chin_bottom_pad_ratio": 0.08,
+    "head_aspect": 0.75,
+    "head_top_pad_ratio": 0.33,
+    "chin_bottom_pad_ratio": 0.07,
 }
 
 # 6 寸相纸（300 dpi）：纸张尺寸、页边距、照片间距，以及每张照片外加的一条细边的颜色（8 位 sRGB）

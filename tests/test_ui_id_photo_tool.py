@@ -126,7 +126,7 @@ def test_id_photo_has_its_own_entry_and_frames_the_face_without_entering_the_edi
     assert _pixel_ratio(rect) == pytest.approx(ONE_INCH[0] / ONE_INCH[1], abs=0.01)
     center_x = (rect[0] + rect[2]) / 2 * PHOTO[0]
     assert abs(center_x - (OFFSET[0] + 225)) < 40
-    assert not panel._align_note
+    assert not panel._face_missing and panel.overlay._guides
     # 只是摆在画布上：还没有进入本次编辑
     assert "id_photo" not in studio.modified_tools() and not studio.is_dirty()
     assert panel.result_view.footer.primary_button.text() == "查看结果"

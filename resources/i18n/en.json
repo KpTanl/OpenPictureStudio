@@ -733,7 +733,7 @@
   "id_photo.position_tip": "Line the top of the head and the chin up with the two dashed lines. Drag inside the frame to move it; drag a corner to resize.",
   "id_photo.position_result_tip": "To move the frame, click “Keep adjusting” first.",
   "id_photo.aligning": "Looking for a face…",
-  "id_photo.no_face": "No face was found. The frame is placed in the middle.",
+  "id_photo.no_face": "No face was found. You can place the frame yourself; the head and chin guides appear once you drag it.",
   "id_photo.background.keep": "Original",
   "id_photo.background.custom": "Custom",
   "id_photo.background_hint.keep": "Original background: the photo is only cropped and resized.",

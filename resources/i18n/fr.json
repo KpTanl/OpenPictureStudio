@@ -733,7 +733,7 @@
   "id_photo.position_tip": "Alignez le haut de la tête et le menton sur les deux lignes pointillées. Faites glisser à l’intérieur du cadre pour le déplacer ; faites glisser un coin pour le redimensionner.",
   "id_photo.position_result_tip": "Pour déplacer le cadre, cliquez d’abord sur « Continuer à ajuster ».",
   "id_photo.aligning": "Recherche d’un visage…",
-  "id_photo.no_face": "Aucun visage trouvé. Le cadre est placé au centre.",
+  "id_photo.no_face": "Aucun visage trouvé. Vous pouvez placer le cadre vous-même ; les repères de la tête et du menton apparaissent dès que vous le déplacez.",
   "id_photo.background.keep": "Original",
   "id_photo.background.custom": "Personnalisé",
   "id_photo.background_hint.keep": "Fond d’origine : la photo est seulement recadrée et redimensionnée.",

@@ -93,7 +93,7 @@ class _IDPhotoControls(BaseToolPanel):
         self._align_waiting = False
         self._align_commit = False
         self._initial_aligned = False
-        self._align_note = ""
+        self._face_missing = False
         self._custom_color = (255, 255, 255)
         super().__init__(image_path, parent=parent, edit_state_store=edit_state_store, **services)
         self.track_edit_control(self.overlay, started=self.overlay.drag_started,
@@ -276,11 +276,16 @@ class _IDPhotoControls(BaseToolPanel):
             tip = self._tr("id_photo.position_result_tip", "To move the frame, click “Keep adjusting” first.")
         elif self._align_job is not None:
             tip = self._tr("id_photo.aligning", "Looking for a face…")
+        elif self._face_missing:
+            tip = self._tr("id_photo.no_face", "No face was found. You can place the frame yourself; "
+                                               "the head and chin guides appear once you drag it.")
         else:
-            tip = self._align_note or self._tr(
+            tip = self._tr(
                 "id_photo.position_tip", "Line the top of the head and the chin up with the two dashed lines. "
                                          "Drag inside the frame to move it; drag a corner to resize.")
         self._position_tip.setText(tip)
+        self.overlay.set_guides_visible(self._params["crop_rect"] is not None and self._align_job is None
+                                        and not self._face_missing)
         self._background_hint.setText(self._tr(
             "id_photo.background_hint.keep", "Original background: the photo is only cropped and resized.")
             if self._params["background"] is None else self._tr(
@@ -356,7 +361,8 @@ class _IDPhotoControls(BaseToolPanel):
                      crop_rect=refit_crop_rect(self._frame(), self._input_size(), size[0] / size[1]))
 
     def _on_geometry_changed(self) -> None:
-        self._align_note = ""
+        self._cancel_alignment()
+        self._face_missing = False
         if self._commit_params({**self._params, "crop_rect": self.overlay.norm_rect}):
             self._project_texts()
 
@@ -390,7 +396,7 @@ class _IDPhotoControls(BaseToolPanel):
     def _forget_alignment(self) -> None:
         """回到还没有摆过框的状态：下一幅输入画面到了再按人脸摆一次。"""
         self._cancel_alignment()
-        self._align_note = ""
+        self._face_missing = False
         self._initial_aligned = False
 
     # ------------------------------------------------------------------
@@ -442,8 +448,11 @@ class _IDPhotoControls(BaseToolPanel):
                 face = None
             else:
                 face = result.value
-            self._align_note = "" if face is not None else self._tr(
-                "id_photo.no_face", "No face was found. The frame is placed in the middle.")
+            self._face_missing = face is None
+            if face is None:
+                # 框留在原处：没摆过时是整幅里居中的最大范围，摆过的不去动它
+                self._project_texts()
+                return
             rect = normalized_rect(portrait_crop_rect(size, ratio, face), size)
             if commit:
                 if not self._commit(crop_rect=rect):
@@ -461,7 +470,7 @@ class _IDPhotoControls(BaseToolPanel):
         self._cancel_alignment()
         self._step_input = None
         self._initial_aligned = False
-        self._align_note = ""
+        self._face_missing = False
         self.load_panel_source(path, self._sync_ui_from_params)
 
     # ------------------------------------------------------------------

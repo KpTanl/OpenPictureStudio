@@ -507,7 +507,8 @@ AGENT_TOOLS = {tool.name: tool for tool in (
                        "dimensions": {"type": "array", "minItems": 1, "maxItems": len(FEEDBACK_DIMENSIONS),
                                       "items": {"type": "string", "enum": list(FEEDBACK_DIMENSIONS)}},
                        "backend": {"type": "string", "enum": ["main", "decisions"]}}, ("a", "b")), photo=True),
-    AgentTool("list_styles", "List saved style names, versions, enabled status and sample scene descriptions when the user names or selects a style. Do not choose a style automatically.", _object()),
+    AgentTool("list_styles", "List saved style names, versions, enabled status and sample scene descriptions when the user asks to use a saved style, "
+              "by name or as 'this style'. Do not bring a style in on your own.", _object()),
     AgentTool("remember_style", "Only after the user explicitly asks to save this style or remember a long-term photography preference. "
               "Opens a confirmation card and waits; no storage happens until the user confirms. Supply a brief suggested name and scene "
               "for a style, or the user's preference text. A style needs the current photo and at least two historical revisions.",

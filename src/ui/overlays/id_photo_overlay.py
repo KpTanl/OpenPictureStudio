@@ -1,4 +1,6 @@
-"""证件照的裁切框：锁在规格的宽高比上，框里画头顶线、下巴线和头部轮廓；没有找到人脸时先不画。
+"""证件照的裁切框：锁在规格的宽高比上，带头顶与下巴的指引；没有找到人脸时先不画指引。
+
+平时只在头顶与下巴的位置各画一道短弧，名字标在框外，不挡住脸；拖动时再画出头和肩的轮廓，说明人该放在哪里。
 
 坐标是相对画布上那幅画面（这一步的输入）的比例 [左, 上, 右, 下]。比例按画面的像素计算，拖动时由画面在画布上
 的宽高换算，所以框在任何缩放下都保持规格的形状。框的位置只由面板经 ``set_frame()`` 回填；用户拖动时发出
@@ -19,6 +21,58 @@ from .base_overlay import ViewerOverlay
 
 # 框的高度至少是画面高度的这么多
 _MIN_HEIGHT = 0.08
+# 头部轮廓的右半边：头顶到太阳穴、太阳穴到下巴两段曲线，横向以头宽、纵向以头长为单位；左半边是它的镜像
+_HEAD_TOP_CURVE = ((0.0, 0.0), (0.32, 0.0), (0.5, 0.17), (0.5, 0.42))
+_HEAD_CHIN_CURVE = ((0.0, 1.0), (0.28, 1.0), (0.5, 0.72), (0.5, 0.42))
+# 头顶与下巴的短弧各取所在那段曲线的这么多；标签离框沿的距离
+_ARC_PART = 0.3
+_TAG_GAP = 8
+
+
+def _curve_start(points, part: float):
+    """一段三次曲线从起点起的前 part 部分，仍是三次曲线。"""
+    def between(a, b):
+        return a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part
+
+    a, b, c = (between(points[index], points[index + 1]) for index in range(3))
+    d, e = between(a, b), between(b, c)
+    return points[0], a, d, between(d, e)
+
+
+def _head_path(center_x: float, top: float, height: float, part: float = 1.0) -> QPainterPath:
+    """头部轮廓；part 小于 1 时只画头顶与下巴正中向两侧的这一部分。"""
+    width = height * PORTRAIT_GUIDE["head_aspect"]
+    path = QPainterPath()
+    for curve in (_HEAD_TOP_CURVE, _HEAD_CHIN_CURVE):
+        right = [QPointF(center_x + x * width, top + y * height) for x, y in _curve_start(curve, part)]
+        left = [QPointF(2 * center_x - point.x(), point.y()) for point in right]
+        path.moveTo(left[3])
+        path.cubicTo(left[2], left[1], left[0])
+        path.cubicTo(right[1], right[2], right[3])
+    return path
+
+
+def _shoulder_lines(selection: QRectF, top: float, height: float) -> QPainterPath:
+    """从下颌两侧到框沿的脖子与肩线。"""
+    center_x, half = selection.center().x(), selection.width() / 2
+    neck = height * PORTRAIT_GUIDE["head_aspect"] * 0.34
+    path = QPainterPath()
+    for side in (-1, 1):
+        def at(x, y):
+            return QPointF(center_x + side * x, top + y * height)
+
+        path.moveTo(at(neck, 0.88))
+        path.cubicTo(at(neck, 1.02), at(neck * 0.96, 1.10), at(neck * 1.3, 1.145))
+        path.cubicTo(at(neck + (half - neck) * 0.45, 1.20), at(neck + (half - neck) * 0.85, 1.19), at(half, 1.30))
+    return path
+
+
+def _stroke(painter: QPainter, path: QPainterPath, width: float) -> None:
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    for color, extra in (("portrait_edge", 2.0), ("portrait_guide", 0.0)):
+        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS[color]), width + extra, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(path)
 
 
 class IDPhotoOverlay(ViewerOverlay):
@@ -98,21 +152,35 @@ class IDPhotoOverlay(ViewerOverlay):
         painter.restore()
 
     def _paint_guides(self, painter: QPainter, selection: QRectF) -> None:
-        """头顶线、下巴线，以及两线之间按真人头部宽高比画的轮廓。"""
         head_top = selection.top() + selection.height() * PORTRAIT_GUIDE["head_top_ratio"]
         chin = selection.top() + selection.height() * PORTRAIT_GUIDE["chin_ratio"]
-        head_width = min(selection.width(), (chin - head_top) * PORTRAIT_GUIDE["head_aspect"])
-        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["portrait_guide"]), 1.2, Qt.PenStyle.DashLine))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLine(QPointF(selection.left(), head_top), QPointF(selection.right(), head_top))
-        painter.drawLine(QPointF(selection.left(), chin), QPointF(selection.right(), chin))
-        painter.drawEllipse(QRectF(selection.center().x() - head_width / 2, head_top, head_width, chin - head_top))
-        painter.setPen(to_qcolor(OVERLAY_COLORS["portrait_label"]))
+        head_height = chin - head_top
+        center_x = selection.center().x()
+        painter.save()
+        painter.setClipRect(selection)
+        if self.is_dragging():
+            _stroke(painter, _head_path(center_x, head_top, head_height), 1.4)
+            _stroke(painter, _shoulder_lines(selection, head_top, head_height), 1.4)
+        _stroke(painter, _head_path(center_x, head_top, head_height, _ARC_PART), 2.2)
+        painter.restore()
+        for text, y in ((self._head_label, head_top), (self._chin_label, chin)):
+            self._paint_tag(painter, selection, text, y)
+
+    def _paint_tag(self, painter: QPainter, selection: QRectF, text: str, y: float) -> None:
+        """框左沿外的名字；左边放不下时翻到框内。"""
+        if not text:
+            return
         metrics = painter.fontMetrics()
-        if self._head_label:
-            painter.drawText(QPointF(selection.left() + 6, head_top - 4), self._head_label)
-        if self._chin_label:
-            painter.drawText(QPointF(selection.left() + 6, chin + metrics.ascent() + 2), self._chin_label)
+        width, height = metrics.horizontalAdvance(text) + 12, metrics.height() + 4
+        left = selection.left() - _TAG_GAP - width
+        if left < 0:
+            left = selection.left() + _TAG_GAP
+        box = QRectF(left, y - height / 2, width, height)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(to_qcolor(OVERLAY_COLORS["portrait_tag"]))
+        painter.drawRoundedRect(box, 4, 4)
+        painter.setPen(to_qcolor(OVERLAY_COLORS["portrait_guide"]))
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _hit_test(self, position: QPoint, selection: QRectF) -> Optional[str]:
         reach = self.HANDLE_SIZE + 4
@@ -131,6 +199,7 @@ class IDPhotoOverlay(ViewerOverlay):
         self._drag_start = event.pos()
         self._drag_norm = list(self._norm)
         self.drag_started.emit()
+        self.update_view()
         return True
 
     def handle_mouse_move(self, event: QMouseEvent, image_rect: QRect) -> bool:
@@ -182,4 +251,5 @@ class IDPhotoOverlay(ViewerOverlay):
         self._drag_mode = None
         self.set_cursor(Qt.CursorShape.ArrowCursor)
         self.drag_finished.emit()
+        self.update_view()
         return True

@@ -144,9 +144,10 @@ OVERLAY_COLORS = {
     "selection_stroke": translucent("#007aff", 0.78),
     "draft_stroke": translucent("#ff9500", 0.90),
     "draft_hint": translucent("#ff9500", 0.47),
-    # 证件照的人像参考线（头顶、下巴与头部范围）与它们的文字
-    "portrait_guide": translucent("#ffc457", 0.86),
-    "portrait_label": translucent("#ffdc96", 0.94),
+    # 证件照的人像指引：白线带深色细边，在天空和深色衣服上都看得清；标签是深色小底牌
+    "portrait_guide": translucent("#ffffff", 0.96),
+    "portrait_edge": translucent("#000000", 0.45),
+    "portrait_tag": translucent("#000000", 0.66),
 }
 
 SEMANTIC_DARK = _semantic(

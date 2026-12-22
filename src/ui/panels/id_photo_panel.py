@@ -1,7 +1,7 @@
 """证件照面板。
 
 ``IDPhotoPanel`` 用于参数版本 2：规格、人像位置、背景与输出四组，底部是“查看结果 / 继续调整”。它是画布工具：
-调整时画布上是这一步之前的画面，加锁在规格比例上的裁切框与人像参考线；看结果时是做完之后的证件照。
+调整时画布上是这一步之前的画面，加锁在规格比例上的裁切框与头顶、下巴的指引；看结果时是做完之后的证件照。
 自动对齐用的是宿主经 ``on_step_input()`` 交给它的这一步的输入画面（也就是框底下的那一幅），检测在后台做。
 刚进入、还没动过时这个工具还没有进入本次编辑，框按人脸摆好但不记入；点“查看结果”或改了任何一项才记入。
 """
@@ -214,7 +214,7 @@ class _IDPhotoControls(BaseToolPanel):
         self._output_card.set_title(self._tr("id_photo.output_group", "Output"))
         self._layout_segments.set_segment_text(0, self._tr("id_photo.layout.single", "Single photo"))
         self._layout_segments.set_segment_text(1, self._tr("id_photo.layout.sheet", "6-inch sheet"))
-        self.overlay.set_labels(self._tr("id_photo.guide_head_top", "Head"), self._tr("id_photo.guide_chin", "Chin"))
+        self.overlay.set_labels(self._tr("id_photo.guide_head_top", "Top of head"), self._tr("id_photo.guide_chin", "Chin"))
         self._project_texts()
 
     # ------------------------------------------------------------------
@@ -277,11 +277,11 @@ class _IDPhotoControls(BaseToolPanel):
         elif self._align_job is not None:
             tip = self._tr("id_photo.aligning", "Looking for a face…")
         elif self._face_missing:
-            tip = self._tr("id_photo.no_face", "No face was found. You can place the frame yourself; "
-                                               "the head and chin guides appear once you drag it.")
+            tip = self._tr("id_photo.no_face", "No face was found. Drag the frame yourself: a head and shoulders outline "
+                                               "appears while you drag, so you can fit the person inside it.")
         else:
             tip = self._tr(
-                "id_photo.position_tip", "Line the top of the head and the chin up with the two dashed lines. "
+                "id_photo.position_tip", "Line the top of the head and the chin up with the two arcs. "
                                          "Drag inside the frame to move it; drag a corner to resize.")
         self._position_tip.setText(tip)
         self.overlay.set_guides_visible(self._params["crop_rect"] is not None and self._align_job is None
@@ -429,7 +429,7 @@ class _IDPhotoControls(BaseToolPanel):
         self._align_job = None
 
     def _start_alignment(self, *, commit: bool) -> None:
-        """在后台找人脸，再按参考线摆框。commit 为假时只摆在画布上、不记入（刚进入这个工具时）。"""
+        """在后台找人脸，再按指引的位置摆框。commit 为假时只摆在画布上、不记入（刚进入这个工具时）。"""
         self._cancel_alignment()
         self._initial_aligned = True
         generation = self._align_generation

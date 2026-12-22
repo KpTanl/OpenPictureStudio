@@ -1,4 +1,4 @@
-"""证件照的人像对齐：找出画面里最主要的人脸，并按参考线算出裁切范围。
+"""证件照的人像对齐：找出画面里最主要的人脸，并按指引的位置算出裁切范围。
 
 坐标都是输入画面的像素，矩形是（左、上、右、下）。检测较慢，由调用方放到后台执行。
 """
@@ -35,7 +35,7 @@ def detect_primary_face(image: Image.Image) -> tuple[int, int, int, int] | None:
 
 
 def portrait_crop_rect(image_size, ratio, face) -> tuple[int, int, int, int]:
-    """符合宽高比 ratio 的裁切范围：头顶与下巴落在参考线上，左右以人脸居中，收在画面以内。"""
+    """符合宽高比 ratio 的裁切范围：头顶与下巴落在指引的位置上，左右以人脸居中，收在画面以内。"""
     image_width, image_height = image_size
     x1, y1, x2, y2 = face
     face_width, face_height = max(1, x2 - x1), max(1, y2 - y1)
@@ -43,7 +43,7 @@ def portrait_crop_rect(image_size, ratio, face) -> tuple[int, int, int, int]:
     chin = min(float(image_height), y2 + face_height * PORTRAIT_GUIDE["chin_bottom_pad_ratio"])
     height = (chin - head_top) / (PORTRAIT_GUIDE["chin_ratio"] - PORTRAIT_GUIDE["head_top_ratio"])
     # 很窄的自定义规格：至少容得下整个头
-    height = max(height, face_width * 1.5 / ratio)
+    height = max(height, face_width * 1.2 / ratio)
     height = min(height, float(image_height), image_width / ratio)
     width, height = max(1, int(round(height * ratio))), max(1, int(round(height)))
     left = int(round(x1 + face_width / 2 - width / 2))

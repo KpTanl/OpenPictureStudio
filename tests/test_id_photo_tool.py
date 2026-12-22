@@ -126,8 +126,8 @@ def test_portrait_crop_rect_puts_head_and_chin_on_the_guides():
     face_height = 800 - 380
     head_top = 380 - face_height * PORTRAIT_GUIDE["head_top_pad_ratio"]
     chin = 800 + face_height * PORTRAIT_GUIDE["chin_bottom_pad_ratio"]
-    assert (head_top - top) / (bottom - top) == pytest.approx(0.12, abs=0.01)
-    assert (chin - top) / (bottom - top) == pytest.approx(0.68, abs=0.01)
+    assert (head_top - top) / (bottom - top) == pytest.approx(PORTRAIT_GUIDE["head_top_ratio"], abs=0.01)
+    assert (chin - top) / (bottom - top) == pytest.approx(PORTRAIT_GUIDE["chin_ratio"], abs=0.01)
     assert (right - left) / (bottom - top) == pytest.approx(ONE_INCH[0] / ONE_INCH[1], abs=0.005)
 
 

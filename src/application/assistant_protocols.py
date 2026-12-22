@@ -103,7 +103,7 @@ def build_payload(connection: AssistantConnection, model: AssistantModel, contex
     if responses:
         payload.update({"store": False, "instructions": context["instructions"],
                         "max_output_tokens": model.max_output_tokens})
-        if model.reasoning != "none":
+        if model.reasoning != "none" and (model.capability_source != "generic" or effort or model.reasoning_summary):
             # store=false 时服务端不保留推理条目，要拿到加密内容才能在下一轮原样回放。
             payload["include"] = ["reasoning.encrypted_content"]
     else:

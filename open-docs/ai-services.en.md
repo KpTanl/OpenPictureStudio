@@ -45,16 +45,19 @@ flowchart LR
 ### Online AI Assistant
 
 1. Open **Settings → AI Services**, click **Add connection**, and enter a name, base URL (service root or full Chat Completions / Responses endpoint), and API key.
-2. Adjust the API protocol, authentication scheme, and any proxy or custom headers under **Connection options**.
-3. Click **Verify & fetch models** (or **Add model manually** if the endpoint returns no list), then enable **Image input**, **Supports tool calling**, streaming, and token/output limits to match the model's real capabilities.
-4. Run a model test to verify connectivity, set a default model, and start using the assistant panel.
+2. Select the protocol and authentication method under **Connection** and check the request URL. Set the proxy and extra headers under **Connection options**.
+3. Choose **Add model** and use **Verify & fetch models** to pick a model from the list, or enter its full ID and click **Add model manually**.
+4. Under **Model**, review image input, tool calling and streaming. New models enable these by default. Recognized text-only models have image input turned off. Leave reasoning on **Auto** or pick a level. For existing models, choose **Use model preset** under **Advanced settings** to apply the new defaults.
+5. Click **Save changes** or press **Ctrl+S**. Switching models keeps pending edits. **Test model** under **Advanced settings** sends a short text request with the current settings and may incur charges. You can set a saved model as the default.
+
+The model preset supplies the context window and output limit. The standard preset uses 1M context and 128K output. If your gateway has lower limits, adjust them under **Context & output**. The conversation’s photo sharing setting still applies when image input is enabled.
 
 | Use Case | Required Model Capability |
 | --- | --- |
 | Text-only photography advice | Any text model (select **Don't send the photo** below the input box) |
 | Visual analysis of photos, references, or A/B candidates | Vision-capable model with **Image input** enabled |
-| Agent-driven edits and workflow tool calls | Function-calling model with **Supports tool calling** enabled |
-| High-resolution region inspection | **Image input** enabled with an appropriate single-image long-edge setting |
+| Agent-driven edits and workflow tool calls | Function-calling model with **Tool calling** enabled |
+| High-resolution region inspection | **Image input** enabled (available by default, with automatic crop-size limits) |
 
 ## Assistant Modes and Sending Rules
 
@@ -94,7 +97,7 @@ You can delete old chats or clear conversation image attachments at any time wit
 | Connection verification or auth fails | Check base URL format, API protocol, auth method, API key permissions, and proxy config |
 | Provider returns an empty model list | Use **Add model manually** with the exact model ID from your provider |
 | Model does not support images | Pick a multimodal model and enable **Image input**, or switch to **Don't send the photo** |
-| Agent replies only with text | Choose a tool-capable model and enable **Supports tool calling** in model settings |
+| Agent replies only with text | Choose a tool-capable model and enable **Tool calling** under **Model** |
 | Request timeout or streaming drops | Check network/provider status, increase the timeout limit, or disable streaming |
 | Context exceeds budget | Click **Compact context**, trim included history, or raise the model context budget |
 | Local attachment storage full | Delete unused chats or clear photo attachments, then re-attach needed images |

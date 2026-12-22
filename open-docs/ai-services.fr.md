@@ -45,16 +45,19 @@ flowchart LR
 ### Assistant IA en ligne
 
 1. Ouvrez **Paramètres → Services IA**, cliquez sur **Ajouter une connexion**, puis indiquez un nom, l’URL de base (racine du service ou point d’accès Chat Completions / Responses) et votre clé d’API.
-2. Ajustez le protocole d’API, la méthode d’authentification ainsi que le proxy ou les en-têtes personnalisés dans les **options de connexion**.
-3. Cliquez sur **Vérifier et charger les modèles** (ou utilisez **Ajouter un modèle manuellement** si aucune liste n’est renvoyée), puis cochez **Réception d’images**, **Prise en charge des appels d’outils**, le streaming et les limites de sortie selon les capacités réelles du modèle.
-4. Lancez un test de modèle, définissez-le par défaut et utilisez le panneau de l’assistant.
+2. Dans **Connexion**, choisissez le protocole et le mode d’authentification, puis vérifiez l’URL de requête. Le proxy et les en-têtes supplémentaires se règlent dans les **options de connexion**.
+3. Cliquez sur **Ajouter**, puis sur **Vérifier et charger les modèles** pour choisir un modèle dans la liste. Vous pouvez aussi saisir son ID complet et cliquer sur **Ajouter un modèle manuellement**.
+4. Dans **Modèle**, vérifiez la réception d’images, les appels d’outils et la réponse en flux. Ces options sont activées par défaut pour les nouveaux modèles, sauf la réception d’images pour les modèles reconnus comme textuels. Gardez le raisonnement sur **Auto** ou choisissez un niveau. Pour un modèle existant, choisissez **Appliquer le préréglage du modèle** dans **Paramètres avancés**.
+5. Cliquez sur **Enregistrer** ou appuyez sur **Ctrl+S**. Les modifications restent disponibles quand vous changez de modèle. **Tester le modèle** dans **Paramètres avancés** envoie un court message avec les réglages actuels et peut entraîner des frais. Vous pouvez définir un modèle enregistré par défaut.
+
+Le préréglage fixe la fenêtre de contexte et la limite de sortie. Le préréglage standard prévoit 1 M de jetons de contexte et 128 k en sortie. Si votre passerelle impose des limites plus basses, adaptez-les dans **Contexte et sortie**. Le choix de partage des photos de la conversation reste prioritaire.
 
 | Usage | Capacité de modèle requise |
 | --- | --- |
 | Conseils photo uniquement textuels | Tout modèle texte (sélectionnez **Ne pas envoyer la photo** sous le champ de saisie) |
 | Analyse visuelle de la photo, de références ou de variantes A/B | Modèle multimodal avec **Réception d’images** activée |
-| Retouche guidée par Agent et appels d’outils | Modèle compatible avec **Prise en charge des appels d’outils** activée |
-| Inspection locale haute résolution | **Réception d’images** activée avec une limite de grand côté adaptée |
+| Retouche guidée par Agent et appels d’outils | Modèle compatible avec **Appels d’outils** activés |
+| Inspection locale haute résolution | **Réception d’images** activée (active par défaut avec limite de recadrage automatique) |
 
 ## Modes de l’assistant et règles d’envoi
 
@@ -94,7 +97,7 @@ Vous pouvez supprimer d’anciennes discussions ou effacer les pièces jointes p
 | Échec de vérification ou d’authentification | Vérifiez l’URL de base, le protocole API, la méthode d’authentification, les droits de la clé et le proxy |
 | Aucune liste de modèles renvoyée | Utilisez **Ajouter un modèle manuellement** avec l’identifiant exact du modèle |
 | Le modèle ne prend pas en charge les images | Choisissez un modèle multimodal avec **Réception d’images** activée ou passez à **Ne pas envoyer la photo** |
-| L’Agent répond uniquement par texte | Vérifiez que le modèle gère les appels d’outils et activez **Prise en charge des appels d’outils** |
+| L’Agent répond uniquement par texte | Vérifiez que le modèle gère les appels d’outils et activez **Appels d’outils** |
 | Délai dépassé ou coupure du streaming | Vérifiez le réseau et l’état du service, augmentez le délai ou désactivez le streaming |
 | Contexte au-delà du budget | Utilisez **Réduire le contexte**, limitez l’historique inclus ou ajustez la fenêtre du modèle |
 | Espace local des pièces jointes saturé | Supprimez d’anciennes discussions ou effacez les pièces jointes photo avant de renvoyer |

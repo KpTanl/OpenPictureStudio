@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .assistant_models import (AssistantConnection, AssistantModel, MAX_CONVERSATION_ATTACHMENT_BYTES,
-                               builtin_reasoning)
+                               legacy_model_defaults)
 from .assistant_images import ImageObservationError
 from .assistant_settings import AssistantSettingsStore, _protect
 
@@ -82,7 +82,7 @@ class AssistantStore:
             connection = AssistantConnection(name="DeepSeek" if provider == "deepseek" else "API",
                                              endpoint=values.endpoint, provider=provider, api_key=values.api_key)
             model = AssistantModel(connection_id=connection.id, model=values.model, name=values.model,
-                                   **builtin_reasoning(provider, values.model))
+                                   **legacy_model_defaults(provider, values.model))
             self.save_configuration(connection, (model,), validate=False)
             self.set_setting("default_model", model.id)
             if legacy.error:
@@ -108,7 +108,7 @@ class AssistantStore:
             except (ValueError, OSError, UnicodeError):
                 errors.append("AI_KEY_READ_FAILED")
             connection = connections[data["connection_id"]]
-            supported = builtin_reasoning(connection.provider, data["model"]).get("tool_calling")
+            supported = legacy_model_defaults(connection.provider, data["model"]).get("tool_calling")
             if identity in overrides:
                 data["tool_calling"] = overrides[identity]
             elif supported:

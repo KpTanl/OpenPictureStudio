@@ -26,14 +26,53 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
+def canonical_model_name(model: str) -> str:
+    return re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model.strip().lower())
+
+
 def builtin_reasoning(provider: str, model: str) -> dict:
+    name = canonical_model_name(model)
+    common = ("low", "medium", "high")
+    full = (*common, "xhigh", "max")
+    values = {"image_input": True, "tool_calling": True, "context_window": 1_000_000,
+              "reasoning": "effort", "efforts": common, "capability_source": "builtin"}
+    if name in ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"):
+        values.update(reasoning="deepseek", efforts=("none", "low", "high", "max"),
+                      image_input=name != "deepseek-v4-pro")
+    elif name in ("gpt-6.3-astra", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini"):
+        values.update(efforts=full if name == "gpt-6.3-astra" else ("none", *common, "xhigh"),
+                      context_window=400_000 if name == "gpt-5.4-mini" else 1_050_000,
+                      output_field="max_completion_tokens")
+    elif name in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
+                  "claude-haiku-5-5", "claude-fable-5-2"):
+        values.update(efforts=full)
+    elif name in ("gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon"):
+        levels = common if name == "gemini-4-carbon" else (*common, "xhigh")
+        values.update(context_window=1_048_576, max_output_tokens=65_536,
+                      efforts=("minimal", *levels) if name == "gemini-helium" else levels)
+    else:
+        values.update(capability_source="generic")
+        if provider == "openai":
+            values.update(output_field="max_completion_tokens")
+    rule = image_sizing_rule(AssistantModel(model=model))
+    if rule:
+        values.update(image_effective_long_edge=rule.native_long_edge)
+    return values
+
+
+def legacy_model_defaults(provider: str, model: str) -> dict:
     if provider == "deepseek" and model in ("deepseek-flash", "deepseek-v4-pro"):
         return {"reasoning": "deepseek", "efforts": ("none", "low", "high", "max"),
                 "tool_calling": True, "capability_source": "builtin"}
     if provider == "deepseek" and model == "deepseek-v4-flash-vision-exp":
-        # 实验性视觉模型，按第三方整理的官方资料：接受 base64 图片。
         return {"image_input": True, "capability_source": "builtin"}
     return {}
+
+
+class AssistantFieldError(ValueError):
+    def __init__(self, field: str, code: str):
+        super().__init__(code)
+        self.field = field
 
 
 def endpoint_url(endpoint: str, protocol: str, *, models: bool = False) -> str:
@@ -87,7 +126,7 @@ class AssistantConnection:
                 self.connect_timeout, self.first_event_timeout, self.idle_timeout, self.total_timeout)):
             raise ValueError("AI_CONFIGURATION_INVALID")
         if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", self.key_header):
-            raise ValueError("AI_HEADERS_INVALID")
+            raise AssistantFieldError("key_header", "AI_HEADERS_INVALID")
         if not isinstance(self.headers, dict):
             raise ValueError("AI_HEADERS_INVALID")
         for key, value in self.headers.items():
@@ -96,7 +135,7 @@ class AssistantConnection:
                     or key.lower() in ("host", "content-length", "content-type", "authorization", self.key_header.lower())):
                 raise ValueError("AI_HEADERS_INVALID")
         if "\r" in self.api_key or "\n" in self.api_key:
-            raise ValueError("AI_HEADERS_INVALID")
+            raise AssistantFieldError("api_key", "AI_HEADERS_INVALID")
         if self.proxy:
             try:
                 proxy = urlsplit(self.proxy)
@@ -168,16 +207,12 @@ class AssistantModel:
         if (type(self.image_effective_long_edge) is not int or not 0 <= self.image_effective_long_edge <= 65535
                 or self.image_effective_long_edge and self.image_effective_long_edge < MIN_REGION_SIDE
                 or self.image_detail not in ("", "auto", "low", "high", "original")):
-            raise ValueError("AI_CONFIGURATION_INVALID")
+            raise AssistantFieldError("image_effective_long_edge", "AI_CONFIGURATION_INVALID")
         image_sizing_rule(self)
         if self.structured_output not in ("none", "json", "json_schema") or self.reasoning not in (
                 "none", "effort", "deepseek", "custom"):
             raise ValueError("AI_CONFIGURATION_INVALID")
-        if (len(set(self.efforts)) != len(self.efforts) or len(self.efforts) > 12
-                or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value) for value in self.efforts)
-                or self.default_effort and self.default_effort not in self.efforts):
-            raise ValueError("AI_EFFORT_INVALID")
-        if self.reasoning == "deepseek" and set(self.efforts) - {"none", "low", "high", "max"}:
+        if self.effort_error():
             raise ValueError("AI_EFFORT_INVALID")
         if (self.reasoning == "deepseek" and self.default_effort != "none"
                 and self.top_p is not None and self.top_p < 0.95):
@@ -190,9 +225,9 @@ class AssistantModel:
             raise ValueError("AI_CONFIGURATION_INVALID")
         if self.context_window and self.max_output_tokens + self.reasoning_reserve >= self.context_window:
             raise ValueError("AI_CONTEXT_BUDGET")
-        for value, upper in ((self.temperature, 2), (self.top_p, 1)):
+        for name, value, upper in (("temperature", self.temperature, 2), ("top_p", self.top_p, 1)):
             if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= upper):
-                raise ValueError("AI_CONFIGURATION_INVALID")
+                raise AssistantFieldError(name, "AI_CONFIGURATION_INVALID")
         if (not isinstance(self.extra_fields, dict) or set(self.extra_fields) & {
                 "model", "messages", "input", "instructions", "tools", "tool_choice", "stream", "stream_options",
                 "store", "previous_response_id", "conversation", "include", "metadata", "reasoning", "thinking",
@@ -207,7 +242,18 @@ class AssistantModel:
                 or self.reasoning_field.split(".")[0] in {"model", "messages", "input", "tools", "tool_choice", "instructions",
                     "store", "stream", "conversation", "previous_response_id", "metadata", "include", "response_format", "text",
                     "temperature", "top_p", "max_tokens", "max_completion_tokens", "max_output_tokens"}):
-            raise ValueError("AI_FIELDS_INVALID")
+            raise AssistantFieldError("reasoning_field", "AI_FIELDS_INVALID")
+
+    def effort_error(self) -> str:
+        if len(set(self.efforts)) != len(self.efforts):
+            return "duplicate"
+        if len(self.efforts) > 12 or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value) for value in self.efforts):
+            return "format"
+        if self.reasoning == "deepseek" and set(self.efforts) - {"none", "low", "high", "max"}:
+            return "deepseek"
+        if self.default_effort and self.default_effort not in self.efforts:
+            return "default"
+        return ""
 
     def public(self) -> dict:
         values = asdict(self)

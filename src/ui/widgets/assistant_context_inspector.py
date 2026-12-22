@@ -17,7 +17,7 @@ from ..edit_descriptions import parameter_name, stage_title, value_text
 
 def disclosure_text(context, model, tr):
     image = ("off" if not context.get("image") else "unavailable" if not model.get("image_input")
-             else "native" if model.get("image_effective_long_edge", 0) else "preview")
+             else "native")
     return (tr("assistant.disclosure." + image) + " · "
             + tr("assistant.disclosure.analysis_on" if context.get("analysis", True) else "assistant.disclosure.analysis_off"))
 

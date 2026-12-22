@@ -14,6 +14,7 @@ OBSERVATION_IMAGE_LIMIT = 9
 REQUEST_IMAGE_LIMIT = 24
 REQUEST_IMAGE_BYTES = 64 * 1024 * 1024
 MIN_REGION_SIDE = 128
+DEFAULT_IMAGE_LONG_EDGE = 2048
 
 
 @dataclass(frozen=True)
@@ -93,9 +94,15 @@ def image_capability(model):
     rule = image_sizing_rule(model)
     configured = model.image_effective_long_edge
     limit = rule.native_long_edge if rule else 0
+    if configured:
+        effective = min(configured, limit) if limit else configured
+    elif model.image_input:
+        effective = limit or DEFAULT_IMAGE_LONG_EDGE
+    else:
+        effective = 0
     return {"configured_long_edge": configured,
-            "effective_long_edge": min(configured, limit) if limit else configured,
-            "rule_long_edge": limit, "basis": rule.basis if rule else "manual",
+            "effective_long_edge": effective,
+            "rule_long_edge": limit, "basis": rule.basis if rule else "default",
             "detail": model.image_detail or "service_default"}
 
 

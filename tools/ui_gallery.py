@@ -751,7 +751,7 @@ def dialogs_section(text) -> list[QWidget]:
         title=text("应用修改", "Apply Changes"),
         message=text("如何保存已应用的修改？", "How do you want to save the applied changes?"),
         detail=text("覆盖后原文件的内容不能恢复。", "Overwriting replaces the original file and cannot be undone."),
-        buttons=(DialogButton("cancel", cancel, "text"),
+        buttons=(DialogButton("cancel", cancel),
                  DialogButton("overwrite", text("覆盖原图", "Overwrite Original")),
                  DialogButton("save_as", text("另存为…", "Save As…"), "primary")),
         default="save_as", escape="cancel")
@@ -1201,8 +1201,9 @@ def assistant_settings_section(text) -> list[QWidget]:
                 connection["revision"] += 1
                 self.state["connections"] = [connection if item["id"] == connection["id"] else item
                                              for item in self.state["connections"]]
-                self.state["models"] = [model for model in self.state["models"]
-                                        if model["connection_id"] != connection["id"]] + values["models"]
+                models = {model["id"]: model for model in self.state["models"]}
+                models.update((model["id"], model) for model in values["models"])
+                self.state["models"] = list(models.values())
                 self.event_received.emit("configured", {"ticket": values["ticket"]})
             elif name == "diagnose":
                 self.event_received.emit("diagnostic", {**values, "success": True,

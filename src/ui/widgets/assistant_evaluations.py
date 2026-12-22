@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from resources.styles.theme_variables import ASSISTANT_SETTINGS_FIELD_WIDTH
 from .apple_menu import AppleDropDown
 from .setting_row import SettingRow, SettingSection
 
@@ -22,6 +23,7 @@ class EvaluationSettings(QWidget):
         self.connection = AppleDropDown(self)
         self.rows = {}
         for key, control in (("backend", self.backend), ("connection", self.connection)):
+            control.setFixedWidth(ASSISTANT_SETTINGS_FIELD_WIDTH)
             row = SettingRow(self.section)
             row.add_control(control)
             self.section.add_row(row)

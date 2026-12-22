@@ -2,12 +2,50 @@
 
 from __future__ import annotations
 
-from resources.styles.theme_variables import (FONT_SIZE_BODY, FONT_SIZE_CAPTION, RADIUS_PANEL, RADIUS_SMALL,
-                                              SPACING_SM)
+from resources.styles.theme_variables import (FONT_SIZE_BODY, FONT_SIZE_CAPTION, FONT_SIZE_TITLE, RADIUS_PANEL,
+                                              RADIUS_SMALL, SPACING_SM)
 
 
 def rules(t: dict) -> str:
     return f"""
+QFrame#assistantHeader {{
+    background-color: {t["page"]};
+    border: none;
+    border-bottom: 1px solid {t["hairline_solid"]};
+}}
+QPushButton#appleDropDown[modelTitle="true"] {{
+    font-size: {FONT_SIZE_TITLE};
+    font-weight: 600;
+    padding-left: 0px;
+}}
+QPushButton#assistantParameter {{
+    border: 1px solid transparent;
+    border-top-color: {t["hairline_solid"]};
+    border-radius: 0px;
+    padding: 0px;
+    min-height: 0px;
+    background: transparent;
+}}
+QPushButton#assistantParameter:hover {{
+    background-color: {t["control"]};
+}}
+QPushButton#assistantParameter:pressed {{
+    background-color: {t["well"]};
+}}
+QPushButton#assistantParameter[focusVisible="true"]:focus {{
+    border-color: {t["accent"]};
+}}
+QPushButton#appleGhostButton[danger="true"] {{
+    color: {t["danger"]};
+}}
+QPushButton#appleGhostButton[danger="true"]:hover,
+QPushButton#appleGhostButton[danger="true"]:pressed {{
+    color: {t["danger"]};
+}}
+QPushButton#appleGhostButton[danger="true"]:disabled {{
+    color: {t["text_disabled"]};
+}}
+
 /* AI 助手面板 */
 QWidget#aiAssistantPanel,
 QFrame#assistantWorkbench,

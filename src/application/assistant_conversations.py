@@ -19,7 +19,6 @@ from .assistant_request import AssistantRequestError, AssistantRequestService
 from .assistant_store import AssistantStore
 from .assistant_runs import AssistantRun, RUN_MAX_SECONDS
 from .assistant_references import selected_reference
-from .assistant_images import image_sizing_rule
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +153,7 @@ class AssistantConversationService:
                             "connections": [asdict(item) for item in self.connections.values()],
                             "models": [asdict(item) for item in self.models.values()],
                             "default_model": self.default_model,
+                            "active_connections": list(self._active_connections()),
                             "evaluations": self.evaluations.configuration(),
                             "reference": copy.deepcopy(selected_reference(current)) if current else None,
                             "reference_loading": list(self.reference_tasks),
@@ -543,37 +543,41 @@ class AssistantConversationService:
             if not self.closing:
                 self._publish()
 
-    def _command_configuration(self, connection: dict, models: list[dict], ticket: str = "") -> None:
+    def _active_connections(self):
+        connections = {run.connection.id for run in self.runs.values() if run.active}
+        if connections:
+            decisions = self.evaluations.configuration()["decisions_connection"]
+            if decisions:
+                connections.add(decisions)
+        return connections
+
+    def _command_configuration(self, connection: dict, models: list[dict], ticket: str = "",
+                               stop_active: bool = True) -> None:
         values = AssistantConnection(**connection)
+        if not stop_active and values.id in self._active_connections():
+            raise ValueError("AI_CONNECTION_BUSY")
+        previous = self.connections.get(values.id)
+        values = replace(values, revision=(previous.revision + 1) if previous else 1)
+        configured = tuple(AssistantModel.from_dict(data) for data in models)
+        overrides = {model.id: model.tool_calling for model in configured
+                     if model.id not in self.models or model.tool_calling != self.models[model.id].tool_calling}
+        self.store.save_configuration(values, configured, tool_calling_overrides=overrides)
         for run in tuple(self.runs.values()):
             if run.active and (run.connection.id == values.id or values.id == self.evaluations.configuration()["decisions_connection"]):
                 self._finish_run(run, "stopped", cancel_requests=True)
-        previous = self.connections.get(values.id)
-        values = replace(values, revision=(previous.revision + 1) if previous else 1)
-        configured, overrides = [], {}
-        saved_overrides = self.store.setting("tool_calling_overrides", {})
-        for data in models:
-            model = AssistantModel.from_dict(data)
-            previous_model = self.models.get(model.id)
-            if previous_model and model.tool_calling != previous_model.tool_calling:
-                overrides[model.id] = model.tool_calling
-            elif model.id not in saved_overrides and builtin_reasoning(values.provider, model.model).get("tool_calling"):
-                model = replace(model, tool_calling=True)
-            configured.append(model)
-        configured = tuple(configured)
-        self.store.save_configuration(values, configured, tool_calling_overrides=overrides)
         self.connections[values.id] = values
         if values.id == self.store.setting("legacy_connection", ""):
             self.store.set_setting("legacy_migrated", True)
         self.models.update({model.id: model for model in configured})
+        if self.default_model not in self.models and configured and configured[0].model:
+            self._command_default_model(configured[0].id)
+        changed = {model.id: model for model in configured}
         for record in tuple(self.records.values()):
-            model = self.models.get(record["preferences"]["model_id"])
-            if model and model.id in {item.id for item in configured}:
-                def refresh(item):
-                    preferences = item["preferences"]
-                    if preferences["effort"] and preferences["effort"] not in model.efforts:
-                        preferences["effort"] = model.default_effort
-                self._modify(record["id"], refresh, touch=False)
+            preferences = record["preferences"]
+            model = changed.get(preferences["model_id"])
+            if model and preferences["effort"] and preferences["effort"] not in model.efforts:
+                self._modify(record["id"], lambda item, effort=model.default_effort:
+                             item["preferences"].update(effort=effort), touch=False)
         self.emit("configured", {"ticket": ticket, "tool_calling": {model.id: model.tool_calling for model in configured}})
         self._publish()
 
@@ -593,10 +597,7 @@ class AssistantConversationService:
         connection = self.connections[connection_id]
         model = AssistantModel(connection_id=connection_id, model=model_id, name=model_id,
                                **builtin_reasoning(connection.provider, model_id))
-        rule = image_sizing_rule(model)
-        if rule:
-            model = replace(model, image_effective_long_edge=rule.native_long_edge)
-        self.store.save_configuration(connection, (model,), validate=bool(model_id))
+        self.store.save_configuration(connection, (model,))
         self.models[model.id] = model
         if not self.default_model:
             self._command_default_model(model.id)
@@ -1288,9 +1289,10 @@ class AssistantConversationService:
                 self.emit("error", {"code": code, "operation": "summarize"})
         self._publish()
 
-    def _command_diagnose(self, connection_id: str, operation: str, model_id: str = "", ticket: str = "") -> None:
-        connection = self.connections[connection_id]
-        model = self.models.get(model_id)
+    def _command_diagnose(self, connection_id: str, operation: str, model_id: str = "", ticket: str = "",
+                          connection_draft: dict | None = None, model_draft: dict | None = None) -> None:
+        connection = AssistantConnection(**connection_draft) if connection_draft else self.connections[connection_id]
+        model = AssistantModel.from_dict(model_draft) if model_draft else self.models.get(model_id)
         task = asyncio.create_task(self._diagnose(connection, model, operation, ticket))
         self.tasks["diagnostic:" + ticket] = (task, {"conversation": "", "request": ticket, "operation": operation})
         task.add_done_callback(lambda completed: self._aux_finished("diagnostic:" + ticket, completed))
@@ -1306,8 +1308,8 @@ class AssistantConversationService:
                         raise ValueError("AI_MODEL_MISSING")
                     context = {"instructions": "Reply briefly.", "messages": [
                         {"id": "diagnostic", "role": "user", "content": "Reply OK."}]}
-                    result = await self.request.request(connection, build_payload(connection, model, context, mode="chat"),
-                                                        lambda _kind, _delta: None)
+                    result = await self.request.request(connection, build_payload(
+                        connection, model, context, mode="chat", effort=model.default_effort), lambda _kind, _delta: None)
                 self.emit("diagnostic", {"ticket": ticket, "operation": operation, "connection_id": connection.id,
                                          "success": True, **result})
         except asyncio.CancelledError:

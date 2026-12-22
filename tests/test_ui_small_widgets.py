@@ -313,7 +313,7 @@ def test_list_row_shows_a_focus_outline_on_the_selected_row(theme):
     host = _host(rows, 200)
     host.activateWindow()
     rows.clearFocus()
-    rows.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(host, Qt.Key.Key_Tab)
     QApplication.processEvents()
     if not rows.hasFocus():
         pytest.skip("离屏平台未给出键盘焦点")
@@ -321,8 +321,8 @@ def test_list_row_shows_a_focus_outline_on_the_selected_row(theme):
     row = rows._rows[0]
     assert _close(_pixel(rows, row.width() // 2, row.y()), _token("accent"))
     assert _close(_pixel(rows, row.width() // 2, rows._rows[1].y()), _token("surface"))
-    rows.clearFocus()
-    assert not rows._rows[0]._focused
+    QTest.mouseClick(host, Qt.MouseButton.LeftButton)
+    assert rows.hasFocus() and not rows._rows[0]._focused
     host.close()
 
 

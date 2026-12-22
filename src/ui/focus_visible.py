@@ -15,105 +15,77 @@ from shiboken6 import isValid
 
 _PROPERTY = "focusVisible"
 _ATTR = "_ops_focus_visible_filter"
+# Tab、方向键或快捷键移动焦点时，Qt 给所在窗口打上这个标记
+_KEYBOARD = Qt.WidgetAttribute.WA_KeyboardFocusChange
 _POINTER_EVENTS = frozenset((
     QEvent.Type.MouseButtonPress,
     QEvent.Type.MouseButtonDblClick,
     QEvent.Type.NonClientAreaMouseButtonPress,
     QEvent.Type.NonClientAreaMouseButtonDblClick,
 ))
-_TAB_KEYS = frozenset((Qt.Key.Key_Tab, Qt.Key.Key_Backtab))
 
 
 def _apply_focus_visible(widget: Optional[QWidget], visible: bool) -> None:
-    if widget is None or not isValid(widget):
-        return
-    if bool(widget.property(_PROPERTY)) == visible:
+    if widget is None or not isValid(widget) or bool(widget.property(_PROPERTY)) == visible:
         return
     widget.setProperty(_PROPERTY, visible)
     if isinstance(widget, (QPushButton, QToolButton)):
         style = widget.style()
-        if style is not None:
-            style.unpolish(widget)
-            style.polish(widget)
+        style.unpolish(widget)
+        style.polish(widget)
     widget.update()
 
 
 class _FocusVisibleFilter(QObject):
+    """平时只听焦点变化；键盘移动过焦点才装上过滤器，再按鼠标就卸下。
+
+    全程序的过滤器让每个控件的每个事件都进一次 Python，一直装着会拖慢所有界面操作。"""
+
     def __init__(self, app: QApplication):
         super().__init__(app)
         self._keyboard = False
-        self._current: Optional[weakref.ReferenceType[QWidget]] = None
+        self._current = lambda: None
+        app.focusChanged.connect(self._on_focus_changed)
 
-    def _current_widget(self) -> Optional[QWidget]:
-        if self._current is None:
-            return None
-        widget = self._current()
-        if widget is None or not isValid(widget):
-            self._current = None
-            return None
-        return widget
+    def _on_focus_changed(self, _previous: Optional[QWidget], widget: Optional[QWidget]) -> None:
+        if not self._keyboard and widget is not None and widget.window().testAttribute(_KEYBOARD):
+            self._keyboard = True
+            self.parent().installEventFilter(self)
+            self._mark(widget)
 
-    def _clear_current(self) -> None:
-        current = self._current_widget()
-        self._current = None
-        _apply_focus_visible(current, False)
-
-    def _set_current(self, widget: QWidget) -> None:
-        current = self._current_widget()
-        if current is not None and current is not widget:
+    def _mark(self, widget: Optional[QWidget]) -> None:
+        """描边只在一个控件上；None 表示都不画。"""
+        current = self._current()
+        if current is not widget:
             _apply_focus_visible(current, False)
-        self._current = weakref.ref(widget)
+        self._current = weakref.ref(widget) if widget is not None else lambda: None
         _apply_focus_visible(widget, True)
 
-    def reset(self) -> None:
+    def _use_pointer(self) -> None:
         self._keyboard = False
-        self._clear_current()
-        _apply_focus_visible(QApplication.focusWidget(), False)
+        self.parent().removeEventFilter(self)
+        for window in QApplication.topLevelWidgets():
+            window.setAttribute(_KEYBOARD, False)
+        self._mark(None)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        event_type = event.type()
-        if event_type in _POINTER_EVENTS:
-            if self._keyboard or self._current is not None:
-                self._keyboard = False
-                self._clear_current()
-                _apply_focus_visible(QApplication.focusWidget(), False)
-        elif event_type == QEvent.Type.KeyPress:
-            if event.key() in _TAB_KEYS:
-                self._keyboard = True
-                focused = QApplication.focusWidget()
-                if focused is not None and isValid(focused):
-                    self._set_current(focused)
-        elif event_type == QEvent.Type.FocusIn and isinstance(watched, QWidget):
-            reason = event.reason()
-            if reason in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
-                          Qt.FocusReason.ShortcutFocusReason):
-                self._keyboard = True
-            elif reason == Qt.FocusReason.MouseFocusReason:
-                self._keyboard = False
-            if self._keyboard:
-                self._set_current(watched)
+        kind = event.type()
+        if kind in _POINTER_EVENTS:
+            self._use_pointer()
+        elif kind == QEvent.Type.FocusIn and isinstance(watched, QWidget):
+            if event.reason() == Qt.FocusReason.MouseFocusReason:
+                self._use_pointer()
             else:
-                self._clear_current()
-                _apply_focus_visible(watched, False)
-        elif event_type == QEvent.Type.FocusOut and isinstance(watched, QWidget):
-            if self._current_widget() is watched:
-                self._current = None
-            _apply_focus_visible(watched, False)
+                self._mark(watched)
+        elif kind == QEvent.Type.FocusOut and watched is self._current():
+            self._mark(None)
         return False
 
 
-def install_focus_visible(app: Optional[QApplication] = None) -> Optional[_FocusVisibleFilter]:
-    """为 QApplication 安装一次键盘焦点可见性过滤器。"""
-    target = app or QApplication.instance()
-    if target is None:
-        return None
-    existing = getattr(target, _ATTR, None)
-    if isinstance(existing, _FocusVisibleFilter) and isValid(existing):
-        return existing
-    tracker = _FocusVisibleFilter(target)
-    target.installEventFilter(tracker)
-    setattr(target, _ATTR, tracker)
-    return tracker
+def install_focus_visible(app: QApplication) -> None:
+    """为 QApplication 装一次；重复调用不再装。"""
+    if getattr(app, _ATTR, None) is None:
+        setattr(app, _ATTR, _FocusVisibleFilter(app))
 
 
 def has_focus_visible(widget: QWidget) -> bool:

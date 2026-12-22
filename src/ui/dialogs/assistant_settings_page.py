@@ -106,14 +106,10 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
             self._event("error", runner.last_error)
 
     def _build_navigation(self):
-        self.title.hide()
-        self.subtitle.hide()
-        self.badge.hide()
+        for widget in (self.title, self.subtitle, self.badge):
+            widget.hide()
         content_layout = self.scroll.widget().layout()
-        if content_layout.count() > 0:
-            header_item = content_layout.takeAt(0)
-            if header_item is not None and header_item.layout() is not None:
-                header_item.layout().deleteLater()
+        content_layout.takeAt(0).layout().deleteLater()
         detail = self.scroll.parentWidget()
         self.pages = QStackedWidget(detail)
         self.pages.addWidget(self.scroll)
@@ -146,7 +142,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self.back.clicked.connect(lambda: self._show_page(self._catalog_origin if self.pages.currentIndex() == _ADD else _MODEL))
         self.back.hide()
         line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(px(SPACING_MD))
         line.addWidget(self.service_title, 1)
         line.addWidget(self.connection_picker)
@@ -187,11 +182,15 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
             self.tabs.blockSignals(blocked)
         if index != _CONNECTION:
             self.show_key.setChecked(False)
-            self._fields["connection.api_key"][0].setEchoMode(QLineEdit.EchoMode.Password)
         if index in (_MODEL, _CONNECTION):
             self._fit_efforts()
         if index == _ADD:
             self.model_search.setFocus()
+
+    def _show_api_key(self, visible):
+        self.show_key.set_icon_name("eye-off" if visible else "eye")
+        self._fields["connection.api_key"][0].setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
 
     def _back_text(self):
         connection = self.pages.currentIndex() == _ADD and self._catalog_origin == _CONNECTION
@@ -304,7 +303,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         identity = QVBoxLayout()
         identity.setSpacing(px(SPACING_XS) // 2)
         headline = QHBoxLayout()
-        headline.setContentsMargins(0, 0, 0, 0)
         self.model_picker = AppleDropDown(page, flat=True)
         self.model_picker.setProperty("modelTitle", True)
         self.model_picker.setMinimumWidth(72)
@@ -331,11 +329,9 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(px(SPACING_LG))
         features_group = QVBoxLayout()
-        features_group.setContentsMargins(0, 0, 0, 0)
         features_group.setSpacing(px(SPACING_SM))
         self.feature_title, self.source = self._heading(features_group)
         features = QHBoxLayout()
-        features.setContentsMargins(0, 0, 0, 0)
         features.setSpacing(px(SPACING_SM))
         for field in ("image_input", "tool_calling", "streaming"):
             key = "model." + field
@@ -349,7 +345,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         features_group.addLayout(features)
         body.addLayout(features_group)
         thinking_group = QVBoxLayout()
-        thinking_group.setContentsMargins(0, 0, 0, 0)
         thinking_group.setSpacing(px(SPACING_SM))
         self.thinking_title, self.thinking_note = self._heading(thinking_group)
         self.effort_segments = AppleSegmentedControl(page)
@@ -370,7 +365,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         thinking_group.addWidget(self.quick_preset, 0, Qt.AlignmentFlag.AlignLeft)
         body.addLayout(thinking_group)
         self.parameters = QVBoxLayout()
-        self.parameters.setContentsMargins(0, 0, 0, 0)
         self.parameters.setSpacing(0)
         body.addLayout(self.parameters)
         self.budget = _ParameterRow(page)
@@ -387,7 +381,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
 
     def _heading(self, layout):
         line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(px(SPACING_SM))
         title = management_label(self, "managementSubheading", wrap=False)
         note = management_label(self, "managementCaption")
@@ -400,7 +393,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
     def _build_connection(self):
         page, layout = self._page()
         connection_block = QVBoxLayout()
-        connection_block.setContentsMargins(0, 0, 0, 0)
         connection_block.setSpacing(0)
         heading = QHBoxLayout()
         heading.setContentsMargins(0, 0, 0, px(SPACING_SM))
@@ -422,9 +414,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self.show_key = AppleIconButton("eye", size=AppleIconButton.INSET, parent=page)
         self.show_key.setCheckable(True)
         self.show_key.ensurePolished()
-        self.show_key.toggled.connect(lambda visible: self.show_key.set_icon_name("eye-off" if visible else "eye"))
-        self.show_key.clicked[bool].connect(lambda visible: self._fields["connection.api_key"][0].setEchoMode(
-            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password))
+        self.show_key.toggled.connect(self._show_api_key)
         self._rows["connection.api_key"].add_control(self.show_key)
         self._row(section, "connection.authentication", "choice", options=("bearer", "header", "none"))
         self._row(section, "connection.key_header")
@@ -437,16 +427,21 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self._row(options, "connection.headers", "json", note=True)
         for key in ("connect_timeout", "first_event_timeout", "idle_timeout", "total_timeout"):
             self._row(options, "connection." + key, "int", low=1, high=3600)
-        self.remove_connection = AppleGhostButton(parent=page)
-        self.remove_connection.setProperty("danger", True)
-        self.remove_connection.setIcon(themed_icon("trash", role="danger"))
-        self.remove_connection.clicked.connect(self._remove_connection)
-        remove_line = QHBoxLayout()
-        remove_line.setContentsMargins(0, px(SPACING_SM), 0, 0)
-        remove_line.addWidget(self.remove_connection)
-        remove_line.addStretch()
-        self.connection_options.add_layout(remove_line)
+        self.remove_connection = self._remove_button(page, self.connection_options, self._remove_connection)
         layout.addStretch()
+
+    @staticmethod
+    def _remove_button(page, section, slot):
+        button = AppleGhostButton(parent=page)
+        button.setProperty("danger", True)
+        button.setIcon(themed_icon("trash", role="danger"))
+        button.clicked.connect(slot)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, px(SPACING_SM), 0, 0)
+        line.addWidget(button)
+        line.addStretch()
+        section.add_layout(line)
+        return button
 
     def _build_catalog(self):
         page, layout = self._page()
@@ -510,15 +505,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self._row(sampling, "model.temperature")
         self._row(sampling, "model.top_p")
         self._row(sampling, "model.extra_fields", "json", note=True)
-        self.remove_model = AppleGhostButton(parent=page)
-        self.remove_model.setProperty("danger", True)
-        self.remove_model.setIcon(themed_icon("trash", role="danger"))
-        self.remove_model.clicked.connect(self._remove_model)
-        remove_line = QHBoxLayout()
-        remove_line.setContentsMargins(0, px(SPACING_SM), 0, 0)
-        remove_line.addWidget(self.remove_model)
-        remove_line.addStretch()
-        section.add_layout(remove_line)
+        self.remove_model = self._remove_button(page, section, self._remove_model)
         layout.addStretch()
         self._advanced_group(0)
 
@@ -544,6 +531,9 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
     def _models(self):
         return {item["id"]: item for item in self._state.get("models", ())
                 if item["connection_id"] == self._connection_id} | self._new_models
+
+    def _model_name(self, data):
+        return data["name"] or data["model"] or self._tr("assistant.unnamed_model")
 
     def _values(self, item):
         return item | self._drafts.get(item.get("id"), {})
@@ -898,8 +888,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
             self._model_id = default if default in models else next(iter(models), "")
         self.model_picker.clear()
         for identity, item in models.items():
-            data = self._values(item)
-            label = data["name"] or data["model"] or self._tr("assistant.unnamed_model")
+            label = self._model_name(self._values(item))
             if identity == state.get("default_model"):
                 label = self._tr("assistant.model_with_default", model=label)
             self.model_picker.addItem(label, identity)
@@ -916,8 +905,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
             control.setEnabled(bool(self._connection_id))
         default_selected = bool(models) and self._model_id == state.get("default_model")
         if default_selected:
-            selected = self._values(models[self._model_id])
-            self.model_picker.setText(selected["name"] or selected["model"] or self._tr("assistant.unnamed_model"))
+            self.model_picker.setText(self._model_name(self._values(models[self._model_id])))
         self.summary.setVisible(bool(models))
         self.model_picker.setVisible(bool(models))
         self.model_empty.setVisible(not models)
@@ -955,7 +943,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
                 text = ", ".join(value or ()) if field == "efforts" else "" if value is None else str(value)
                 control.setText(text)
         self.show_key.setChecked(False)
-        self._fields["connection.api_key"][0].setEchoMode(QLineEdit.EchoMode.Password)
         self._render_efforts(model)
         self._constraints()
         if self._unavailable_effort:
@@ -1039,12 +1026,11 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         effort = self.effort.currentData()
         thinking = reasoning == "deepseek" and effort != "none"
         sampling = self._fields["model.sampling_supported"][0].isChecked()
-        self._rows["model.temperature"].setEnabled(bool(self._model_id) and sampling and not thinking)
-        if self._error_field != "model.temperature":
-            self._rows["model.temperature"].set_message(self._tr("assistant.temperature_thinking") if thinking else "")
-        self._rows["model.top_p"].setEnabled(bool(self._model_id) and sampling)
-        if self._error_field != "model.top_p":
-            self._rows["model.top_p"].set_message(self._tr("assistant.top_p_thinking") if thinking else "")
+        for name, note, fixed in (("model.temperature", "assistant.temperature_thinking", thinking),
+                                  ("model.top_p", "assistant.top_p_thinking", False)):
+            self._rows[name].setEnabled(bool(self._model_id) and sampling and not fixed)
+            if self._error_field != name:
+                self._rows[name].set_message(self._tr(note) if thinking else "")
         self._rows["model.reasoning_field"].setVisible(reasoning == "custom")
         self._rows["model.efforts"].setEnabled(bool(self._model_id) and reasoning != "none")
         self._rows["model.reasoning_summary"].setEnabled(bool(self._model_id) and reasoning == "effort"
@@ -1279,39 +1265,34 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
     def retranslate_ui(self):
         if not hasattr(self, "save"):
             return
-        self.add_connection.setText(self._tr("assistant.add_connection"))
+        for widget, key in (
+                (self.add_connection, "assistant.add_connection"),
+                (self.remove_connection, "assistant.delete_connection"), (self.add_model, "assistant.add_model"),
+                (self.find_models, "assistant.add_model"), (self.manual, "assistant.add_model_manually"),
+                (self.remove_model, "assistant.delete_model"), (self.cancel_test, "common.cancel"),
+                (self.discard, "assistant.restore_edits"), (self.save, "assistant.save_changes"),
+                (self.service_title, "assistant.services_title"),
+                (self.feature_title, "assistant.settings_section.features"),
+                (self.thinking_title, "assistant.field.model.default_effort"),
+                (self.thinking_note, "assistant.new_chats"),
+                (self.budget_title, "assistant.settings_section.budget"),
+                (self.connection_heading, "assistant.settings_section.connection"),
+                (self.advanced.detail, "assistant.advanced_hint"), (self.catalog_title, "assistant.catalog_title"),
+                (self.preset, "assistant.apply_preset"), (self.evaluation_note, "assistant.evaluation_immediate"),
+                (self.quick_preset, "assistant.apply_preset"), (self.import_model, "assistant.add_selected_model")):
+            widget.setText(self._tr(key))
+        for button, key in ((self.default_model, "assistant.set_default_model"), (self.show_key, "assistant.show_key")):
+            button.setToolTip(self._tr(key))
+            button.setAccessibleName(self._tr(key))
         self.connection_picker.setAccessibleName(self._tr("assistant.connections"))
-        self.remove_connection.setText(self._tr("assistant.delete_connection"))
-        self.add_model.setText(self._tr("assistant.add_model"))
-        self.find_models.setText(self._tr("assistant.add_model"))
-        self.manual.setText(self._tr("assistant.add_model_manually"))
-        self.remove_model.setText(self._tr("assistant.delete_model"))
-        self.default_model.setToolTip(self._tr("assistant.set_default_model"))
-        self.default_model.setAccessibleName(self._tr("assistant.set_default_model"))
-        self.show_key.setToolTip(self._tr("assistant.show_key"))
-        self.show_key.setAccessibleName(self._tr("assistant.show_key"))
-        self.cancel_test.setText(self._tr("common.cancel"))
-        self.discard.setText(self._tr("assistant.restore_edits"))
-        self.save.setText(self._tr("assistant.save_changes"))
         self.save.setToolTip(self._tr("assistant.save_changes") + "  Ctrl+S")
         self.connection_options.set_title(self._tr("assistant.connection_options"))
-        self.service_title.setText(self._tr("assistant.services_title"))
-        self.feature_title.setText(self._tr("assistant.settings_section.features"))
-        self.thinking_title.setText(self._tr("assistant.field.model.default_effort"))
-        self.thinking_note.setText(self._tr("assistant.new_chats"))
         self.budget.set_title(self._tr("assistant.settings_section.budget"))
-        self.budget_title.setText(self._tr("assistant.settings_section.budget"))
-        self.connection_heading.setText(self._tr("assistant.settings_section.connection"))
         self.advanced.set_title(self._tr("assistant.advanced_model"))
-        self.advanced.detail.setText(self._tr("assistant.advanced_hint"))
-        self.catalog_title.setText(self._tr("assistant.catalog_title"))
         for index, key in enumerate(("basic", "thinking", "generation")):
             self.advanced_tabs.set_segment_text(index, self._tr("assistant.advanced." + key))
         self.advanced_tabs.updateGeometry()
-        self.preset.setText(self._tr("assistant.apply_preset"))
-        self.evaluation_note.setText(self._tr("assistant.evaluation_immediate"))
         self._back_text()
-        self.quick_preset.setText(self._tr("assistant.apply_preset"))
         self.locate.setText(self._tr("assistant.fix_one") + "  ›")
         for key, button in self._feature_buttons.items():
             button.setText(self._tr("assistant.field." + key))
@@ -1327,7 +1308,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self.model_search.setPlaceholderText(self._tr("assistant.search_or_enter"))
         self.model_search.setAccessibleName(self._tr("assistant.search_or_enter"))
         self.discovered_models.setAccessibleName(self._tr("assistant.settings_section.available_models"))
-        self.import_model.setText(self._tr("assistant.add_selected_model"))
         for index, key in enumerate(("model", "connection", "evaluation")):
             self.tabs.set_segment_text(index, self._tr("assistant.settings_tab." + key))
         self.tabs.updateGeometry()
@@ -1350,7 +1330,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
         self._after_save = None
         self._cancel_diagnostic()
         self.show_key.setChecked(False)
-        self._fields["connection.api_key"][0].setEchoMode(QLineEdit.EchoMode.Password)
         super().hideEvent(event)
 
     def cleanup(self):

@@ -8,8 +8,6 @@ from __future__ import annotations
 import copy
 import json
 import math
-from .assistant_images import MIN_REGION_SIDE, OBSERVATION_IMAGE_LIMIT
-from .photo_batch import BATCH_SYNC_FIELDS
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -18,10 +16,13 @@ from ..core.tools.beauty import BEAUTY_PARAMETERS
 from ..core.tools.filter import FILTER_PARAMETERS, is_empty
 from ..core.tools.color import (COLOR_UI_PARAMETERS, CURVE_CHANNELS, MIXER_PARTS, UI_RANGES, curve_channels,
                                 is_neutral_curve, mixer_values, validate_params, merge_color_components,
-                                exposure_centiev)
+                                COLOR_SYNC_FIELDS, exposure_centiev)
+from .assistant_images import MIN_REGION_SIDE, OBSERVATION_IMAGE_LIMIT
 
 # AI 写入曲线时每通道的控制点数。Core 允许更多点，已有的曲线读回时照原样。
 AGENT_CURVE_POINTS = (2, 16)
+# 批量同步可选的项目：滤镜，以及调色里能同步的参数
+BATCH_SYNC_FIELDS = ("filter", *COLOR_SYNC_FIELDS)
 
 
 class ToolArgumentError(ValueError):
@@ -116,13 +117,16 @@ class AssistantTool:
             result["color_mixer"] = _mixer(values["color_mixer"])
         return result
 
+    def full(self, state) -> dict:
+        """整组参数，没写的项补上默认值。"""
+        return {**self.contract.defaults(self.contract.version), **(state or {})}
 
     def current(self, state: Mapping) -> dict:
         """这组参数里开放给 AI 的取值。
 
         曲线只列非中性的通道，混合器只列非零的分量，没列出的即为中性；读回无损，已有的小数坐标与多点曲线照原样。"""
-        defaults = self.contract.defaults(self.contract.version)
-        values = {key: state.get(key, defaults[key]) for key in self.ranges}
+        state = self.full(state)
+        values = {key: state[key] for key in self.ranges}
         if "curves" in self.nested:
             values["curves"] = {channel: points for channel, points in curve_channels(state.get("curves")).items()
                                 if not is_neutral_curve(points)}
@@ -203,9 +207,9 @@ class FilterTool(AssistantTool):
             strength = round(strength)
             if not 0 <= strength <= 100:
                 raise ToolArgumentError("strength", "must be within 0..100")
-        state = {**self.contract.defaults(self.contract.version), **(getattr(photo, "filter", None) or {})}
+        state = self.full(getattr(photo, "filter", None))
         if filter_id == "none":
-            return self.contract.defaults(self.contract.version)
+            return self.full({})
         if filter_id is None:
             if is_empty(state):
                 raise ToolArgumentError("strength", "the photo has no filter; give a filter id")
@@ -223,10 +227,14 @@ class FilterTool(AssistantTool):
             return {} if strength is None else {"strength": strength}
         return entry.params(strength)
 
+    def describe(self, state) -> dict | None:
+        """这组参数是滤镜库里的哪一个；没有滤镜时为 None。"""
+        from .filter_library import describe_filter
+        return describe_filter(state, filter_entries())
+
     def current(self, state: Mapping) -> dict:
         """当前是哪个滤镜（手调过的认它的来源）和强度；没有滤镜时两项都是 None。"""
-        from .filter_library import describe_filter
-        info = describe_filter(state, filter_entries())
+        info = self.describe(state)
         if info is None:
             return {"filter": None, "strength": None}
         described = {"id": info["entry"], "name": info["name"],
@@ -237,10 +245,10 @@ class FilterTool(AssistantTool):
         return {"filter": described, "strength": info["strength"]}
 
     def written(self, state: Mapping) -> dict:
-        return {**self.contract.defaults(self.contract.version), **state}
+        return self.full(state)
 
     def changed(self, photo, values: Mapping) -> dict:
-        state = {**self.contract.defaults(self.contract.version), **(getattr(photo, "filter", None) or {})}
+        state = self.full(getattr(photo, "filter", None))
         return dict(values) if {**state, **values} != state else {}
 
 
@@ -859,14 +867,14 @@ def lock_paths(locks) -> tuple[str, ...]:
     return tuple(path for lock in LOCKS if lock in locks for path in _lock_prefixes(lock))
 
 
+def path_covered(path: str, prefixes) -> bool:
+    """参数路径就是其中一项，或在它下面。"""
+    return any(path == prefix or path.startswith(prefix + ".") for prefix in prefixes)
+
+
 def lock_of(path: str, locks) -> str | None:
     """反查一个参数路径属于哪个已锁定项；未锁定时返回 None。"""
-    for lock in LOCKS:
-        if lock not in locks:
-            continue
-        if any(path == prefix or path.startswith(prefix + ".") for prefix in _lock_prefixes(lock)):
-            return lock
-    return None
+    return next((lock for lock in LOCKS if lock in locks and path_covered(path, _lock_prefixes(lock))), None)
 
 
 def _lock_value(states: Mapping, lock: str):
@@ -912,19 +920,22 @@ def drop_locked(adjustments: Mapping, locks) -> tuple[dict, list]:
     return kept, blocked
 
 
+def pin_paths(photo, source, paths):
+    """photo 里 paths 列出的参数换成 source 的取值；路径可以细到一条曲线、混合器的一个分量。"""
+    def pin(prefix, values, wanted):
+        return {key: copy.deepcopy(wanted[key]) if path_covered(prefix + key, paths)
+                else pin(prefix + key + ".", value, wanted[key]) if isinstance(value, dict) else value
+                for key, value in values.items()}
+
+    mine, theirs = photo_states(photo), photo_states(source)
+    return replace(photo, **{tool: {**mine[tool], **pin("" if tool == "color" else tool + ".",
+                                                       TOOLS[tool].written(mine[tool]), TOOLS[tool].written(theirs[tool]))}
+                             for tool in TOOLS})
+
+
 def pin_locked(photo, source, locks):
     """photo 的锁定项换成 source 里的取值：基于旧方案派生时，锁定项跟着当前画面。"""
-    states = photo_states(photo)
-    for lock in LOCKS:
-        if lock not in locks:
-            continue
-        tool, keys = LOCKS[lock]
-        current = getattr(source, tool, None) or {}
-        contract = TOOLS[tool].contract
-        defaults = contract.defaults(contract.version)
-        states[tool] = copy.deepcopy(dict(current)) if keys is None else \
-            {**states[tool], **{key: copy.deepcopy(current.get(key, defaults[key])) for key in keys}}
-    return replace(photo, **states)
+    return pin_paths(photo, source, lock_paths(locks))
 
 
 def flat_values(values: Mapping) -> dict:

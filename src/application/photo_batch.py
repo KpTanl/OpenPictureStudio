@@ -11,27 +11,22 @@ from ..core.contracts.result import CoreOperationError
 from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_identity, engine_to_ui,
                                 exposure_centiev, normalize_sync_fields, sync_color_settings, sync_field_values,
                                 COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
-from ..core.tools.filter import FILTER_PARAMETERS, is_empty as is_empty_filter
+from ..core.tools.filter import is_empty as is_empty_filter
 from .assistant_models import photo_object_key
+from .assistant_tools import BATCH_SYNC_FIELDS, FILTER, LOCKS, lock_of
 from .workflow_mapping import restore_workflow, to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
-
-BATCH_SYNC_FIELDS = ("filter", *COLOR_SYNC_FIELDS)
 
 
 def normalize_batch_fields(fields):
     if not isinstance(fields, (list, tuple)) or not fields or any(not isinstance(field, str) for field in fields):
         raise ValueError("batch.invalid_fields")
-    include_filter = "filter" in fields
-    color_fields = [field for field in fields if field != "filter"]
-    normalized_color = normalize_sync_fields(color_fields) if color_fields else ()
-    return (("filter",) if include_filter else ()) + normalized_color
+    color = [field for field in fields if field != "filter"]
+    return (("filter",) if "filter" in fields else ()) + (normalize_sync_fields(color) if color else ())
 
 
 def _normalized_filter(settings):
-    if not settings:
-        return None
-    params = {**FILTER_PARAMETERS.defaults(FILTER_PARAMETERS.version), **settings}
+    params = FILTER.full(settings)
     return None if is_empty_filter(params) else params
 
 
@@ -333,17 +328,9 @@ class PhotoBatchService:
             return self._fail(item, "failed", "studio.project_read_only")
         try:
             if item.candidate is None:
-                target_locks = ()
-                if batch.locks:
-                    key = photo_object_key(
-                        document_id=current.data.document_id,
-                        source_hash=item.source.file_hash if item.source else "",
-                        path=item.path,
-                        project_path=session.project_path,
-                    )
-                    target_locks = batch.locks.get(key, ())
-                item.candidate = self._candidate(batch, session, current.data.draft_workflow,
-                                                 item=item, target_locks=target_locks)
+                key = photo_object_key(document_id=current.data.document_id, path=item.path, project_path=session.project_path,
+                                       source_hash=item.source.file_hash if item.source else "")
+                item.candidate = self._candidate(batch, session, current.data.draft_workflow, item, batch.locks.get(key, ()))
         except ValueError as error:
             return self._fail(item, "failed", str(error), getattr(error, "details", {}))
         return True
@@ -362,36 +349,19 @@ class PhotoBatchService:
         else:
             batch.save_state, batch.save_error = "failed", written.error.to_dict()
 
-    def _candidate(self, batch, session, workflow, *, item=None, target_locks=()):
+    def _candidate(self, batch, session, workflow, item, target_locks):
         fields = ("exposure_amt",) if batch.operation == "exposure" else batch.fields
-        blocked = ()
-        if target_locks:
-            from .assistant_tools import LOCKS, lock_of
-            writable, hit = [], set()
-            for field_name in fields:
-                lock = lock_of(field_name, target_locks)
-                if lock is not None:
-                    hit.add(lock)
-                else:
-                    writable.append(field_name)
-            fields = tuple(writable)
-            blocked = tuple(lock for lock in LOCKS if lock in hit)
-        if item is not None:
-            item.blocked = blocked
-            dropped = set()
-            if "filter" in blocked:
-                dropped.update(("batch.filter_replace", "batch.filter_remove"))
-            if blocked and not any(field_name != "filter" for field_name in fields):
-                dropped.update(("batch.look_difference", "batch.look_only_difference"))
-            if dropped:
-                item.warnings = tuple(warning for warning in item.warnings if warning not in dropped)
-        if not fields:
-            return workflow
-        sync_filter = batch.operation == "sync" and "filter" in fields
-        color_fields = tuple(field for field in fields if field != "filter")
+        locked = {name: lock_of(name, target_locks) for name in fields}
+        item.blocked = blocked = tuple(lock for lock in LOCKS if lock in locked.values())
+        fields = tuple(name for name in fields if locked[name] is None)
+        color_fields = tuple(name for name in fields if name != "filter")
+        # 锁定的项目不写，相应的提醒也不再成立
+        dropped = (("batch.filter_replace", "batch.filter_remove") if "filter" in blocked else ()) + (
+            ("batch.look_difference", "batch.look_only_difference") if blocked and not color_fields else ())
+        item.warnings = tuple(warning for warning in item.warnings if warning not in dropped)
         sample_filter = _normalized_filter(batch.sample_filter)
-        current_filter = _normalized_filter(workflow_stages(workflow).get("filter"))
-        filter_changed = sync_filter and current_filter != sample_filter
+        filter_changed = (batch.operation == "sync" and "filter" in fields
+                          and _normalized_filter(workflow_stages(workflow).get("filter")) != sample_filter)
 
         color_node = next((node for node in workflow.nodes if self._is_color(node)), None)
         color_changed, settings = False, None
@@ -412,29 +382,25 @@ class PhotoBatchService:
 
         if not filter_changed and not color_changed:
             return workflow
-        if color_changed and color_node is None:
+        adding_color = color_changed and color_node is None
+        if filter_changed or adding_color:
             projection = session.detached()
             restore_workflow(projection, workflow)
             if filter_changed:
-                projection.set_stage("filter", copy.deepcopy(sample_filter) if sample_filter is not None else {})
-            projection.color_params = engine_to_ui(settings)
-            return to_workflow(projection)
-        result = workflow
-        if filter_changed:
-            projection = session.detached()
-            restore_workflow(projection, result)
-            projection.set_stage("filter", copy.deepcopy(sample_filter) if sample_filter is not None else {})
-            result = to_workflow(projection)
-        if not color_changed:
-            return result
+                projection.set_stage("filter", copy.deepcopy(sample_filter or {}))
+            if adding_color:
+                projection.color_params = engine_to_ui(settings)
+            workflow = to_workflow(projection)
+        if adding_color or not color_changed:
+            return workflow
         nodes = []
-        for node in result.nodes:
+        for node in workflow.nodes:
             if not self._is_color(node):
                 nodes.append(node)
                 continue
             params = {**copy.deepcopy(node.params), "settings": settings} if node.node_type == "tool" else settings
             nodes.append(WorkflowNode(node.node_id, node.node_type, params, inputs=node.inputs, version=node.version))
-        return WorkflowGraph(nodes=tuple(nodes), edges=result.edges, schema_version=result.schema_version)
+        return WorkflowGraph(nodes=tuple(nodes), edges=workflow.edges, schema_version=workflow.schema_version)
 
     @staticmethod
     def _is_color(node):
@@ -585,17 +551,10 @@ class PhotoBatchService:
         context = self._contexts.get(scope)
         if context is None:
             raise ValueError("batch.scope_expired")
-        if not context["sample_snapshot"]:
-            return None
-        raw = context["sample_filter"]
-        if not raw:
-            return None
-        from .assistant_tools import filter_entries
-        from .filter_library import describe_filter
-        info = describe_filter(raw, filter_entries())
-        if info is not None and info["builtin"] and info["name"]:
+        info = FILTER.describe(context["sample_filter"]) if context["sample_snapshot"] else None
+        if info is not None and info["builtin"]:
             from ..i18n.translation_service import tr
-            info = {**info, "name": tr(info["name"])}
+            info["name"] = tr(info["name"])
         return info
 
     def sample_values(self, scope, *, offset=0, limit=20):

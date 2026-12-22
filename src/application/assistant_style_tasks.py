@@ -10,8 +10,6 @@ from threading import Event
 from .assistant_models import new_id
 from .assistant_references import selected_reference
 from ..core.contracts.workflow import WorkflowGraph
-from ..core.tools.color import COLOR_UI_PARAMETERS
-from ..core.tools.beauty import BEAUTY_PARAMETERS
 
 
 class AssistantStyleTasks:
@@ -247,9 +245,8 @@ class AssistantStyleTasks:
 
         async def prepare(_cancelled):
             return {"workflow": workflow, "adjustments": {
-                "color": {**COLOR_UI_PARAMETERS.defaults(COLOR_UI_PARAMETERS.version), **sample["full_color"]},
-                "beauty": {**BEAUTY_PARAMETERS.defaults(BEAUTY_PARAMETERS.version), **sample["full_beauty"]},
-                "filter": TOOLS["filter"].written(workflow_states(workflow)["filter"])}}, {}
+                "color": TOOLS["color"].full(sample["full_color"]), "beauty": TOOLS["beauty"].full(sample["full_beauty"]),
+                "filter": TOOLS["filter"].full(workflow_states(workflow)["filter"])}}, {}
 
         self._start(identity, style, photo, prepare, label="ai.style.replay", notice="style_replayed")
 
@@ -266,7 +263,7 @@ class AssistantStyleTasks:
 
         async def prepare(cancelled):
             result = await service.style_provider("place", photo, style=style, sample_id=sample_id, strength=strength,
-                builder=builder, locks=locks, preserve=lock_paths(locks),
+                builder=builder, preserve=lock_paths(locks),
                 beauty=not photo.tools.get("beauty", "disabled"), is_cancelled=cancelled)
             hit = {lock_of(item["field"], locks) for item in result["skipped"] if item["code"] == "locked"}
             selected = {"id": style["id"], "sample_id": sample_id, "name": style["name"], "version": style["version"]}

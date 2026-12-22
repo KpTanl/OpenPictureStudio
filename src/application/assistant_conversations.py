@@ -885,25 +885,28 @@ class AssistantConversationService:
         if identity == self.current:
             self.variants.load_images(identity, group_id, ticket)
 
-    async def fit_reference(self, job, values):
+    async def _propose(self, job, kind, values, **details):
+        """拟合或套用风格：锁定的项目并入要保留的参数，交给界面取写入器，等结果。"""
         from .assistant_tools import lock_paths
+        photo = self.runs[job["run_id"]].photo
+        preserve = list(dict.fromkeys([*values.get("preserve", ()), *lock_paths(self.locks(photo.object_key))]))
+        if preserve:
+            values = {**values, "preserve": preserve}
+        future = asyncio.get_running_loop().create_future()
+        self.proposals[job["message"]] = {**job, **details, "kind": kind, "photo": photo,
+                                         "fit_values": values, "write_future": future}
+        self.emit("fit_proposal", {"conversation_id": job["conversation"], "message_id": job["message"], "photo": photo})
+        return await future
+
+    async def fit_reference(self, job, values):
         run = self.runs[job["run_id"]]
         if not run.preferences["context"].get("analysis", True):
             raise ValueError("AI_ANALYSIS_DISABLED")
         if not run.reference:
             raise ValueError("AI_REFERENCE_REQUIRED")
-        fit_values = copy.deepcopy(values)
-        preserve = list(dict.fromkeys([*fit_values.get("preserve", ()), *lock_paths(self.locks(run.photo.object_key))]))
-        if preserve:
-            fit_values["preserve"] = preserve
-        future = asyncio.get_running_loop().create_future()
-        self.proposals[job["message"]] = {**job, "kind": "fit", "photo": run.photo,
-                                         "fit_values": fit_values, "write_future": future}
-        self.emit("fit_proposal", {"conversation_id": job["conversation"], "message_id": job["message"], "photo": run.photo})
-        return await future
+        return await self._propose(job, "fit", copy.deepcopy(values))
 
     async def apply_style(self, job, values):
-        from .assistant_tools import lock_paths
         run = self.runs[job["run_id"]]
         style = self.styles.get(values["style_id"], active=True)
         options = {key: value for key, value in values.items() if key != "style_id"}
@@ -913,14 +916,7 @@ class AssistantConversationService:
         if (len(style["samples"]) > 1 and not options.get("sample_id")
                 and not run.preferences["context"].get("analysis", True)):
             raise ValueError("AI_ANALYSIS_DISABLED")
-        future = asyncio.get_running_loop().create_future()
-        preserve = list(dict.fromkeys([*options.get("preserve", ()), *lock_paths(self.locks(run.photo.object_key))]))
-        if preserve:
-            options["preserve"] = preserve
-        self.proposals[job["message"]] = {**job, "kind": "style_apply", "photo": run.photo,
-                                         "fit_values": options, "style": style, "write_future": future}
-        self.emit("fit_proposal", {"conversation_id": job["conversation"], "message_id": job["message"], "photo": run.photo})
-        return await future
+        return await self._propose(job, "style_apply", options, style=style)
 
     def _command_style_begin(self, identity: str, message_id: str = "", photo=None, fields=None):
         if identity != self.current:

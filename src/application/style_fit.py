@@ -9,6 +9,7 @@ import numpy as np
 from ..core.mixer_sampling import MIXER_CHANNELS
 from ..core.photo_engine import curve_lut
 from ..core.tools.color import COLOR_UI_PARAMETERS, curve_channels, mixer_values
+from .assistant_tools import path_covered
 from .photo_analysis import ANALYSIS_EDGE, MEASUREMENT_SPEC, display_lab
 
 
@@ -78,7 +79,7 @@ class ReferenceFitter:
         return result
 
     def _locked(self, path):
-        return any(path == key or path.startswith(key + ".") for key in self.preserve)
+        return path_covered(path, self.preserve)
 
     def _skip(self, field, code):
         self.skipped.append({"field": field, "code": code})

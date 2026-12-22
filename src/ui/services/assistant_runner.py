@@ -466,9 +466,9 @@ class AssistantRunner(QObject):
         if self._core is None or self._pool is None:
             raise ValueError("AI_IMAGE_UNAVAILABLE")
         from ...application.beauty_analysis import query_face_regions
-        from ...application.assistant_tools import pin_locked, workflow_states
-        from ...application.style_workflow import (STYLE_APPLY_LABEL, apply_style_suggestion, capture_style,
-                                                   parameter_writes, replace_style_suggestion, styled)
+        from ...application.assistant_tools import workflow_states
+        from ...application.style_workflow import (STYLE_APPLY_LABEL, capture_style, place_style,
+                                                   replace_style_suggestion)
 
         core, sources = self._core, self._core.image_sources
         detector = self._face_detector
@@ -526,17 +526,6 @@ class AssistantRunner(QObject):
                 raise ValueError("AI_PHOTO_CHANGED")
             return replace(context, workflow=workflow.data, **workflow_states(workflow.data))
 
-        def place(*, style, builder, locks, **settings):
-            start = unstyled()
-            base = pin_locked(start, context, locks)
-            result = apply_style_suggestion(base, style, measure=measure, **settings)
-            target = styled(base, result["adjustments"])
-            values = parameter_writes(start, target)
-            result["adjustments"] = parameter_writes(context, target)
-            result["workflow"] = builder(values.get("color", {}), workflow=start.workflow,
-                                         beauty=values.get("beauty"), filter=values.get("filter"))
-            return result
-
         def perform():
             valid()
             if operation == "history":
@@ -545,10 +534,9 @@ class AssistantRunner(QObject):
                     raise ValueError("AI_STYLE_HISTORY")
                 return [{"id": revision.revision_id, "number": index + 1, "label": revision.label,
                          "workflow_hash": revision.workflow_hash} for index, revision in enumerate(timeline.data["revisions"])]
-            if operation == "apply":
-                return replace_style_suggestion(context, unstyled(), options.pop("style"), measure=measure, **options)
-            if operation == "place":
-                return place(**options)
+            if operation in ("apply", "place"):
+                return (replace_style_suggestion if operation == "apply" else place_style)(
+                    context, unstyled(), options.pop("style"), measure=measure, **options)
             before = core.revision_workflow(context.session_id, options["before_revision"])
             after = core.revision_workflow(context.session_id, options["result_revision"])
             if not before.success or not after.success:

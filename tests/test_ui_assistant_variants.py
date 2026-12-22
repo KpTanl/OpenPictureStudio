@@ -204,6 +204,9 @@ def test_older_pairs_do_not_block_new_tasks_and_saving_a_style_ends_the_wait(qap
         wait_until(lambda: runner.state["messages"][-1].get("blocked") == ["other_color"] and not panel.is_busy(), "跳过锁定项", timeout=30)
         assert studio.session.color_params["contrast_amt"] == 15
         assert manager.strength_row._message.text() == "风格“暖调”没有需要修改的参数\n已锁定，未修改：其他调色"
+        # 切语言时这句话跟着换
+        get_translation_service().set_language("en")
+        wait_until(lambda: "Locked, not changed: Other color" in manager.strength_row._message.text(), "结果随语言切换")
         assert not [value for kind, value in events if kind == "error"]
     finally:
         set_translation_service(previous)

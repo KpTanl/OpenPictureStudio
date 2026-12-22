@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
+from functools import partial
 from threading import Event
 
 from PySide6.QtCore import QObject, QPoint, QRunnable, Qt, QTimer, Signal, Slot
@@ -411,7 +412,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
                 if value.get("error"):
                     self._show_error(value["error"])
                 elif (value.get("message") or {}).get("notice") == "style_applied":
-                    self.style_manager.show_result(style_result_text(value["message"], self._tr))
+                    self.style_manager.show_result(partial(style_result_text, value["message"]))
                 self.refresh()
         elif kind == "proposal":
             if value["conversation_id"] == self._identity:
@@ -667,7 +668,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         try:
             builder = self._host.assistant_candidate_builder(photo)
         except ValueError:
-            self.style_manager.show_result(assistant_error_text({"code": "AI_PHOTO_CHANGED"}, self._tr), "error")
+            self.style_manager.show_result(partial(assistant_error_text, {"code": "AI_PHOTO_CHANGED"}), "error")
             return
         self._begin_style_write()
         self._runner.command("style_apply", identity=self._identity, style_id=style_id, sample_id=sample_id,
@@ -1058,10 +1059,9 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
             self._runner.command("clear_attachments")
 
     def _show_error(self, value):
-        text = assistant_error_text(value, self._tr)
-        self.notice.set_text(text)
+        self.notice.set_text(assistant_error_text(value, self._tr))
         if self.pages.currentWidget() is self.style_manager:
-            self.style_manager.show_result(text, "error")
+            self.style_manager.show_result(partial(assistant_error_text, value), "error")
         self.notice.set_action_text(self._tr("assistant.manage_connections") if value.get("code") in (
             "AI_MODEL_MISSING", "AI_KEY_MISSING", "AI_CONNECTION_MISSING", "AI_HTTP_401", "AI_HTTP_403") else "")
         self.notice.show()

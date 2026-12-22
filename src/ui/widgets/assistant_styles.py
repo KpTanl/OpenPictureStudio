@@ -143,6 +143,7 @@ class StyleManager(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._signature = None
+        self._result = None
         root = QVBoxLayout(self)
         header = QHBoxLayout()
         self.back = AppleGhostButton(parent=self)
@@ -227,6 +228,12 @@ class StyleManager(QWidget):
         self.preference_text.setPlaceholderText(tr("assistant.style.preference_placeholder"))
         language_changed = getattr(self, "_language_title", "") != tr("assistant.style.manage")
         self._language_title = tr("assistant.style.manage")
+        if self._result:
+            text, kind, photo = self._result
+            if photo != state.get("photo"):
+                self.show_result()
+            elif language_changed:
+                self.strength_row.set_message(text(tr), kind)
         signature = ([(style["id"], style["version"]) for style in self._styles], state.get("style_preferences", ()))
         if signature != self._signature:
             old = self.picker.currentData()
@@ -347,9 +354,10 @@ class StyleManager(QWidget):
             self.show_result()
             self.apply_requested.emit(record["id"], self.sample_picker.currentData() or "", self.strength.value())
 
-    def show_result(self, text="", kind="success"):
-        """强度下方的一句话：刚才套用得怎样。"""
-        self.strength_row.set_message(text, kind)
+    def show_result(self, text=None, kind="success"):
+        """强度下方的一句话：刚才套用得怎样。text(tr) 按语言给出文字，切语言时重写，换照片时清掉。"""
+        self._result = (text, kind, self._state.get("photo")) if text else None
+        self.strength_row.set_message(text(self._tr) if text else "", kind)
 
     def _replay(self):
         record = self._record()

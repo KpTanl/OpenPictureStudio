@@ -511,7 +511,8 @@ AGENT_TOOLS = {tool.name: tool for tool in (
               "by name or as 'this style'. Do not bring a style in on your own.", _object()),
     AgentTool("remember_style", "Only after the user explicitly asks to save this style or remember a long-term photography preference. "
               "Opens a confirmation card and waits; no storage happens until the user confirms. Supply a brief suggested name and scene "
-              "for a style, or the user's preference text. A style needs the current photo and at least two historical revisions.",
+              "for a style, or the user's preference text. A style is taken from the edits already on the current photo, the user's own included; "
+              "never edit the photo just to save it.",
               _object({"kind": {"type": "string", "enum": ["style", "preference"]},
                        "name": {"type": "string", "maxLength": 80}, "scene": {"type": "string", "maxLength": 240},
                        "text": {"type": "string", "minLength": 1, "maxLength": 2000},
@@ -587,7 +588,8 @@ AGENT_TOOLS = {tool.name: tool for tool in (
               _adjustment_schema(FILTER), writes=True, photo=True),
     AgentTool("list_filters", "List the filter library: ids, names and categories. Filters marked unusable are missing their "
               "LUT file and cannot be applied.", _object()),
-    AgentTool("inspect_history", "Read this task's completed edits, cumulative parameter changes and current revision.", _object(), photo=True),
+    AgentTool("inspect_history", "Read the edits made in this task, their cumulative parameter changes and the current revision. "
+              "Edits made before this task, including the user's own, are not listed.", _object(), photo=True),
     AgentTool("update_plan", "Maintain a brief task plan when useful. Simple requests may be handled without a plan.",
               _object({"steps": {"type": "array", "maxItems": 12, "items": _object({
                   "title": {"type": "string", "minLength": 1, "maxLength": 240},

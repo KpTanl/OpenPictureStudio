@@ -1185,6 +1185,7 @@ class AssistantConversationService:
 
     def _command_history_position(self, object_key: str, revisions: list[str], current: int) -> None:
         indices = {identity: index for index, identity in enumerate(revisions)}
+        moved = False
         for record in tuple(self.records.values()):
             replacement = copy.deepcopy(record)
             changed = False
@@ -1203,7 +1204,9 @@ class AssistantConversationService:
                     changed = True
             if changed:
                 self._save(replacement, touch=False)
-        self._publish()
+                moved = True
+        if moved:
+            self._publish()
 
     def _command_action(self, identity: str, message_id: str, fields: dict) -> None:
         def change(item):

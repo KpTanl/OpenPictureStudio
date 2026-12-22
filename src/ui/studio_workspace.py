@@ -295,7 +295,6 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         # 拖动滑块时助手面板不逐帧跟随：每次刷新都要把整份编辑状态送给助手再收回一份新状态，停手后补一次
         self._assistant_refresh_timer = QTimer(self)
         self._assistant_refresh_timer.setSingleShot(True)
-        self._assistant_refresh_timer.setInterval(200)
         self._assistant_refresh_timer.timeout.connect(lambda: self.assistant_panel.refresh())
         # 预览输出尺寸只取决于工作流、源图尺寸与工具代次；一帧里会按同一份工作流问好几次
         self._output_size_memo = None
@@ -3119,11 +3118,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         tool_available = self.core.tools.check_enabled(self._active_tool_id).success
         self.tool_rail.setEnabled(not read_only and not self._commit_busy and not self._image_loading)
         self.assistant_panel.setEnabled(not self._commit_busy)
-        if self._detail_editing():
-            self._assistant_refresh_timer.start()
-        else:
-            self._assistant_refresh_timer.stop()
-            self.assistant_panel.refresh()
+        # 一次操作里这里会走几遍，助手面板合并成一次刷新；拖动滑块期间等停下来再刷新
+        self._assistant_refresh_timer.start(200 if self._detail_editing() else 0)
         self.tool_sidebar.setEnabled(not read_only and tool_available and not self._commit_busy and not self._image_loading)
         compare_tip = "studio.compare_tip"
         if has_session and self._comparison_image() is None:
@@ -3497,6 +3493,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._sync_panels_from_session()
         self._persist_draft()
         self._schedule_pipeline_render()
+        # 紧接着助手面板要刷新几次；渲染先在后台开始，不排在它们后面
+        self._do_pipeline_render()
 
     def _on_assistant_comparison(self, image):
         if image is None:

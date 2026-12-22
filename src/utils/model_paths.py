@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import sys
+from functools import cache
 from pathlib import Path
 
 from .user_paths import application_root
 
 
+@cache
 def get_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 

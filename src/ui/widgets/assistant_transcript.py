@@ -728,7 +728,8 @@ class AssistantTranscript(QScrollArea):
                     widget.set_messages(entries, tr)
                 else:
                     widget.set_message(entries[0], tr)
-            self._layout.insertWidget(index + 2, widget)
+            if self._layout.indexOf(widget) != index + 2:
+                self._layout.insertWidget(index + 2, widget)
         self.welcome.set_text(tr("assistant.welcome_title"), tr("assistant.welcome_modern"))
         self.welcome.setVisible(not messages)
         self.older.setText(tr("assistant.load_older"))

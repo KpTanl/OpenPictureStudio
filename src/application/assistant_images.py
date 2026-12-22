@@ -108,8 +108,8 @@ def image_capability(model):
 
 def estimate_tokens(value) -> int:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    wide = sum(ord(char) > 127 for char in text)
-    return max(1, (len(text) - wide + 3) // 4 + wide)
+    narrow = len(text.encode("ascii", "ignore"))
+    return max(1, (narrow + 3) // 4 + len(text) - narrow)
 
 
 class ImageMemory:

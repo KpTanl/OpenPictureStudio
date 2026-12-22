@@ -1004,6 +1004,7 @@
   "assistant.error.AI_HTTP_403": "Accès refusé. Vérifiez les autorisations du modèle.",
   "assistant.error.AI_HTTP_429": "Limite de requêtes ou quota dépassé. Réessayez plus tard.",
   "assistant.error.AI_HTTP_FAILED": "Erreur du service. Vérifiez le protocole, le modèle et les champs de la requête.",
+  "assistant.error.AI_HTTP_UNAVAILABLE": "Le service est momentanément indisponible. Réessayez plus tard.",
   "assistant.error.STALE_CANDIDATE": "La photo a changé. Générez une nouvelle suggestion.",
   "assistant.error.AUDIT_WRITE_FAILED": "Impossible d’écrire le journal des opérations. Vérifiez l’espace disque.",
   "assistant.error.CANCELLED": "Annulé",

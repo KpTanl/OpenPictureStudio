@@ -1004,6 +1004,7 @@
   "assistant.error.AI_HTTP_403": "服务拒绝访问，请检查模型权限。",
   "assistant.error.AI_HTTP_429": "请求过于频繁或额度不足，请稍后重试。",
   "assistant.error.AI_HTTP_FAILED": "服务返回错误，请核对协议、模型与请求字段。",
+  "assistant.error.AI_HTTP_UNAVAILABLE": "服务暂时不可用，请稍后重试。",
   "assistant.error.STALE_CANDIDATE": "照片已修改，请重新生成建议。",
   "assistant.error.AUDIT_WRITE_FAILED": "操作记录写入失败，请检查磁盘空间。",
   "assistant.error.CANCELLED": "已取消",

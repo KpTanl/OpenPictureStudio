@@ -23,7 +23,8 @@ def lock_names(locks, tr) -> str:
 def assistant_error_text(error: dict, tr) -> str:
     code = error.get("code", "AI_REQUEST_FAILED")
     if code.startswith("AI_HTTP_") and code not in ("AI_HTTP_401", "AI_HTTP_403", "AI_HTTP_429"):
-        text = tr("assistant.error.AI_HTTP_FAILED") + " (" + str(error.get("status") or code.removeprefix("AI_HTTP_")) + ")"
+        status = str(error.get("status") or code.removeprefix("AI_HTTP_"))
+        text = tr("assistant.error.AI_HTTP_" + ("UNAVAILABLE" if status.startswith("5") else "FAILED")) + " (" + status + ")"
     else:
         text = tr("assistant.error." + code, tr("assistant.error.generic"))
     if code == "AI_ATTACHMENT_LIMIT" and "bytes" in error and "max_bytes" in error:

@@ -1004,6 +1004,7 @@
   "assistant.error.AI_HTTP_403": "Access denied. Check model permissions.",
   "assistant.error.AI_HTTP_429": "Rate limit or quota exceeded. Try again later.",
   "assistant.error.AI_HTTP_FAILED": "Service error. Check the protocol, model and request fields.",
+  "assistant.error.AI_HTTP_UNAVAILABLE": "The service is temporarily unavailable. Try again later.",
   "assistant.error.STALE_CANDIDATE": "The photo has changed. Generate a new suggestion.",
   "assistant.error.AUDIT_WRITE_FAILED": "Could not write the operation log. Check disk space.",
   "assistant.error.CANCELLED": "Cancelled",

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QScrollArea, QVB
 from ..base_window import BaseDialog
 from ..panels.neural_enhance_panel import AIEnhancePanel
 from resources.styles.theme_variables import SPACING_LG, SPACING_SM, SPACING_XL, px
-from ..widgets.apple_button import AppleBrandButton, AppleButton
+from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..services.background_operation import run_background, batch_message
 from ..widgets.message_dialog import show_error, show_info
 from ...application.enhancement_batch_service import EnhancementBatchService
@@ -56,7 +56,7 @@ class EnhancementDialog(BaseDialog):
         self.cancel = AppleButton(parent=self)
         self.cancel.clicked.connect(self.reject)
         footer.addWidget(self.cancel)
-        self.save = AppleBrandButton(parent=self)
+        self.save = ApplePrimaryButton(parent=self)
         self.save.clicked.connect(self._export)
         footer.addWidget(self.save)
         layout.addLayout(footer)

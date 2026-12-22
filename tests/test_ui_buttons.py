@@ -62,8 +62,8 @@ def _pixel(widget, x, y):
 @pytest.mark.parametrize("cls", ALL_BUTTONS)
 def test_stylesheet_covers_every_button_kind_and_state(name, cls):
     qss = get_theme_qss(name)
-    for state in ("", ":hover", ":pressed", ":focus", ":disabled"):
-        assert re.search(rf"QPushButton#{cls.OBJECT_NAME}{state}[,\s]", qss), (cls.OBJECT_NAME, state)
+    for state in ("", ":hover", ":pressed", '[focusVisible="true"]:focus', ":disabled"):
+        assert re.search(rf"QPushButton#{cls.OBJECT_NAME}{re.escape(state)}[,\s]", qss), (cls.OBJECT_NAME, state)
 
 
 @pytest.mark.parametrize("cls", ALL_BUTTONS)

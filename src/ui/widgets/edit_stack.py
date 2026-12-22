@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from resources.styles.theme_variables import (CONTROL_HEIGHT, FONT_SIZE_BODY,
                                               FONT_SIZE_CAPTION, RADIUS_CONTROL, SPACING_MD, SPACING_SM,
                                               SPACING_XS, px)
+from ..focus_visible import has_focus_visible
 from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
 from .apple_button import AppleIconButton
@@ -124,7 +125,7 @@ class _StageRow(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(to_qcolor(tokens[background]))
             painter.drawRoundedRect(frame, radius, radius)
-        if self.hasFocus():
+        if has_focus_visible(self):
             painter.setPen(QPen(to_qcolor(tokens["accent"]), 1.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(frame.adjusted(0.75, 0.75, -0.75, -0.75), radius, radius)

@@ -18,7 +18,7 @@ from ...utils.app_info import APP_NAME
 from ...i18n.translation_service import tr
 from ..base_window import BaseDialog
 from ..icons import themed_icon
-from .apple_button import AppleBrandButton, AppleButton, AppleDestructiveButton, AppleGhostButton
+from .apple_button import AppleButton, AppleDestructiveButton, AppleGhostButton, ApplePrimaryButton
 
 _WIDTH = 380
 _MAX_WIDTH = 560
@@ -26,7 +26,7 @@ _MESSAGE_MAX_HEIGHT = 280
 _ICON_SIZE = 20
 
 _BUTTON_TYPES = {
-    "primary": AppleBrandButton,
+    "primary": ApplePrimaryButton,
     "secondary": AppleButton,
     "text": AppleGhostButton,
     "danger": AppleDestructiveButton,

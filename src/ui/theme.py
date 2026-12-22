@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from resources.styles.semantic_colors import color_channels
 from resources.styles.theme_variables import DARK, THEMES, get_theme_qss, get_theme_tokens_by_name
+from .focus_visible import install_focus_visible
 
 _ACTIVE_THEME_NAME = "dark"
 _ACTIVE_THEME_TOKENS = DARK
@@ -116,6 +117,7 @@ class ThemeManager(QObject):
         qss = get_theme_qss(resolved_theme, canvas_background=self._canvas_background)
         app = QApplication.instance()
         if app is not None:
+            install_focus_visible(app)
             app.setPalette(_palette(get_theme_tokens_by_name(resolved_theme)))
             app.setStyleSheet(qss)
             app.setProperty("ops.theme", resolved_theme)

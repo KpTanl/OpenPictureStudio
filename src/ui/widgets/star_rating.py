@@ -13,6 +13,7 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPaint
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from resources.styles.theme_variables import SPACING_XS, px
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 
 MAX_RATING = 5
@@ -117,7 +118,7 @@ class StarRating(QWidget):
         enabled = self.isEnabled()
         shown = self._hover if self._hover and enabled else self._rating
         filled = to_qcolor(tokens["rating" if enabled else "text_disabled"])
-        outline = to_qcolor(tokens["accent" if self.hasFocus() else "text_caption" if enabled else "text_disabled"])
+        outline = to_qcolor(tokens["accent" if has_focus_visible(self) else "text_caption" if enabled else "text_disabled"])
         for index in range(MAX_RATING):
             bounds = QRectF(index * self._step(), 0, _STAR_SIZE, _STAR_SIZE).adjusted(1.5, 1.5, -1.5, -1.5)
             path = _star_path(bounds)

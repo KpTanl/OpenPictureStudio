@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-BRAND_GRADIENT = ("#2f6bff", "#8a45ff", "#e03fb6")
+BRAND_GRADIENT = ("#4a68b8", "#755aa8", "#a65c8e")
 
 # 表示数据含义的颜色，与主题无关：带颜色的滑轨与色彩混合的八个通道
 TRACK_GRADIENTS = {
@@ -151,21 +151,21 @@ OVERLAY_COLORS = {
 
 SEMANTIC_DARK = _semantic(
     canvas="#1a1a1a", surface="#252525", page="#1e1e1e", control="#383838", well="#1a1a1a",
-    segment_selected="#4a4a4a", hairline=("#ffffff", 0.10), text_primary="#f4f4f4",
+    segment_selected="#2d334a", hairline=("#ffffff", 0.10), text_primary="#f4f4f4",
     text_secondary="#c4c4c4", text_caption="#a0a0a0", track="#404040", accent="#8098ff",
     accent_soft=0.20, on_accent="#0f1430", success="#56c784", warning="#ebb24a",
     warning_surface="#3a2f18", danger="#e5534b")
 
 SEMANTIC_LIGHT = _semantic(
     canvas="#e2e2e2", surface="#f8f8f8", page="#ffffff", control="#e7e7e7", well="#e2e2e2",
-    segment_selected="#ffffff", hairline=("#000000", 0.11), text_primary="#1a1a1c",
+    segment_selected="#e7eafc", hairline=("#000000", 0.11), text_primary="#1a1a1c",
     text_secondary="#474747", text_caption="#666666", track="#d2d2d2", accent="#3553e8",
     accent_soft=0.12, on_accent="#ffffff", success="#1e8a4c", warning="#845300",
     warning_surface="#f6ead0", danger="#c93a32")
 
 SEMANTIC_BEIGE = _semantic(
     canvas="#e9e1d0", surface="#f6f1e7", page="#fcfaf4", control="#e8dfcf", well="#ebe4d6",
-    segment_selected="#fffdf8", hairline=("#503c1e", 0.17), text_primary="#2a251f",
+    segment_selected="#e7e5ee", hairline=("#503c1e", 0.17), text_primary="#2a251f",
     text_secondary="#52493f", text_caption="#6c6155", track="#d8cdb9", accent="#4a4fbe",
     accent_soft=0.12, on_accent="#ffffff", success="#1f7a45", warning="#7d4f00",
     warning_surface="#f1e2c0", danger="#b93a30")

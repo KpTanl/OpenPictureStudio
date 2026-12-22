@@ -9,6 +9,7 @@ from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM,
 from ...core.local_masks import MASK_LIMIT, LOCAL_UI_FIELDS, EFFECTIVE_RANGES, local_ui_values
 from ...core.mask_components import COMPONENT_LIMIT, NODE_COMPONENT_LIMIT, POINT_LIMIT, brush_strokes
 from ..base_window import BaseDialog
+from ..focus_visible import has_focus_visible
 from ..widgets.apple_button import AppleButton, AppleGhostButton, AppleIconButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleMenu
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
@@ -542,8 +543,9 @@ class MaskPanel(QWidget):
                 self._cancel_rename()
                 return True
             return super().eventFilter(watched, event)
-        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
-            watched.set_focused(event.type() == QEvent.Type.FocusIn)
+        if (event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut)
+                or (event.type() == QEvent.Type.DynamicPropertyChange and event.propertyName() == b"focusVisible")):
+            watched.set_focused(has_focus_visible(watched))
         if event.type() == QEvent.Type.KeyPress:
             rows, signal = [widgets[0] for widgets in self._rows.values()], self.selected
             component_row = watched in self._component_rows.values()

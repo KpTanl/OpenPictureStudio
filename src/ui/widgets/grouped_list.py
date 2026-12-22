@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import (CONTROL_HEIGHT, FONT_SIZE_BODY, FONT_SIZE_CAPTION, RADIUS_CONTROL,
                                               SPACING_MD, SPACING_SM, SPACING_XS, px)
+from ..focus_visible import has_focus_visible
 from ..icons import themed_icon
 from ..theme import get_theme_tokens, to_qcolor
 
@@ -211,7 +212,7 @@ class GroupedOptionCard(QWidget):
         row = GroupedOptionRow(idx, key, title, subtitle, self, icon=icon)
         row.clicked.connect(self._on_row_clicked)
         row.double_clicked.connect(self._on_row_double_clicked)
-        row.set_focused(self.hasFocus())
+        row.set_focused(has_focus_visible(self))
         self._rows.append(row)
         self._layout.addWidget(row)
 
@@ -288,8 +289,13 @@ class GroupedOptionCard(QWidget):
         for row in self._rows:
             row.set_focused(focused)
 
+    def event(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.DynamicPropertyChange and event.propertyName() == b"focusVisible":
+            self._set_rows_focused(has_focus_visible(self))
+        return super().event(event)
+
     def focusInEvent(self, event) -> None:
-        self._set_rows_focused(True)
+        self._set_rows_focused(has_focus_visible(self))
         super().focusInEvent(event)
 
     def focusOutEvent(self, event) -> None:

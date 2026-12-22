@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 
 from resources.styles.theme_variables import (CONTROL_HEIGHT, FONT_SIZE_BODY, RADIUS_CONTROL, RADIUS_SMALL,
                                               SPACING_LG, px)
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens
 
 _INSET = 3.0
@@ -62,8 +63,14 @@ class AppleSegmentedControl(QWidget):
             "data": data,
             "icon": icon,
             "tooltip": tooltip,
+            "alert": False,
         })
         self.update()
+
+    def set_segment_alert(self, index: int, alerted: bool) -> None:
+        if 0 <= index < len(self._segments) and self._segments[index]["alert"] != bool(alerted):
+            self._segments[index]["alert"] = bool(alerted)
+            self.update()
 
     def add_segments(self, texts: Sequence[str]) -> None:
         for t in texts:
@@ -221,7 +228,7 @@ class AppleSegmentedControl(QWidget):
         if self._tabs:
             painter.fillRect(QRectF(0, self.height() - 1, self.width(), 1), QColor(t["hairline_solid"]))
         else:
-            painter.setPen(QPen(QColor(t["accent" if self.hasFocus() else "hairline_solid"]), 1.0))
+            painter.setPen(QPen(QColor(t["accent" if has_focus_visible(self) else "hairline_solid"]), 1.0))
             painter.setBrush(QColor(t["well"]))
             painter.drawRoundedRect(track_rect, px(RADIUS_CONTROL), px(RADIUS_CONTROL))
 
@@ -232,7 +239,7 @@ class AppleSegmentedControl(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(t["accent" if enabled else "text_disabled"]))
                 painter.drawRoundedRect(QRectF(rect.center().x() - 16, self.height() - 3, 32, 3), 1.5, 1.5)
-                if self.hasFocus():
+                if has_focus_visible(self):
                     painter.setPen(QPen(QColor(t["accent"]), 1.0))
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.drawRoundedRect(rect.adjusted(1, 1, -1, -2), px(RADIUS_SMALL), px(RADIUS_SMALL))
@@ -240,9 +247,18 @@ class AppleSegmentedControl(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(t["segment_selected" if selected else "control"]))
                 painter.drawRoundedRect(rect, px(RADIUS_SMALL), px(RADIUS_SMALL))
-            role = "text_disabled" if not enabled else "text_primary" if selected else "text_secondary"
+            role = ("text_disabled" if not enabled
+                    else ("text_primary" if self._tabs else "accent") if selected
+                    else "text_secondary")
             painter.setFont(self._text_font(selected))
             painter.setPen(QColor(t[role]))
             text = painter.fontMetrics().elidedText(segment["text"], Qt.TextElideMode.ElideRight, int(rect.width()))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+            if segment.get("alert"):
+                dot = 6.0
+                text_w = painter.fontMetrics().horizontalAdvance(text)
+                cx = min(rect.right() - dot - 2.0, rect.center().x() + text_w / 2.0 + 7.0)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(t["danger"]))
+                painter.drawEllipse(QRectF(cx - dot / 2.0, rect.center().y() - dot / 2.0, dot, dot))
         painter.end()

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from resources.styles.theme_variables import (CONTROL_HEIGHT, FONT_SIZE_BODY, FONT_SIZE_CAPTION, RADIUS_CONTROL,
                                               SPACING_MD, SPACING_SM, SPACING_XS, px)
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 
 _ROW_HEIGHT = CONTROL_HEIGHT + px(SPACING_XS)
@@ -174,7 +175,7 @@ class HistoryList(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(to_qcolor(tokens[background]))
                 painter.drawRoundedRect(frame, radius, radius)
-            if row == self._cursor and self.hasFocus():
+            if row == self._cursor and has_focus_visible(self):
                 painter.setPen(QPen(to_qcolor(tokens["accent"]), 1.5))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRoundedRect(frame.adjusted(0.75, 0.75, -0.75, -0.75), radius, radius)

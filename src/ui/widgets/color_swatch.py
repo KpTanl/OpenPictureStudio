@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
 from resources.styles.theme_variables import CONTROL_HEIGHT_COMPACT, RADIUS_SMALL, px
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 
 _WIDTH = 44
@@ -51,10 +52,11 @@ class ColorSwatch(QAbstractButton):
         if not self.isEnabled():
             painter.setOpacity(0.4)
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        role = "accent" if self.hasFocus() else "text_primary" if self.isChecked() else "control_border"
-        border = QPen(to_qcolor(tokens[role]), 2 if self.hasFocus() or self.isChecked() else 1)
+        focused = has_focus_visible(self)
+        role = "accent" if focused else "text_primary" if self.isChecked() else "control_border"
+        border = QPen(to_qcolor(tokens[role]), 2 if focused or self.isChecked() else 1)
         if self._circular:
-            if self.isChecked() or self.hasFocus() or (self.isEnabled() and self.underMouse()):
+            if self.isChecked() or focused or (self.isEnabled() and self.underMouse()):
                 painter.setPen(border)
                 painter.drawEllipse(rect)
             painter.setPen(Qt.PenStyle.NoPen)

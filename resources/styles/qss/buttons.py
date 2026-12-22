@@ -42,8 +42,8 @@ QPushButton#appleButton:pressed {{
     background-color: {mix(t["control"], t["control_border"], 0.44)};
 }}
 
-QPushButton:focus,
-QPushButton#appleButton:focus {{
+QPushButton[focusVisible="true"]:focus,
+QPushButton#appleButton[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -72,7 +72,7 @@ QPushButton#applePrimaryButton:pressed {{
     border-color: {t["accent_pressed"]};
 }}
 
-QPushButton#applePrimaryButton:focus {{
+QPushButton#applePrimaryButton[focusVisible="true"]:focus {{
     border-color: {t["text_primary"]};
 }}
 
@@ -100,7 +100,7 @@ QPushButton#appleBrandButton:pressed {{
     background: {brand["pressed"]};
 }}
 
-QPushButton#appleBrandButton:focus {{
+QPushButton#appleBrandButton[focusVisible="true"]:focus {{
     border-color: {t["text_primary"]};
 }}
 
@@ -124,7 +124,7 @@ QPushButton#appleDestructiveButton:pressed {{
     border-color: {t["danger_hover"]};
 }}
 
-QPushButton#appleDestructiveButton:focus {{
+QPushButton#appleDestructiveButton[focusVisible="true"]:focus {{
     border-color: {t["text_primary"]};
 }}
 
@@ -149,7 +149,7 @@ QPushButton#appleTintedButton:pressed {{
     background-color: {translucent(t["accent"], 0.24)};
 }}
 
-QPushButton#appleTintedButton:focus {{
+QPushButton#appleTintedButton[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -196,8 +196,8 @@ QPushButton#appleSplitMenu:pressed {{
     background-color: {BRAND_PRESSED_SHADE};
 }}
 
-QPushButton#appleSplitAction:focus,
-QPushButton#appleSplitMenu:focus {{
+QPushButton#appleSplitAction[focusVisible="true"]:focus,
+QPushButton#appleSplitMenu[focusVisible="true"]:focus {{
     border-color: {t["on_brand"]};
 }}
 
@@ -246,8 +246,8 @@ QPushButton#appleIconButton:checked {{
     color: {t["accent"]};
 }}
 
-QPushButton#appleGhostButton:focus,
-QPushButton#appleIconButton:focus {{
+QPushButton#appleGhostButton[focusVisible="true"]:focus,
+QPushButton#appleIconButton[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -302,7 +302,7 @@ QPushButton#appleIconButton[filled="true"]:pressed {{
     background-color: {t["accent_pressed"]};
 }}
 
-QPushButton#appleIconButton[filled="true"]:focus {{
+QPushButton#appleIconButton[filled="true"][focusVisible="true"]:focus {{
     border-color: {t["text_primary"]};
 }}
 
@@ -371,8 +371,8 @@ QPushButton#chip:checked {{
     font-weight: 600;
 }}
 
-QPushButton#toggleButton:focus,
-QPushButton#chip:focus {{
+QPushButton#toggleButton[focusVisible="true"]:focus,
+QPushButton#chip[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -404,7 +404,7 @@ QPushButton#appleDropDown:pressed {{
     border-color: {t["text_caption"]};
 }}
 
-QPushButton#appleDropDown:focus {{
+QPushButton#appleDropDown[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -430,7 +430,7 @@ QPushButton#appleDropDown[flat="true"]:pressed {{
     border-color: transparent;
 }}
 
-QPushButton#appleDropDown[flat="true"]:focus {{
+QPushButton#appleDropDown[flat="true"][focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -493,7 +493,7 @@ QPushButton#disclosureButton:disabled {{
     background-color: transparent;
 }}
 
-QPushButton#disclosureButton:focus {{
+QPushButton#disclosureButton[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -516,7 +516,7 @@ QPushButton#previewCard:checked {{
     border-color: transparent;
 }}
 
-QPushButton#previewCard:focus {{
+QPushButton#previewCard[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 
@@ -558,7 +558,7 @@ QToolButton:checked {{
     color: {t["accent"]};
 }}
 
-QToolButton:focus {{
+QToolButton[focusVisible="true"]:focus {{
     border-color: {t["accent"]};
 }}
 

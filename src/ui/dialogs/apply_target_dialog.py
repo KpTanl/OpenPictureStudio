@@ -25,7 +25,7 @@ def ask_apply_target(
         parent,
         tr("apply.target.title", "Apply changes"),
         tr("apply.target.message", "How do you want to save the applied changes?"),
-        (DialogButton(ApplyTarget.CANCEL.value, tr("apply.target.cancel", "Cancel"), "text"),
+        (DialogButton(ApplyTarget.CANCEL.value, tr("apply.target.cancel", "Cancel")),
          DialogButton(ApplyTarget.OVERWRITE.value, tr("apply.target.overwrite", "Overwrite original")),
          DialogButton(ApplyTarget.SAVE_AS.value, tr("apply.target.save_as", "Save as…"), "primary")),
         detail=tr("apply.target.detail", "Overwriting replaces the original file and cannot be undone."),

@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QLinearGradient, QMouseEvent, QPainter, QPen, QWheelEvent
 from PySide6.QtWidgets import QSlider, QWidget
 
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 from .value_editing import ValueEditMixin
 
@@ -172,7 +173,7 @@ class AppleSlider(QSlider, ValueEditMixin):
                 painter.drawRoundedRect(QRectF(start, track.top(), stop - start, _TRACK), _TRACK / 2, _TRACK / 2)
 
         knob = self._handle_rect().adjusted(0.5, 0.5, -0.5, -0.5)
-        if self.hasFocus():
+        if has_focus_visible(self):
             painter.setPen(QPen(to_qcolor(tokens["accent"]), 2.0))
         else:
             painter.setPen(QPen(to_qcolor(tokens["knob_border"]), 1.0))

@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent,
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_SM, SPACING_XS, px
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 
 _FOCUS_MARGIN = 2.0
@@ -152,7 +153,7 @@ class ToggleSwitch(QAbstractButton):
         painter.setBrush(QColor(*(round(a + (b - a) * position)
                                   for a, b in zip(off.getRgb()[:3], on.getRgb()[:3]))))
         painter.drawRoundedRect(track, radius, radius)
-        if self.hasFocus():
+        if has_focus_visible(self):
             painter.setPen(QPen(to_qcolor(tokens["accent"]), 1.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(track.adjusted(-1.25, -1.25, 1.25, 1.25), radius + 1.25, radius + 1.25)

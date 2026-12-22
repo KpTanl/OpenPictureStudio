@@ -693,7 +693,7 @@ class MainWindow(BaseWindow):
             choice = ask_choice(
                 self._settings_dialog or self, self._tr("update.confirm.title", version=version),
                 self._tr("update.confirm.message", size=round(installer.size / 1024 ** 2)),
-                (DialogButton("notes", self._tr("update.confirm.notes"), "text"),
+                (DialogButton("notes", self._tr("update.confirm.notes")),
                  DialogButton("cancel", self._tr("common.cancel", "Cancel")),
                  DialogButton("download", self._tr("update.confirm.download"), "primary")),
                 default="download", escape="cancel")
@@ -2271,7 +2271,7 @@ class MainWindow(BaseWindow):
                 self, self._tr("studio.unsaved_title", "Unsaved changes"),
                 self._tr("batch.exit_message", unsaved=len(unsaved), drafts=len(drafts),
                          batch=len(drafts & batch_paths)),
-                (DialogButton("keep", self._tr("studio.keep_editing", "Keep editing"), "text"),
+                (DialogButton("keep", self._tr("studio.keep_editing", "Keep editing")),
                  DialogButton("discard", self._tr("batch.discard_exit")),
                  DialogButton("save", self._tr("studio.save_exit", "Save and exit"), "primary")),
                 default="save", escape="keep")
@@ -2390,7 +2390,7 @@ class MainWindow(BaseWindow):
             return
         choice = ask_choice(
             self, self._tr("studio.error_title", "Editing failed"), self._tr(result.error.message_key),
-            (DialogButton("keep", self._tr("studio.keep_editing", "Keep editing"), "text"),
+            (DialogButton("keep", self._tr("studio.keep_editing", "Keep editing")),
              DialogButton("discard", self._tr("studio.discard_exit", "Discard and exit")),
              DialogButton("retry", self._tr("common.retry", "Retry"), "primary")),
             kind="warning", default="retry", escape="keep")

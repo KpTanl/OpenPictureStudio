@@ -6,7 +6,6 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication, QStackedWidget
 
 from src.ui.widgets import (
-    AppleBrandButton,
     AppleButton,
     ApplePrimaryButton,
     AppleGhostButton,
@@ -134,7 +133,7 @@ def test_image_processing_dialog_components(qapp):
     try:
         assert isinstance(dlg.format_combo, AppleDropDown) and dlg.format_combo.currentData() == "png"
         assert isinstance(dlg.quality_slider, AppleSlider) and dlg.quality_row.value() == 95
-        assert isinstance(dlg.btn_action, AppleBrandButton)
+        assert isinstance(dlg.btn_action, ApplePrimaryButton)
         assert isinstance(dlg.btn_clear, AppleGhostButton) and dlg.btn_clear.property("compact")
     finally:
         dlg.close()

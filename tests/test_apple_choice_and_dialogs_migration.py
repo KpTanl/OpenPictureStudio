@@ -11,11 +11,11 @@ from PySide6.QtWidgets import QApplication, QGroupBox, QWidget, QHBoxLayout
 
 from src.ui.widgets.apple_choice import AppleCheckBox, AppleRadioButton
 from src.ui.widgets.apple_button import (
-    AppleBrandButton,
     AppleButton,
     AppleGhostButton,
     AppleDestructiveButton,
     AppleIconButton,
+    ApplePrimaryButton,
 )
 from src.ui.widgets.apple_menu import AppleDropDown
 from src.ui.widgets.apple_slider import AppleSlider
@@ -172,7 +172,7 @@ def test_enhancement_dialog_components(qapp, sample_image_path):
         assert dlg.paths == (sample_image_path,)
         assert set(dlg.panel._rows) == {"luminance", "chroma", "deblur"}
         assert isinstance(dlg.panel._footer.primary_button, AppleButton)
-        assert isinstance(dlg.save, AppleBrandButton) and type(dlg.cancel) is AppleButton
+        assert isinstance(dlg.save, ApplePrimaryButton) and type(dlg.cancel) is AppleButton
         assert dlg.panel.parameters["target"] == "original"
     finally:
         dlg.close()
@@ -187,7 +187,7 @@ def test_compress_dialog_components(qapp, sample_image_path):
         # 清空列表不是不可撤回的操作，不用危险按钮
         assert isinstance(dlg.btn_clear, AppleGhostButton) and dlg.btn_clear.property("compact")
         assert isinstance(dlg.quality_slider, AppleSlider) and dlg.quality_row.slider is dlg.quality_slider
-        assert isinstance(dlg.btn_action, AppleBrandButton) and type(dlg.btn_cancel) is AppleButton
+        assert isinstance(dlg.btn_action, ApplePrimaryButton) and type(dlg.btn_cancel) is AppleButton
         assert not dlg.findChildren(QGroupBox) and not dlg.styleSheet()
     finally:
         dlg.close()
@@ -198,7 +198,7 @@ def test_pdf_dialog_components(qapp, sample_image_path):
     dlg = PDFDialog([sample_image_path])
     try:
         assert type(dlg.cancel_btn) is AppleButton
-        assert isinstance(dlg.export_btn, AppleBrandButton) and dlg.export_btn.isDefault()
+        assert isinstance(dlg.export_btn, ApplePrimaryButton) and dlg.export_btn.isDefault()
     finally:
         dlg.close()
 
@@ -208,7 +208,7 @@ def test_wallpaper_dialog_components(qapp, sample_image_path):
     dlg = WallpaperDialog(sample_image_path)
     try:
         assert isinstance(dlg._cancel_btn, AppleButton)
-        assert isinstance(dlg._ok_btn, AppleBrandButton)
+        assert isinstance(dlg._ok_btn, ApplePrimaryButton)
     finally:
         dlg.close()
 

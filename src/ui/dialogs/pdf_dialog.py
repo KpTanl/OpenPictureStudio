@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XL, px
 from ..base_window import BaseDialog
-from ..widgets.apple_button import AppleBrandButton, AppleButton
+from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.message_dialog import show_error, show_info
 from ...core.pdf_exporter import PDFExporter
 
@@ -54,7 +54,7 @@ class PDFDialog(BaseDialog):
         self.cancel_btn.clicked.connect(self.reject)
         btn_layout.addWidget(self.cancel_btn)
 
-        self.export_btn = AppleBrandButton()
+        self.export_btn = ApplePrimaryButton()
         self.export_btn.setDefault(True)
         self.export_btn.clicked.connect(self.start_export)
         btn_layout.addWidget(self.export_btn)

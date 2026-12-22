@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QListWidget, 
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_SM, SPACING_XL, px
 from ..base_window import BaseDialog
-from ..widgets.apple_button import AppleBrandButton, AppleButton, AppleGhostButton
+from ..widgets.apple_button import AppleButton, AppleGhostButton, ApplePrimaryButton
 from ..widgets.apple_dropdown import AppleDropDown
 from ..widgets.message_dialog import show_info, show_warning
 from ..widgets.parameter_row import ParameterRow, ParameterSpec
@@ -250,7 +250,7 @@ class ImageProcessingDialog(BaseDialog):
         self.btn_cancel = AppleButton()
         self.btn_cancel.clicked.connect(self.reject)
         footer_layout.addWidget(self.btn_cancel)
-        self.btn_action = AppleBrandButton()
+        self.btn_action = ApplePrimaryButton()
         self.btn_action.setDefault(True)
         self.btn_action.clicked.connect(self._start_processing)
         footer_layout.addWidget(self.btn_action)

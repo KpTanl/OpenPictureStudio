@@ -54,7 +54,7 @@ def _token(key):
 @pytest.mark.parametrize("name", THEMES)
 def test_stylesheet_styles_dropdown_stepper_and_menu(name):
     qss = get_theme_qss(name)
-    for selector in ("QPushButton#appleDropDown {", "QPushButton#appleDropDown:focus {",
+    for selector in ("QPushButton#appleDropDown {", 'QPushButton#appleDropDown[focusVisible="true"]:focus {',
                      'QPushButton#appleDropDown[open="true"] {',
                      'QPushButton#appleDropDown[flat="true"] {', "QSpinBox#appleStepper {",
                      "QSpinBox#appleStepper:focus {", "QPushButton#appleIconButton {", "QMenu#appleMenu::item:selected {"):

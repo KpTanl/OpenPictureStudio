@@ -12,6 +12,7 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPaint
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
 from resources.styles.theme_variables import SPACING_SM, px
+from ..focus_visible import has_focus_visible
 from ..theme import get_theme_tokens, to_qcolor
 
 _MARK = 18
@@ -74,7 +75,7 @@ class _ChoiceButton(QAbstractButton):
 
     def _outline(self, tokens: dict, selected: bool) -> QPen:
         """标记的描边：获得焦点或选中时用强调色，悬停时加深。"""
-        if selected or self.hasFocus():
+        if selected or has_focus_visible(self):
             return QPen(to_qcolor(tokens["accent_hover" if self._hovered or self._pressed else "accent"]), 1.5)
         return QPen(to_qcolor(tokens["text_secondary" if self._hovered else "text_caption"]), 1.5)
 

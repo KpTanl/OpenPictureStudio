@@ -81,9 +81,10 @@ def _ink(image):
 def test_stylesheet_styles_the_small_widgets(name):
     qss = get_theme_qss(name)
     tokens = get_theme_tokens_by_name(name)
-    for selector in ("QPushButton#toggleButton:checked,", "QPushButton#chip:checked {", "QPushButton#chip:focus {",
+    for selector in ("QPushButton#toggleButton:checked,", "QPushButton#chip:checked {",
+                     'QPushButton#chip[focusVisible="true"]:focus {',
                      'QFrame#noticeBar[kind="warning"] {', 'QFrame#noticeBar[kind="info"] {',
-                     "QFrame#collapsibleCard {", "QPushButton#disclosureButton:focus {",
+                     "QFrame#collapsibleCard {", 'QPushButton#disclosureButton[focusVisible="true"]:focus {',
                      'QProgressBar[textVisible="false"] {', "QToolTip {"):
         assert selector in qss, selector
     assert "toolSidebarStashBanner" not in qss and "collapsibleIndicator" not in qss
@@ -311,7 +312,8 @@ def test_list_row_shows_a_focus_outline_on_the_selected_row(theme):
     rows.add_item("b", "乙")
     host = _host(rows, 200)
     host.activateWindow()
-    rows.setFocus()
+    rows.clearFocus()
+    rows.setFocus(Qt.FocusReason.TabFocusReason)
     QApplication.processEvents()
     if not rows.hasFocus():
         pytest.skip("离屏平台未给出键盘焦点")

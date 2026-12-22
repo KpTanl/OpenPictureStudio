@@ -11,7 +11,7 @@ from resources.styles.theme_variables import DIALOG_SIZES, SPACING_LG, SPACING_M
 from ...application.storage_paths import (LOCATION_KEYS, TEMP_KEYS, data_root, read_settings,
                                          register_project, update_settings)
 from ..base_window import BaseDialog
-from ..widgets.apple_button import (AppleDestructiveButton, AppleGhostButton,
+from ..widgets.apple_button import (AppleButton, AppleDestructiveButton, AppleGhostButton,
                                     AppleIconButton, ApplePrimaryButton)
 from ..widgets.apple_choice import AppleCheckBox
 from ..widgets.apple_menu import AppleMenu
@@ -127,7 +127,7 @@ class StorageListDialog(BaseDialog):
         layout.addLayout(self.actions)
 
     def add_action(self, text, callback, *, role="secondary"):
-        button = {"secondary": AppleGhostButton, "primary": ApplePrimaryButton,
+        button = {"secondary": AppleButton, "text": AppleGhostButton, "primary": ApplePrimaryButton,
                   "danger": AppleDestructiveButton}[role](text, self)
         button.setAutoDefault(False)
         button.clicked.connect(lambda _checked=False: callback())

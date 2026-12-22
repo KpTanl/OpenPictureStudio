@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 
 from resources.styles.theme_variables import SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XL, px
 from ..base_window import BaseDialog
-from ..widgets.apple_button import AppleBrandButton, AppleButton
+from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.grouped_list import GroupedOptionCard
 from ...core.contracts.wallpaper import WallpaperPosition
 
@@ -74,7 +74,7 @@ class WallpaperDialog(BaseDialog):
         self._cancel_btn.clicked.connect(self.reject)
         footer.addWidget(self._cancel_btn)
 
-        self._ok_btn = AppleBrandButton(self._tr("button.ok", "OK"))
+        self._ok_btn = ApplePrimaryButton(self._tr("button.ok", "OK"))
         self._ok_btn.setDefault(True)
         self._ok_btn.clicked.connect(self._on_apply)
         footer.addWidget(self._ok_btn)

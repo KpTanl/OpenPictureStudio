@@ -11,8 +11,8 @@ from PySide6.QtWidgets import QApplication, QScrollArea
 from src.ui.dialogs.apply_target_dialog import ApplyTarget, ask_apply_target
 from src.ui.services.background_operation import run_background
 from src.ui.widgets import message_dialog
-from src.ui.widgets.apple_button import (AppleBrandButton, AppleButton, AppleDestructiveButton,
-                                         AppleGhostButton)
+from src.ui.widgets.apple_button import (AppleButton, AppleDestructiveButton, AppleGhostButton,
+                                         ApplePrimaryButton)
 from src.ui.widgets.message_dialog import (DialogButton, MessageDialog, ask_choice, confirm_destructive,
                                            show_confirm, show_error, show_info, show_question)
 from src.ui.widgets.progress_dialog import ProgressDialog
@@ -41,7 +41,7 @@ def test_message_dialog_shows_content_and_returns_clicked_button(qapp):
     assert (dialog.title(), dialog.message(), dialog.detail()) == (
         "应用修改", "如何保存已应用的修改？", "覆盖后原文件的内容不能恢复。")
     assert isinstance(dialog.button("cancel"), AppleGhostButton)
-    assert isinstance(dialog.button("save_as"), AppleBrandButton)
+    assert isinstance(dialog.button("save_as"), ApplePrimaryButton)
     assert dialog.button("save_as").isDefault()
     assert dialog.choice() == "cancel"
     assert not dialog.styleSheet()

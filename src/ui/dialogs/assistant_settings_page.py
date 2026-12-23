@@ -1320,7 +1320,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
                     key = "assistant.authentication.none" if name == "connection.authentication" and value == "none" else "assistant.option." + value
                     control.setItemText(index, self._tr(key, value))
         for key, button in self.tests.items():
-            button.setText(self._tr("assistant.verify_models" if key == "models" else "assistant.diagnostic." + key))
+            button.setText(self._tr("assistant.verify_models" if key == "models" else "assistant.diagnostic." + key).replace("&", "&&"))
         self.tests["model"].setToolTip(self._tr("assistant.model_test_note"))
         self._set_state(self._state)
         self._render_efforts(self._values(self._models().get(self._model_id, {})))

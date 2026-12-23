@@ -4,6 +4,7 @@ from concurrent.futures import CancelledError
 from math import ceil, floor
 import hashlib
 import logging
+from pathlib import Path
 from time import monotonic
 
 import cv2
@@ -62,6 +63,12 @@ def preload_runtime():
         import_module(name)
 
 
+def face_locator(path, size, *options):
+    """YuNet 人脸定位。OpenCV 打不开带中文或重音字母的路径，所以读成内容再交给它。"""
+    return cv2.FaceDetectorYN.create("onnx", np.frombuffer(Path(path).read_bytes(), np.uint8),
+                                     np.empty(0, np.uint8), size, *options)
+
+
 class BeautyDetector:
     def __init__(self, model_path, *, detection_spec=DETECTION_SPEC, locator_path=None):
         if detection_spec not in DETECTION_SPECS.values():
@@ -72,10 +79,11 @@ class BeautyDetector:
         from mediapipe.tasks.python import BaseOptions, vision
         self._mp = mp
         self._spec = detection_spec
-        self._locator = (cv2.FaceDetectorYN.create(str(locator_path), "", (320, 320), detection_spec[7],
-                                                   detection_spec[10], 5000) if locator_path is not None else None)
+        self._locator = (face_locator(locator_path, (320, 320), detection_spec[7], detection_spec[10], 5000)
+                         if locator_path is not None else None)
         self._detector = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(model_path)),
+            # 和 OpenCV 一样，MediaPipe 也打不开这类路径
+            base_options=BaseOptions(model_asset_buffer=Path(model_path).read_bytes()),
             running_mode=vision.RunningMode.IMAGE, num_faces=self._spec[2],
             min_face_detection_confidence=self._spec[3], min_face_presence_confidence=self._spec[4]))
 

@@ -25,7 +25,10 @@ def detect_primary_face(image: Image.Image) -> tuple[int, int, int, int] | None:
     import cv2
 
     gray = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
-    cascade = cv2.CascadeClassifier(str(face_cascade_path()))
+    # OpenCV 打不开带中文或重音字母的路径，所以读成内容再交给它
+    data = cv2.FileStorage(face_cascade_path().read_text("utf-8"), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+    cascade = cv2.CascadeClassifier()
+    cascade.read(data.getFirstTopLevelNode())
     side = max(40, min(image.size) // 12)
     faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(side, side))
     if len(faces) == 0:

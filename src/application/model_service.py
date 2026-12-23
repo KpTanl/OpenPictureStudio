@@ -407,8 +407,9 @@ class ModelService:
         if item.adapter == "yunet":
             import cv2
             import numpy as np
+            from ..core.beauty_detection import face_locator
             try:
-                locator = cv2.FaceDetectorYN.create(str(directory / item.files[0].name), "", (64, 64))
+                locator = face_locator(directory / item.files[0].name, (64, 64))
                 locator.detect(np.zeros((64, 64, 3), np.uint8))
             except cv2.error as error:
                 raise ValueError("models.error.structure") from error

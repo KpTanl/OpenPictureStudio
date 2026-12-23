@@ -17,7 +17,7 @@ from src.ui.theme import ThemeManager  # noqa: E402
 from src.ui.widgets.collapsible_card import CollapsibleCard  # noqa: E402
 from src.ui.widgets.parameter_row import ParameterRow  # noqa: E402
 from src.ui.widgets.tool_sidebar import ToolSidebar  # noqa: E402
-from tests.support import wait_for_studio, wait_for_thumbnails  # noqa: E402
+from tests.support import wait_for_studio, wait_for_thumbnails, wait_until  # noqa: E402
 
 TOOLS = tuple(tool_id for entry in TOOL_ENTRIES for tool_id in entry.tool_ids)
 
@@ -163,6 +163,8 @@ def test_no_tool_panel_is_squeezed_or_clipped_in_the_editor(theme, qapp, window_
         for tool_id in TOOLS:
             studio = wait_for_studio(window, photo, tool_id)
             panel = studio.tool_sidebar.get_current_panel()
+            if tool_id == "id_photo":
+                wait_until(lambda: panel._initial_aligned and panel._align_job is None, "证件照找完人脸，提示文字不再变")
             if ready and hasattr(panel, "_readiness"):
                 states = {feature.feature_id: "ready" for feature in panel.RESOURCE_FEATURES}
                 panel._readiness.states = lambda params, states=states: states

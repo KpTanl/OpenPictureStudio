@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidg
 from resources.styles.theme_variables import (ASSISTANT_CONTEXT_EDIT_HEIGHT, ASSISTANT_MODEL_LIST_HEIGHT,
                                               ASSISTANT_SETTINGS_FIELD_WIDTH, SPACING_LG, SPACING_MD, SPACING_SM,
                                               SPACING_XL, SPACING_XS, px)
-from ...application.assistant_images import MIN_REGION_SIDE
 from ...application.assistant_models import (AssistantConnection, AssistantFieldError, AssistantModel,
                                              builtin_reasoning, canonical_model_name, endpoint_url, new_id)
 from ..icons import themed_icon
@@ -684,8 +683,6 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
                 field = exc.field
                 if field in ("temperature", "top_p"):
                     text = self._tr("assistant.invalid_sampling", maximum=2 if field == "temperature" else 1)
-                elif field == "image_effective_long_edge":
-                    text = self._tr("assistant.invalid_edge", minimum=MIN_REGION_SIDE)
                 else:
                     text = self._tr("assistant.invalid_" + field)
             else:
@@ -1190,7 +1187,7 @@ class AssistantSettingsPage(ManagementPage, ThemedI18nMixin):
             self._saving, self._after_save = None, None
             self.set_notice(assistant_error_text(value, self._tr), "warning")
             self._save_controls()
-        elif kind == "error" and value.get("operation") in ("load", "add_connection", "add_model", "delete_connection",
+        elif kind == "error" and value.get("operation") in ("load", "add_connection", "delete_connection",
                                                               "delete_model", "default_model", "evaluation_settings"):
             self._addition = False
             self.set_notice(assistant_error_text(value, self._tr), "warning")

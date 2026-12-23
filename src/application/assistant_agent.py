@@ -181,6 +181,7 @@ class AssistantAgentRuntime:
             image_attached=bool(attached), image_count=len(attached), analysis=materials.get("analysis"), faces=run.faces,
             reference=run.reference, variants=variant_summary(variant_groups(record)[-3:])
             if job["preferences"]["context"]["history"] else (), long_term_preferences=service.styles.preferences(),
+            saved_styles=service.styles.active_count(),
             image_info=attached_info, observations=frames,
             locks=service.locks(job["photo"].object_key) if job["photo"] is not None else ())
         context["agent_items"] = []

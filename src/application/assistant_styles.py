@@ -48,6 +48,10 @@ class AssistantStyles:
                     "filter", "curves", "full_color") if key in sample}
                     for sample in record["samples"]]} for record in self._records.values()]
 
+    def active_count(self):
+        self._refresh()
+        return sum(record["status"] == "active" for record in self._records.values())
+
     def get(self, identity, *, active=False):
         self._refresh()
         record = self._records.get(identity)

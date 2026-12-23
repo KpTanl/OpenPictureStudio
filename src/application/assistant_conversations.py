@@ -91,6 +91,8 @@ class AssistantConversationService:
         self.current = self.store.setting("last_conversation", "")
         self.default_model = self.store.setting("default_model", "")
         self.closing = False
+        if self.default_model and self.default_model not in self.models:
+            self._settle_default_model()
         self._publish()
         for error in ([migration_error] if migration_error else []) + errors:
             self.emit("error", {"code": error, "operation": "load"})
@@ -614,6 +616,7 @@ class AssistantConversationService:
         self.store.delete_connection(identity)
         self.connections.pop(identity)
         self.models = {key: model for key, model in self.models.items() if model.connection_id != identity}
+        self._settle_default_model()
         self._publish()
 
     def _command_delete_model(self, identity: str) -> None:
@@ -621,8 +624,24 @@ class AssistantConversationService:
             if run.active and run.model.id == identity:
                 self._finish_run(run, "stopped", cancel_requests=True)
         self.store.delete_model(identity)
-        self.models.pop(identity)
+        self._settle_default_model(self.models.pop(identity).connection_id)
         self._publish()
+
+    def _settle_default_model(self, connection_id: str = "") -> None:
+        """默认模型被删掉后换成剩下的第一个，同一个连接的优先。
+
+        还没说过话的新会话跟着换；说过话的不替用户换服务，由用户自己选。"""
+        for key in self.unsaved:
+            preferences = self.records[key]["preferences"]
+            if preferences["model_id"] not in self.models:
+                preferences.update(model_id="", effort="")
+        if self.default_model not in self.models:
+            remaining = sorted((model for model in self.models.values() if model.model),
+                               key=lambda model: model.connection_id != connection_id)
+            self.default_model = remaining[0].id if remaining else ""
+            self.store.set_setting("default_model", self.default_model)
+        if self.default_model:
+            self._command_default_model(self.default_model)
 
     def _command_default_model(self, identity: str) -> None:
         if identity not in self.models:

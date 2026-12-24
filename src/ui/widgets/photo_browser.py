@@ -79,7 +79,8 @@ class PhotoBrowserWorkspace(QWidget):
         self.last_error = ""
         self._targets = [None, None]
         self._compare_pin = False
-        self._maximum = [1600, 1600]
+        # 放大后要看原图的一侧
+        self._whole = [False, False]
         self._shown = [None, None]
         self._syncing = False
         self._projecting = False
@@ -334,7 +335,7 @@ class PhotoBrowserWorkspace(QWidget):
         self.model.errors.clear()
         self._clear_compare()
         self._targets, self._compare_pin = targets, fixed
-        self._maximum = [1600, 1600]
+        self._whole = [False, False]
         for side, path in enumerate(self._targets):
             self.labels[side].setText(os.path.basename(path) + " · " + self.tr("browser.preparing"))
         self.body.setCurrentWidget(self.compare)
@@ -380,9 +381,12 @@ class PhotoBrowserWorkspace(QWidget):
             self.viewers[1].clear()
             self._shown[1] = None
             self.runner.forget("compare1")
-            self._maximum[1] = 1600
+            self._whole[1] = False
             self.labels[1].setText(os.path.basename(path) + " · " + self.tr("browser.preparing") if path else "")
             self._schedule_images()
+
+    def _maximum(self, side):
+        return None if self._whole[side] else self.runner.preview_dimension
 
     def _schedule_images(self, *_):
         if self.isVisible():
@@ -408,9 +412,9 @@ class PhotoBrowserWorkspace(QWidget):
             for side, path in enumerate(self._targets):
                 if path:
                     if side == 0 and self._pin is not None and self._compare_pin:
-                        self.runner.request_fixed("compare0", self._pin, self._maximum[side])
+                        self.runner.request_fixed("compare0", self._pin, self._maximum(side))
                     else:
-                        self.runner.request("compare" + str(side), (path,), self._maximum[side])
+                        self.runner.request("compare" + str(side), (path,), self._maximum(side))
                     self._image_ready(path)
 
     def _image_ready(self, path):
@@ -432,7 +436,7 @@ class PhotoBrowserWorkspace(QWidget):
             for side, target in enumerate(self._targets):
                 if path != target:
                     continue
-                image = self.runner.image(path, self._maximum[side], fixed=self._pin if side == 0 and self._compare_pin else None)
+                image = self.runner.image(path, self._maximum(side), fixed=self._pin if side == 0 and self._compare_pin else None)
                 if image is None or self._shown[side] is image:
                     continue
                 if image.error:
@@ -453,15 +457,15 @@ class PhotoBrowserWorkspace(QWidget):
         if self._syncing or self.body.currentWidget() is not self.compare:
             return
         viewer = self.viewers[side]
-        if self._shown[side] is not None and not viewer.is_fit_mode() and self._maximum[side] is not None:
-            self._maximum[side] = None
+        if self._shown[side] is not None and not viewer.is_fit_mode() and not self._whole[side]:
+            self._whole[side] = True
             self._schedule_images()
         if self.link.isChecked():
             self._syncing = True
             try:
                 self.viewers[1 - side].restore_view_state(viewer.view_state())
-                if not viewer.is_fit_mode() and self._maximum[1 - side] is not None:
-                    self._maximum[1 - side] = None
+                if not viewer.is_fit_mode() and not self._whole[1 - side]:
+                    self._whole[1 - side] = True
                     self._schedule_images()
             finally:
                 self._syncing = False

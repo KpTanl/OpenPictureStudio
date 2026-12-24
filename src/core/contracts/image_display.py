@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 
 DISPLAY_RESAMPLING = "area-rgba8-premultiplied-v1"
+# 编辑预览图可选的长边，第一个是默认值
+PREVIEW_DIMENSIONS = (1600, 1920)
 
 
 @dataclass(frozen=True)

@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.studio_service import STUDIO_PREVIEW_MAX_DIMENSION, StudioRenderService, comparison_workflow
+from ..application.studio_service import StudioRenderService, comparison_workflow
 from ..application.agent_service import AgentService
 from ..application.assistant_models import AssistantContext, photo_object_key
 from ..application.audit import AuditLog
@@ -664,12 +664,12 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                                    non_raw_display_mode=self._non_raw_display_mode)
 
     def preview_max_dimension(self, workflow=None, *, path=None):
-        """画布预览图的长边。完整分辨率为 None；快速预览固定 1600；
-        自动取 1600 与适屏尺寸中较大的一个，画面显示超过它才补原图细节，缩回以内换回预览图。"""
+        """画布预览图的长边。完整分辨率为 None；快速预览就是设置里选的尺寸；
+        自动取它与适屏尺寸中较大的一个，画面显示超过它才补原图细节，缩回以内换回预览图。"""
         if self._canvas_preview_mode == "full":
             return None
         if self._canvas_preview_mode == "fast":
-            return STUDIO_PREVIEW_MAX_DIMENSION
+            return self.core.image_sources.preview_dimension
         # 按没有滚动条时的视口算：放大后出现滚动条，适屏尺寸不变，底图不重算
         viewport = self.scroll_area.maximumViewportSize()
         ratio = self.scroll_area.viewport().devicePixelRatioF()
@@ -686,7 +686,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 self._output_size_memo = workflow, context, size
             if size is not None:
                 limit = max(size) * min(1, width / size[0], height / size[1])
-        return max(STUDIO_PREVIEW_MAX_DIMENSION, round(limit))
+        return max(self.core.image_sources.preview_dimension, round(limit))
 
     def _screen_display_limit(self):
         """画面此刻在屏幕上占多少像素（长边）。已经放大到要看原图像素时为 None。
@@ -995,8 +995,10 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.session.refresh_availability()
         if self.core.source_preview(self.session.core_id).half_size:
             full = self._canvas_preview_mode == "full"
-            self._original_level_requested = (full, not full, "")
-            self._original_runner.submit(self.session.core_id, self.core.source_identity(self.session.core_id), full=full)
+            limit = self.preview_max_dimension() or self.core.image_sources.preview_dimension
+            self._original_level_requested = (full, not full, "", limit)
+            self._original_runner.submit(self.session.core_id, self.core.source_identity(self.session.core_id),
+                                         full=full, max_dimension=limit)
         if self.session.read_only:
             self.viewer.clear()
             self.viewer.set_overlay(None)
@@ -1575,8 +1577,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         core, core_id = self.core, session.core_id
 
         def fetch(size, cancelled):
-            result = core.preview(core_id, graph, update_draft=False, allow_intermediate=True, max_dimension=1600,
-                                  is_cancelled=cancelled)
+            result = core.preview(core_id, graph, update_draft=False, allow_intermediate=True,
+                                  max_dimension=core.image_sources.preview_dimension, is_cancelled=cancelled)
             if not result.success:
                 return None
             try:
@@ -1644,7 +1646,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                    revision_id=session.history_revision, state_version=session.state_version)
         options = dict(use_proxy=True, allow_intermediate=True, priority=2, source_identity=source_identity,
                        source_preview=self.core.source_preview(session.core_id),
-                       max_dimension=self.preview_max_dimension(workflow) or STUDIO_PREVIEW_MAX_DIMENSION)
+                       max_dimension=self.preview_max_dimension(workflow) or self.core.image_sources.preview_dimension)
         service = self._render_service
 
         def warm(_image, cancelled):
@@ -2389,19 +2391,31 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             raise ValueError("Invalid canvas preview mode")
         if mode == self._canvas_preview_mode:
             return
-        self.stop_preview()
-        self._original_runner.cancel()
-        self._original_level_requested = None
-        self._original_error = None
+        self._stop_canvas_preview()
         self._canvas_preview_mode = mode
-        large_source = self.session is not None and max(self.session.source_size) > STUDIO_PREVIEW_MAX_DIMENSION
+        dimension = self.core.image_sources.preview_dimension
+        large_source = self.session is not None and max(self.session.source_size) > dimension
         if (mode == "fast" and self._original_display is not None
-                and (large_source or max(self._original_display.size) > STUDIO_PREVIEW_MAX_DIMENSION)):
+                and (large_source or max(self._original_display.size) > dimension)):
             self._original_display.full = None
             self._original_qimage = self._original_display.preview
             if self._original_display.full_memory is not None:
                 self._original_display.full_memory.close()
                 self._original_display.full_memory = None
+        self._restart_canvas_preview()
+
+    def refresh_preview_dimension(self):
+        """预览图换了尺寸：按新尺寸重算画布，改前图随后跟上。"""
+        self._stop_canvas_preview()
+        self._restart_canvas_preview()
+
+    def _stop_canvas_preview(self):
+        self.stop_preview()
+        self._original_runner.cancel()
+        self._original_level_requested = None
+        self._original_error = None
+
+    def _restart_canvas_preview(self):
         self._sync_canvas_display()
         if self.session is not None and not self._image_loading:
             self._schedule_pipeline_render()
@@ -2433,11 +2447,10 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         full = (self._canvas_preview_mode == "full"
                 or self._canvas_preview_mode == "auto" and self._view_needs_detail())
         proxy_input = not full and (self._displayed_frame is None or self._displayed_frame.input_is_proxy is not False)
-        # 带裁切旋转的改前画面与改后画面用同一个显示上限渲染，两边取到的输入才一致
-        limit = None
-        if geometry_key and proxy_input:
-            request = self._displayed_request
-            limit = request.context.max_dimension if request is not None else self.preview_max_dimension()
+        # 改前与改后用同一个显示上限，两边取到的输入才一致，看上去一样清楚
+        request = self._displayed_request
+        limit = ((request.context.max_dimension if request is not None else self.preview_max_dimension())
+                 or self.core.image_sources.preview_dimension)
         display = self._original_display
         if display is not None and (display.full is not None if full else
                                     display.preview_proxy_input == proxy_input and display.preview_limit == limit):
@@ -2775,6 +2788,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 image.preview, previous.preview = previous.preview, None
                 image.memory, previous.memory = previous.memory, None
                 image.preview_proxy_input = previous.preview_proxy_input
+                image.preview_limit = previous.preview_limit
             if previous is not None and image.full is None and previous.full is not None:
                 image.full, previous.full = previous.full, None
                 image.full_memory, previous.full_memory = previous.full_memory, None
@@ -3336,6 +3350,10 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     # ------------------------------------------------------------------
     # AI 助手的宿主
     # ------------------------------------------------------------------
+    def assistant_comparison_dimension(self):
+        """助手“看改前”的画面长边，和画布此刻显示的一样清楚；画布上是原图细节时为 None。"""
+        return None if self._detail_showing else self.preview_max_dimension()
+
     def assistant_context(self):
         """当前照片可以请求建议时的编辑上下文；没有照片、只读或正在载入时为 None。"""
         session = self.session

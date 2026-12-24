@@ -220,7 +220,8 @@ class PhotoExportRunner(QObject):
         def prepare():
             with self.service.core.borrow_export_snapshot(snapshot) as retained:
                 prepared = retained if retained.render_json else self.service.core.prepare_export_snapshot(retained, is_cancelled=cancellation.is_cancelled)
-                result = self.service.core.preview_export_snapshot(prepared, preset, cancellation=cancellation)
+                result = self.service.core.preview_export_snapshot(prepared, preset, cancellation=cancellation,
+                    max_dimension=self.service.core.image_sources.preview_dimension)
             if not result.success:
                 return {"snapshot": prepared, "result": result, "memory": None}
             frame, size, memory = result.data

@@ -71,7 +71,7 @@ def upgrade_color_masks(core, session_id, node_id, reference_size, *, expected_v
         if item.node_id == node_id else item for item in state.draft_workflow.nodes))
     generation = core.tools.generation
     source_identity = core.source_identity(session_id)
-    preview = core.preview(session_id, workflow, update_draft=False, max_dimension=1600,
+    preview = core.preview(session_id, workflow, update_draft=False, max_dimension=core.image_sources.preview_dimension,
                            expected_state=expected_version, is_cancelled=cancellation.is_cancelled)
     if not preview.success:
         return preview

@@ -16,7 +16,7 @@ class PhotoBrowserController(QObject):
     def __init__(self, manager, metadata, sources, translate, *, drafts_ready, foreground_busy, parent=None):
         super().__init__(parent)
         self.service = PhotoBrowserService(manager, metadata, is_raw=sources.supports_quick_preview, drafts_ready=drafts_ready)
-        self.runner = PhotoBrowserRunner(self.service, self, foreground_busy=foreground_busy,
+        self.runner = PhotoBrowserRunner(self.service, sources, self, foreground_busy=foreground_busy,
                                          source_active=lambda: self.view.isVisible())
         self.view = PhotoBrowserWorkspace(self.service, self.runner, translate,
                                          settings=QSettings(APP_NAME, "PhotoBrowser"))

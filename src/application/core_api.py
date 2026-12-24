@@ -297,7 +297,7 @@ class CoreAPI:
             return CoreResult.from_exception(error, code=ErrorCode.DECODE_FAILED,
                                              message_key="error.source.decode_failed")
 
-    def complete_source_preview(self, session_id, identity, *, is_cancelled=lambda: False):
+    def complete_source_preview(self, session_id, identity, *, max_side, is_cancelled=lambda: False):
         ready = self.ensure_source_ready(session_id, expected_source=identity, is_cancelled=is_cancelled)
         if not ready.success:
             return ready
@@ -310,7 +310,7 @@ class CoreAPI:
             source = session.active_source
         lease = None
         try:
-            lease = self.image_sources.borrow_linear(identity.path, identity=identity, max_side=1600,
+            lease = self.image_sources.borrow_linear(identity.path, identity=identity, max_side=max_side,
                                                       priority=2, is_cancelled=is_cancelled)
             if (lease.value.orig_size != (source.width, source.height)
                     or lease.value.color_pipeline != source.color_pipeline):
@@ -1459,7 +1459,7 @@ class CoreAPI:
     def export_snapshot(self, snapshot, target_path, preset, *, cancellation=None):
         return self._fixed_outputs.export(snapshot, target_path, preset, cancellation=cancellation)
 
-    def preview_export_snapshot(self, snapshot, preset, *, cancellation, max_dimension=1600, proxy=False, square=False):
+    def preview_export_snapshot(self, snapshot, preset, *, cancellation, max_dimension, proxy=False, square=False):
         return self._fixed_outputs.preview(snapshot, preset, cancellation=cancellation, max_dimension=max_dimension,
                                            proxy=proxy, square=square)
 
@@ -1616,7 +1616,7 @@ class CoreAPI:
         except Exception as error:
             return CoreResult.from_exception(error, message_key="error.export.failed")
 
-    def history_preview(self, session_id, *, revision_id=None, max_dimension=1600, is_cancelled=None,
+    def history_preview(self, session_id, *, revision_id=None, max_dimension=None, is_cancelled=None,
                         display=False, keep_full_display=False, priority=0, expected_state=None):
         ready = self.ensure_source_ready(session_id, expected_state=expected_state,
                                          is_cancelled=is_cancelled or (lambda: False))

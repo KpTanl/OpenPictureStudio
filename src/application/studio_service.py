@@ -9,7 +9,6 @@ from .result_types import CoreOperationError, CoreResult, ErrorCode
 from .services import DisplayFrame, PreviewResult
 from ..core.contracts.image_display import PreviewDisplaySpec
 
-STUDIO_PREVIEW_MAX_DIMENSION = 1600
 logger = logging.getLogger(__name__)
 
 
@@ -38,7 +37,7 @@ class StudioRenderService:
         return self._render(session, display=True, **options)
 
     def _cached_preview(self, session, key, frame, *, source_identity=None, source_preview=None,
-                        is_cancelled=lambda: False, max_dimension=STUDIO_PREVIEW_MAX_DIMENSION, **options):
+                        is_cancelled=lambda: False, max_dimension=None, **options):
         from .studio_preview_cache import preview_variant
         from ..core.contracts.execution import dependency_cancellation
         tools, sources = self.core.tools, self.core.image_sources
@@ -103,10 +102,10 @@ class StudioRenderService:
                     detail=detail, full_size=region.full_size, effect_status=source.effect_status,
                     input_size=lease.value.pixels.shape[1::-1], input_is_proxy=False)
 
-    def render_original(self, session_id, workflow, *, proxy_input, is_cancelled, max_dimension=None):
+    def render_original(self, session_id, workflow, *, proxy_input, is_cancelled, max_dimension):
         """改前画面。max_dimension 是改后画面所用的显示上限，两边取同样的输入，画质才对得上。"""
         result = self.core.preview(session_id, workflow, update_draft=False, allow_intermediate=True,
-            max_dimension=(max_dimension or STUDIO_PREVIEW_MAX_DIMENSION) if proxy_input else None,
+            max_dimension=max_dimension if proxy_input else None,
             is_cancelled=is_cancelled, priority=2)
         if not result.success:
             raise CoreOperationError(result.error)
@@ -114,7 +113,7 @@ class StudioRenderService:
 
     def _render(self, session, *, display, use_proxy=True, editing_tool=None, is_cancelled=lambda: False,
                 allow_intermediate=False, source_identity=None, source_preview=None, sampling_request=None,
-                priority=0, keep_full_display=False, max_dimension=STUDIO_PREVIEW_MAX_DIMENSION,
+                priority=0, keep_full_display=False, max_dimension=None,
                 source_is_cancelled=None, display_limit=None, display_region=None):
         """use_proxy 为假时按完整输入计算；此时给了 display_limit，就只取这么大的显示帧，不取整幅。
 

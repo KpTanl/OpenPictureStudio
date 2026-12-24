@@ -330,8 +330,8 @@ class FixedOutputService:
                 return CoreResult.fail(ErrorCode.DECODE_FAILED, memory_error_key(error))
             return CoreResult.from_exception(error, message_key=str(error) if isinstance(error, ValueError) else "error.export.failed")
 
-    def preview(self, snapshot, preset, *, cancellation, max_dimension=1600, proxy=False, square=False):
-        """proxy 为真且工作流全部支持代理、预设不缩放时，用 1600 线性代理渲染缩略图。"""
+    def preview(self, snapshot, preset, *, cancellation, max_dimension, proxy=False, square=False):
+        """proxy 为真且工作流全部支持代理、预设不缩放时，用编辑预览的线性代理渲染缩略图。"""
         memory = None
         try:
             if (max_dimension is not None and (type(max_dimension) is not int or max_dimension < 1)
@@ -339,7 +339,7 @@ class FixedOutputService:
                 return CoreResult.fail(ErrorCode.PARAMETER_INVALID, "error.param.range")
             proxy = (proxy and preset.width is None and preset.height is None
                      and self.tools.supports_proxy(snapshot.workflow, canonical_inputs=True))
-            with display_request(PreviewDisplaySpec(max_dimension)), self._render_source(snapshot, cancellation, max_side=1600 if proxy else None,
+            with display_request(PreviewDisplaySpec(max_dimension)), self._render_source(snapshot, cancellation, max_side=self.sources.preview_dimension if proxy else None,
                                      hashed=True) as (source, runtime, identity, cancelled):
                 executed = self.tools.execute_preview(runtime, source, snapshot.workflow, is_cancelled=cancelled,
                     resources=self.sources.resources,

@@ -14,6 +14,7 @@ import zlib
 
 import numpy as np
 
+from ..core.contracts.image_display import PREVIEW_DIMENSIONS
 from .managed_cache import ManagedCache
 from .source_disk_cache import SourceDiskCodec, SourceDiskKey, SourceCacheLease
 
@@ -39,7 +40,7 @@ class LinearProxyKey:
     def __post_init__(self):
         if not isinstance(self.file_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", self.file_hash):
             raise ValueError("源内容身份无效")
-        if type(self.max_side) is not int or not 1 <= self.max_side <= 1600:
+        if type(self.max_side) is not int or not 1 <= self.max_side <= max(PREVIEW_DIMENSIONS):
             raise ValueError("代理尺寸无效")
         if (type(self.decode_identity) is not tuple or not self.decode_identity
                 or any(type(value) is not str or not value or len(value) > 256

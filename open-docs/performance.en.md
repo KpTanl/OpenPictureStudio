@@ -44,6 +44,8 @@ By default, OPS caps memory usage at **90%** of physical RAM while always reserv
 | **16 GB** | Suited to 24–61 MP full-frame RAW editing with multiple local masks |
 | **32 GB+** | Suited to 61–133 MP images, complex mask stacks, and sustained batch exports |
 
+The editing preview is 1600 pixels on the long edge by default. You can change it to 1920 under **Settings → Performance & memory**. 1920 is sharper and lets you zoom in further before the original is needed. Without GPU acceleration, each adjustment takes about 40% longer.
+
 ## Measured Benchmarks
 
 Test system: Intel Core i5-12600KF, 32 GB RAM, NVIDIA GeForce RTX 5060 (8 GB), Windows 11, worker threads pinned to 6 P-cores (12 threads), measured in November 2026 on 0.17.0 comparing GPU (`wgpu / D3D12`) against CPU (`Rust + AVX2`). Actual timings vary by hardware, system load, and image contents.

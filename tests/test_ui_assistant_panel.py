@@ -98,6 +98,9 @@ class _Host:
     def assistant_binding(self):
         return (OBJECT_KEY, PHOTO_NAME) if self.photo.loaded else ("", "")
 
+    def assistant_comparison_dimension(self):
+        return 1600
+
     def assistant_context(self):
         photo = self.photo
         if not photo.loaded:
@@ -613,7 +616,7 @@ def test_comparison_result_returns_from_worker_to_gui_thread(assistant, monkeypa
     workers, deliveries = [], []
     original = panel._comparison_ready
 
-    def before_image(context, action, *, is_cancelled):
+    def before_image(context, action, *, max_dimension, is_cancelled):
         workers.append(threading.get_ident())
         return {"image": Image.new("RGB", (8, 8), "red")}
 

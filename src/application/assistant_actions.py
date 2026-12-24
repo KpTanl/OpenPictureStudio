@@ -175,14 +175,14 @@ class AssistantActionService:
             raise ValueError("AI_VARIANTS_IDENTICAL")
         return result
 
-    def before_image(self, context, receipt, *, is_cancelled):
+    def before_image(self, context, receipt, *, max_dimension, is_cancelled):
         if receipt.get("photo", {}).get("object_key") != context.object_key:
             raise ValueError("AI_PHOTO_CHANGED")
         workflow = self.core.revision_workflow(context.session_id, receipt["before_revision"])
         if not workflow.success or workflow.data.workflow_hash() != receipt["before_workflow_hash"]:
             raise ValueError("AI_HISTORY_CHANGED")
         result = self.core.preview(context.session_id, workflow.data, update_draft=False,
-                                   max_dimension=1600, is_cancelled=is_cancelled)
+                                   max_dimension=max_dimension, is_cancelled=is_cancelled)
         if not result.success:
             raise ValueError(result.error.code)
         return {"image": result.data.image}

@@ -43,9 +43,9 @@ class PhotoBrowserRunner(QObject):
     idle = Signal()
     _completed = Signal(object, object)
 
-    def __init__(self, service, parent=None, *, foreground_busy=lambda: False, source_active=lambda: False):
+    def __init__(self, service, sources, parent=None, *, foreground_busy=lambda: False, source_active=lambda: False):
         super().__init__(parent)
-        self.service = service
+        self.service, self._sources = service, sources
         self._foreground_busy = foreground_busy
         self._source_active = source_active
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ops-browser")
@@ -86,6 +86,10 @@ class PhotoBrowserRunner(QObject):
     def busy(self):
         return self._active is not None
 
+    @property
+    def preview_dimension(self):
+        return self._sources.preview_dimension
+
     def _key(self, path, maximum, graph=None, fixed=None, *, square=False):
         if fixed is not None:
             return (self.service.key(path), fixed.stamp, fixed.workflow_hash, fixed.tool_generation, fixed.id, "fixed", square, maximum)
@@ -105,7 +109,7 @@ class PhotoBrowserRunner(QObject):
         self._schedule_source_check()
         self._timer.start(0)
 
-    def request_fixed(self, channel, snapshot, maximum=1600):
+    def request_fixed(self, channel, snapshot, maximum):
         if self._closed:
             return
         self._channels[channel] = ((snapshot.path, maximum, snapshot, False),)
@@ -350,6 +354,8 @@ class PhotoBrowserRunner(QObject):
         try:
             facts = self.service.exports.store.delivery_facts(paths, is_cancelled=active[3].is_cancelled)
             packet = {"facts": facts, "version": version}
+        except CancelledError as error:
+            packet = {"facts_error": str(error)}
         except Exception as error:
             logger.exception("选片交付记录读取失败")
             packet = {"facts_error": str(error)}
@@ -381,7 +387,7 @@ class PhotoBrowserRunner(QObject):
                     raise ValueError("error.source.changed")
             snapshot = core.prepare_export_snapshot(snapshot, is_cancelled=cancellation.is_cancelled)
             packet["snapshot"] = snapshot
-            # 网格缩略图在工作流支持代理时用 1600 线性代理；对比视图保持完整来源
+            # 网格缩略图在工作流支持代理时用编辑预览的线性代理；对比视图保持完整来源
             result = core.preview_export_snapshot(snapshot, ExportPreset(), cancellation=cancellation, max_dimension=maximum,
                                                   proxy=maximum is not None and maximum <= 512, square=square)
             if result.success:

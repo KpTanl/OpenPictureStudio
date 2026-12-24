@@ -23,7 +23,7 @@ from ...application.image_compute_settings import ImageComputeSettings
 from ...application.memory_settings import GIB, MemorySettings, MemoryState
 from ...application.studio_preload import StudioPreloadSettings
 from ...application.github_release import newer
-from ...core.contracts.image_display import CanvasBackground, NonRawDisplayMode, RawDisplayMode
+from ...core.contracts.image_display import PREVIEW_DIMENSIONS, CanvasBackground, NonRawDisplayMode, RawDisplayMode
 from ..base_window import STARTUP_LAST, STARTUP_MAXIMIZED, STARTUP_SIZES, BaseDialog
 from .about_page import AboutPage
 from ..theme import ThemeManager
@@ -300,6 +300,7 @@ class SettingsDialog(BaseDialog):
         ("full", "canvas.preview.mode.full", "Always full resolution"),
         ("fast", "canvas.preview.mode.fast", "Fast preview"),
     )
+    PREVIEW_SIZES = tuple((size, "", str(size)) for size in PREVIEW_DIMENSIONS)
     IMAGE_ENGINES = (("auto", "settings.compute.prefer_gpu", "Prefer GPU"), ("cpu", "settings.compute.cpu", "CPU only"))
     # GPU 不可用时有专门说明的原因
     GPU_REASONS = ("no_adapter", "budget_unavailable", "self_check")
@@ -519,8 +520,12 @@ class SettingsDialog(BaseDialog):
         self.canvas_section = page.add(SettingSection(page))
         self.canvas_mode_row = self.canvas_section.add_row(SettingRow(self.canvas_section))
         self.canvas_mode = self._choice(self.CANVAS_MODES)
-        self.canvas_mode.activated.connect(lambda _index: self._emit_preload())
+        self.canvas_mode.activated.connect(self._on_preload_mode_edited)
         self.canvas_mode_row.add_control(self.canvas_mode)
+        self.preview_size_row = self.canvas_section.add_row(SettingRow(self.canvas_section))
+        self.preview_size = self._choice(self.PREVIEW_SIZES)
+        self.preview_size.activated.connect(lambda _index: self._emit_preload())
+        self.preview_size_row.add_control(self.preview_size)
         self.compute_section = page.add(SettingSection(page))
         self.compute_engine_row = self.compute_section.add_row(SettingRow(self.compute_section))
         self.compute_engine = self._choice(self.IMAGE_ENGINES)
@@ -685,6 +690,8 @@ class SettingsDialog(BaseDialog):
                                      self._tr("canvas.preview.settings.hint"))
         for index, (_, key, fallback) in enumerate(self.CANVAS_MODES):
             self.canvas_mode.setItemText(index, self._tr(key, fallback))
+        self.preview_size_row.set_text(self._tr("canvas.preview.size.title", "Preview size"),
+                                       self._tr("canvas.preview.size.hint"))
         self.preload_mode_row.set_text(
             self._tr("settings.ops.mode", "Preload range"),
             self._tr("settings.ops.hint", "The selected image loads first. Images in the preload range are "
@@ -1131,12 +1138,14 @@ class SettingsDialog(BaseDialog):
     def set_preload(self, settings: StudioPreloadSettings) -> None:
         self.source_cache_mode.setCurrentIndex(0 if settings.source_cache_enabled else 1)
         self.canvas_mode.setCurrentIndex(StudioPreloadSettings.CANVAS_MODES.index(settings.canvas_preview_mode))
+        self.preview_size.setCurrentIndex(PREVIEW_DIMENSIONS.index(settings.preview_dimension))
         self.preload_mode.setCurrentIndex([mode for mode, _, _ in self.PRELOAD_MODES].index(settings.mode))
         for name, control in self._preload_inputs.items():
             control.setValue(getattr(settings, name))
         self._update_preload_controls()
 
     def _update_preload_controls(self) -> None:
+        self.preview_size.setEnabled(self.canvas_mode.currentData() != "full")
         nearby = self.preload_mode.currentData() == "nearby"
         for name in ("before", "after"):
             self._preload_inputs[name].setEnabled(nearby)
@@ -1151,7 +1160,8 @@ class SettingsDialog(BaseDialog):
         self.show_page_error("storage", "")
         self.preload_edited.emit(StudioPreloadSettings(mode=self.preload_mode.currentData(),
             source_cache_enabled=bool(self.source_cache_mode.currentData()),
-            canvas_preview_mode=self.canvas_mode.currentData(), **{
+            canvas_preview_mode=self.canvas_mode.currentData(),
+            preview_dimension=self.preview_size.currentData(), **{
             name: control.value() for name, control in self._preload_inputs.items()}))
 
     # ------------------------------------------------------------------

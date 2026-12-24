@@ -217,6 +217,7 @@ class MainWindow(BaseWindow):
                            preview_cache_bytes=self._preload_settings.memory_mib * MIB,
                            **self._memory_state.policy_fields()),
             thumbnail_cache=self._thumbnail_cache, linear_proxy_cache=self._edit_cache)
+        self._image_sources.preview_dimension = self._preload_settings.preview_dimension
         from .services.canvas_scale_runner import CanvasScaleRunner
         self._canvas_scale_runner = CanvasScaleRunner(self._image_sources.resources, self)
         self.destroyed.connect(self._canvas_scale_runner.shutdown)
@@ -2622,6 +2623,11 @@ class MainWindow(BaseWindow):
         previous, self._preload_settings = self._preload_settings, value
         if value.source_cache_enabled != previous.source_cache_enabled:
             self._image_sources.set_source_cache_enabled(value.source_cache_enabled)
+        if value.preview_dimension != previous.preview_dimension:
+            self._image_sources.preview_dimension = value.preview_dimension
+            self._photo_browser.schedule()
+            if self.studio_workspace is not None:
+                self.studio_workspace.refresh_preview_dimension()
         if self.studio_workspace is not None and value.canvas_preview_mode != previous.canvas_preview_mode:
             self.studio_workspace.set_canvas_preview_mode(value.canvas_preview_mode)
         self._sync_canvas_toolbar()
@@ -2631,8 +2637,9 @@ class MainWindow(BaseWindow):
             self._edit_cache_runner.set_limit(value.disk_mib * 1024 ** 2)
         if value.thumbnail_mib != previous.thumbnail_mib:
             self._thumbnail_cache_runner.set_limit(value.thumbnail_mib * 1024 ** 2)
-        if (value.mode, value.before, value.after, value.memory_mib) == (
-                previous.mode, previous.before, previous.after, previous.memory_mib):
+        if (value.mode, value.before, value.after, value.memory_mib, value.canvas_preview_mode, value.preview_dimension) == (
+                previous.mode, previous.before, previous.after, previous.memory_mib,
+                previous.canvas_preview_mode, previous.preview_dimension):
             return
         if self._studio_source_runner is not None:
             self._studio_source_runner.pause_prefetch()

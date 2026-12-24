@@ -26,7 +26,7 @@ class StudioLoadRequest:
     cancellation: Event = field(default_factory=Event, compare=False)
     initial_workflow: WorkflowGraph = field(default_factory=WorkflowGraph)
     preview_workflow: WorkflowGraph | None = None
-    max_dimension: int | None = 1600
+    max_dimension: int | None = None
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class StudioPreviewTarget:
     path: str
     workflow: WorkflowGraph
     preview_key: PreviewKey | None = None
-    max_dimension: int | None = 1600
+    max_dimension: int | None = None
 
 
 class StudioLoadQueue:
@@ -46,7 +46,7 @@ class StudioLoadQueue:
         self.generation = 0
 
     def submit(self, path, session_id=None, *, preview_key=None, prefetch=False,
-               initial_workflow=None, preview_workflow=None, max_dimension=1600):
+               initial_workflow=None, preview_workflow=None, max_dimension=None):
         path = os.path.normpath(path)
         initial_workflow = initial_workflow if initial_workflow is not None else WorkflowGraph()
         if (self.active is not None and not self.active.cancellation.is_set()

@@ -44,6 +44,8 @@ Par défaut, OPS plafonne l’usage mémoire à **90 %** de la RAM physique tout
 | **16 Go** | Adapté aux RAW plein format 24–61 Mpx avec masques locaux multiples |
 | **32 Go et plus** | Adapté aux images 61–133 Mpx, piles de masques complexes et exports en série soutenus |
 
+L’aperçu de retouche mesure 1600 pixels sur le grand côté par défaut. Vous pouvez choisir 1920 dans **Paramètres → Performances et mémoire**. 1920 est plus net et permet de zoomer davantage avant de recourir à l’original. Sans accélération GPU, chaque réglage prend environ 40 % de temps en plus.
+
 ## Mesures de performances réelles
 
 Plateforme de test : Intel Core i5-12600KF, 32 Go RAM, NVIDIA GeForce RTX 5060 (8 Go), Windows 11, threads limités à 6 cœurs P (12 threads), mesures de novembre 2026 sur la version 0.17.0 comparant le GPU (`wgpu / D3D12`) au CPU (`Rust + AVX2`). Les durées réelles varient selon le matériel, la charge système et le contenu de l’image.

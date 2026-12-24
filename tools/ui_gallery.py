@@ -853,8 +853,8 @@ def setting_rows_section(text) -> list[QWidget]:
     proxy.set_title(text("编辑代理缓存（磁盘）", "Edit proxy cache (disk)"))
     capacity = proxy.add_row(SettingRow(proxy))
     capacity.set_text(text("容量上限（MiB）", "Limit (MiB)"),
-                      text("保存长边 1600 像素的编辑底图，减少原图解码。清除后保留原图、项目和编辑记录。空间不足时自动淘汰较久未使用的缓存。",
-                           "Stores editing sources with a 1600-pixel long edge to reduce original image decoding. "
+                      text("保存编辑用的预览底图，减少原图解码。清除后保留原图、项目和编辑记录。空间不足时自动淘汰较久未使用的缓存。",
+                           "Stores preview base images for editing to reduce original image decoding. "
                            "Clearing keeps source files, projects and edit history. Older unused entries are removed "
                            "when space runs low."))
     proxy_limit = AppleSpinBox()
@@ -1532,6 +1532,7 @@ def photo_browser_section(text) -> list[QWidget]:
     class PreviewRunner(QObject):
         ready = Signal(str)
         clearing = Signal(str)
+        preview_dimension = 1600
 
         def __init__(self):
             super().__init__()
@@ -1598,12 +1599,13 @@ def photo_calibration_section(text) -> list[QWidget]:
     class PreviewRunner(QObject):
         ready = Signal(str)
         clearing = Signal(str)
+        preview_dimension = 1600
 
         def __init__(self):
             super().__init__()
             self.images = {}
 
-        def request_fixed(self, channel, snapshot, maximum=1600):
+        def request_fixed(self, channel, snapshot, maximum):
             pass
 
         def forget(self, channel):

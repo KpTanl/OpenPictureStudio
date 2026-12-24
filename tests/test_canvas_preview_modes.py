@@ -249,7 +249,7 @@ def test_source_completion_can_prepare_only_a_small_comparison(qapp):
     runner = StudioOriginalRunner(sources, complete_source=complete)
     runner.ready.connect(lambda key, image, error: packets.append((key, image, error)))
     try:
-        runner.submit("session", identity, full=False)
+        runner.submit("session", identity, full=False, max_dimension=1600)
         wait_until(lambda: bool(packets), "源接管后的小尺寸改前画面")
         key, image, error = packets[0]
         assert error is None and key == ("session", identity)
@@ -287,9 +287,9 @@ def test_new_comparison_geometry_cancels_the_old_region(qapp):
     runner = StudioOriginalRunner(sources, render_original=render)
     runner.ready.connect(lambda key, image, error: packets.append((image, error)))
     try:
-        runner.submit("session", identity, workflow=first)
+        runner.submit("session", identity, workflow=first, max_dimension=1600)
         wait_until(entered.is_set, "旧裁切区域开始渲染")
-        runner.submit("session", identity, workflow=second)
+        runner.submit("session", identity, workflow=second, max_dimension=1600)
         release.set()
         wait_until(lambda: bool(packets), "新裁切区域送达")
         assert len(packets) == 1 and packets[0][1] is None

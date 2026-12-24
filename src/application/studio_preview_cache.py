@@ -14,7 +14,7 @@ def backend_tag(identity):
     return hashlib.sha256(repr(identity).encode("utf-8")).hexdigest()[:24]
 
 
-def preview_variant(workflow, tool_generation, display_spec=PreviewDisplaySpec(1600), backend_identity=CPU_BACKEND_IDENTITY):
+def preview_variant(workflow, tool_generation, display_spec, backend_identity=CPU_BACKEND_IDENTITY):
     return f"{workflow.workflow_hash()}:{tool_generation}:{backend_tag(backend_identity)}:integer-source-v1:{display_spec.resampling}:{display_spec.max_dimension}"
 
 

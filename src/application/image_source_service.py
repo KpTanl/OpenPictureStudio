@@ -13,7 +13,7 @@ from threading import RLock
 from PIL import Image
 
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE,
-                                            NonRawDisplayMode, RawDisplayMode)
+                                            PREVIEW_DIMENSIONS, NonRawDisplayMode, RawDisplayMode)
 from ..core.contracts.result import CoreOperationError, SourceChangedError
 
 logger = logging.getLogger(__name__)
@@ -122,6 +122,7 @@ class ImageSourceService:
         self.compute = ComputeBudget(policy.compute_slots, policy.thread_capacity,
                                      operator_threads=policy.operator_threads)
         self.resources = ImageResourcePool(policy)
+        self.preview_dimension = PREVIEW_DIMENSIONS[0]
         self._engine = engine
         self._thumbnail_cache = thumbnail_cache
         self._linear_proxy_cache = linear_proxy_cache
@@ -527,7 +528,7 @@ class ImageSourceService:
         return self.resources.borrow_cached(self._linear_key(identity, None, False))
 
     def _proxy_cache_key(self, identity, max_side, half_size=False):
-        if self._linear_proxy_cache is None or max_side != 1600 or half_size:
+        if self._linear_proxy_cache is None or max_side not in PREVIEW_DIMENSIONS or half_size:
             return None
         from ..core.photo_engine import linear_proxy_decode_identity
         from .linear_proxy_cache import LinearProxyKey
@@ -872,7 +873,8 @@ class ImageSourceService:
 
     def borrow_panel_snapshot(self, identity, *, image=None, metadata=None, half_size=False,
                               is_cancelled=lambda: False):
-        key = (identity, "panel-display-linear-proxy-v2", self.DEFAULT_PROXY_MAX)
+        dimension = self.preview_dimension
+        key = (identity, "panel-display-linear-proxy-v2", self.DEFAULT_PROXY_MAX, dimension)
         if half_size:
             key += ("raw-half-v1",)
 
@@ -881,7 +883,7 @@ class ImageSourceService:
             if image is not None:
                 with self.resources.working_memory(self.DEFAULT_PROXY_MAX ** 2 * 8, cancelled):
                     return PanelSnapshot(self.build_proxy(image), metadata)
-            with self.borrow_linear(identity.path, identity=identity, max_side=1600,
+            with self.borrow_linear(identity.path, identity=identity, max_side=dimension,
                                     is_cancelled=cancelled, half_size=half_size) as lease:
                 source = lease.value
                 original = self._display_from(source, cancelled)
@@ -894,7 +896,7 @@ class ImageSourceService:
         return self.resources.acquire(key, "display", 0, load,
             lambda value: value.image.width * value.image.height * len(value.image.getbands()), is_cancelled)
 
-    def load_preview(self, path, *, max_side=1600, is_cancelled=lambda: False):
+    def load_preview(self, path, *, max_side, is_cancelled=lambda: False):
         with self.borrow_linear(path, max_side=max_side, is_cancelled=is_cancelled, priority=1) as lease:
             return self._display_from(lease.value, is_cancelled, priority=2), lease.value.orig_size
 

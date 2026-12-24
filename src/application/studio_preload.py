@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from ..core.contracts.image_display import PREVIEW_DIMENSIONS
 from .memory_settings import MIB, PREVIEW_CACHE_BYTES
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ class StudioPreloadSettings:
     disk_mib: int = 2048
     thumbnail_mib: int = 512
     canvas_preview_mode: str = "auto"
+    preview_dimension: int = PREVIEW_DIMENSIONS[0]
     source_cache_enabled: bool = True
 
     CANVAS_MODES = ("auto", "full", "fast")
@@ -31,6 +33,8 @@ class StudioPreloadSettings:
             raise ValueError("Invalid source cache preference")
         if self.canvas_preview_mode not in self.CANVAS_MODES:
             raise ValueError("Invalid canvas preview mode")
+        if self.preview_dimension not in PREVIEW_DIMENSIONS:
+            raise ValueError("Invalid preview size")
         if self.mode not in ("off", "nearby", "all"):
             raise ValueError("Invalid OPS preload mode")
         for name, (low, high) in self.RANGES.items():
@@ -46,10 +50,13 @@ class StudioPreloadSettings:
             canvas_mode = "fast"
         elif canvas_mode not in cls.CANVAS_MODES:
             canvas_mode = defaults.canvas_preview_mode
+        dimension = next((size for size in PREVIEW_DIMENSIONS
+                          if str(settings.value("preview_dimension")) == str(size)), defaults.preview_dimension)
         try:
             source_cache = settings.value("source_cache_enabled", defaults.source_cache_enabled)
             enabled = source_cache if type(source_cache) is bool else str(source_cache).lower() in ("true", "1")
             return cls(mode=str(settings.value("mode", defaults.mode)), canvas_preview_mode=canvas_mode,
+                preview_dimension=dimension,
                 source_cache_enabled=enabled, **{
                 name: int(settings.value(name, getattr(defaults, name))) for name in cls.RANGES
             })
@@ -58,7 +65,7 @@ class StudioPreloadSettings:
             return defaults
 
     def save(self, settings):
-        for name in ("mode", "canvas_preview_mode", "source_cache_enabled", *self.RANGES):
+        for name in ("mode", "canvas_preview_mode", "preview_dimension", "source_cache_enabled", *self.RANGES):
             settings.setValue(name, getattr(self, name))
         settings.sync()
 

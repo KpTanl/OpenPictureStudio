@@ -19,7 +19,7 @@ class StudioPreviewContext:
     gesture_id: str | None = None
     geometry_generation: int = 0
     preview_mode: str = "auto"
-    max_dimension: int | None = 1600
+    max_dimension: int | None = None
     display_region: tuple | None = None
 
 

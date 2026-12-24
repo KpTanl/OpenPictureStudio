@@ -26,7 +26,7 @@ class OriginalDisplay:
     full_memory: object = None
     preview_proxy_input: bool = True
     geometry_key: str = ""
-    # 带裁切旋转的改前画面渲染时所用的显示上限；不带几何或按完整输入渲染时为 None
+    # 预览图的长边上限，与改后画面取同一个值，两边才一样清楚
     preview_limit: int | None = None
 
     def close(self):
@@ -58,7 +58,7 @@ class StudioOriginalRunner(QObject):
         self._completed.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
         self._source_completed.connect(self._deliver_source, Qt.ConnectionType.QueuedConnection)
 
-    def submit(self, session_id, identity, *, full=True, proxy_input=True, workflow=None, max_dimension=None):
+    def submit(self, session_id, identity, *, full=True, proxy_input=True, workflow=None, max_dimension):
         geometry_key = workflow.canonical_json() if workflow is not None and workflow.nodes else ""
         for request in self._queue.replace([(session_id, identity, full, proxy_input, geometry_key, max_dimension)]):
             self._pool.submit(self._run, request)
@@ -73,9 +73,10 @@ class StudioOriginalRunner(QObject):
         try:
             full = request.key[2]
             proxy_input = request.key[3] and not full
-            geometry_key = request.key[4]
+            geometry_key, limit = request.key[4:]
             if self._complete_source is not None:
-                prepared = self._complete_source(*request.key[:2], is_cancelled=request.cancellation.is_set)
+                prepared = self._complete_source(*request.key[:2], max_side=limit,
+                                                 is_cancelled=request.cancellation.is_set)
                 if not prepared.success:
                     raise CoreOperationError(prepared.error)
                 if prepared.data is not None:
@@ -93,7 +94,7 @@ class StudioOriginalRunner(QObject):
                             pending.data.close()
                         raise CancelledError()
             width, height = self._sources.dimensions(request.key[1].path)
-            scale = min(1, 1600 / max(width, height))
+            scale = min(1, limit / max(width, height))
             pw, ph = max(1, round(width * scale)), max(1, round(height * scale))
             memory = self._sources.resources.hold_memory(pw * ph * 16, request.cancellation.is_set)
             if full:
@@ -104,7 +105,7 @@ class StudioOriginalRunner(QObject):
                 if geometry_key:
                     rendered = self._render_original(request.key[0],
                         WorkflowGraph.from_dict(json.loads(geometry_key)), proxy_input=proxy_input,
-                        max_dimension=request.key[5], is_cancelled=request.cancellation.is_set)
+                        max_dimension=limit, is_cancelled=request.cancellation.is_set)
                     try:
                         original, rendered.image = rendered.image, None
                         size = rendered.full_size or original.size
@@ -116,16 +117,16 @@ class StudioOriginalRunner(QObject):
                         is_cancelled=request.cancellation.is_set)
                     size = original.size
                 else:
-                    original, size = self._sources.load_preview(request.key[1].path, max_side=1600,
+                    original, size = self._sources.load_preview(request.key[1].path, max_side=limit,
                         is_cancelled=request.cancellation.is_set)
                 try:
                     if not request.cancellation.is_set():
                         full_image = source_qimage(original) if full else None
-                        original.thumbnail((1600, 1600))
+                        original.thumbnail((limit, limit))
                         preview = source_qimage(original)
                         image = OriginalDisplay(preview, full_image if full else (
                             preview if (preview.width(), preview.height()) == size else None), size,
-                            memory, full_memory, proxy_input, geometry_key, request.key[5])
+                            memory, full_memory, proxy_input, geometry_key, limit)
                         memory = full_memory = None
                 finally:
                     original.close()

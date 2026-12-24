@@ -19,7 +19,7 @@ class CalibrationPreview(QWidget):
     def __init__(self, runner, translate, parent=None):
         super().__init__(parent)
         self.runner, self.tr = runner, translate
-        self.snapshots, self.shown, self.maximum = [None, None], [None, None], [1600, 1600]
+        self.snapshots, self.shown, self.maximum = [None, None], [None, None], [None, None]
         self.viewers, self.labels = [], []
         self.channels = [f"compare:calibration:{id(self)}:{side}" for side in range(2)]
         self._setting = False
@@ -58,7 +58,7 @@ class CalibrationPreview(QWidget):
     def set_snapshots(self, before, after):
         self.clear()
         self.snapshots = [before, after]
-        self.maximum = [1600, 1600]
+        self.maximum = [self.runner.preview_dimension] * 2
         for side, snapshot in enumerate(self.snapshots):
             self.labels[side].setText(self.tr("calibration.before" if side == 0 else "calibration.proposed"))
             if snapshot is not None:

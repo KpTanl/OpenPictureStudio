@@ -838,8 +838,9 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         self._comparison_loading = True
         self._comparison_cancelled = Event()
         generation = self._comparison_generation
+        limit = self._host.assistant_comparison_dimension()
         worker = AssistantWorker(generation, lambda cancelled: self._actions.before_image(
-            context, message["action"], is_cancelled=cancelled), self._comparison_cancelled)
+            context, message["action"], max_dimension=limit, is_cancelled=cancelled), self._comparison_cancelled)
         self._run_worker(worker, lambda ticket, result: self._comparison_ready(ticket, context, result))
         self.refresh()
 

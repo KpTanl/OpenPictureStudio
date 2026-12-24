@@ -56,7 +56,7 @@ class StudioSourceRunner(QObject):
         self._completed.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
 
     def submit(self, path, session_id=None, *, preview_key=None, initial_workflow=None, preview_workflow=None,
-               max_dimension=1600):
+               max_dimension=None):
         if self._closed.is_set():
             return
         self._prefetch_paths.clear()

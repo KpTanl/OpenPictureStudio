@@ -485,26 +485,28 @@ class AssistantRunCard(QWidget):
         progress = (tr("assistant.agent_progress", count=len(self._run.get("tool_calls", ())), total=self._run.get("max_calls", 32))
                     if agent else tr("assistant.task.progress", round=self._run.get("round", 1), total=self._run.get("max_rounds", 1)))
         phase = tr("assistant.task.phase." + self._run.get("phase", "preparing"))
-        self.reason.setText(tr("assistant.task.reason." + reason, rounds=self._run.get("max_rounds", 1),
-                               seconds=self._run.get("max_seconds", 0), calls=self._run.get("max_calls", 32)) if reason
-                            else progress + " · " + phase if self._run.get("loop") else phase)
+        receipts = self._run.get("batch_receipts", ())
+        # 只回答问题、没有改动照片时，标题旁的「已完成」已经够了
+        lines = [] if reason == "completed" and not self._run.get("applied_rounds") and not receipts else [
+            tr("assistant.task.reason." + reason, rounds=self._run.get("max_rounds", 1),
+               seconds=self._run.get("max_seconds", 0), calls=self._run.get("max_calls", 32)) if reason
+            else progress + " · " + phase if self._run.get("loop") else phase]
         self.plan.set_title(tr("assistant.agent_plan"))
         self.plan.setVisible(bool(self._run.get("plan")))
         self.plan_text.setText("\n".join(tr("assistant.agent_plan_step", title=step["title"],
             status=tr("assistant.agent_status." + step["status"])) for step in self._run.get("plan", ())))
-        receipts = self._run.get("batch_receipts", ())
         exports = self._run.get("export_receipts", ())
         batch_context = self._run.get("batch_context") or {}
         if receipts or self._run.get("batch_mode") and not exports:
-            self.reason.setText(self.reason.text() + "\n" + tr("batch.scope",
+            lines.append(tr("batch.scope",
                 sample=batch_context.get("sample_name", ""), selected=batch_context.get("selected_count", 0),
                 filtered=batch_context.get("filtered_count", 0)))
             if receipts:
                 result = receipts[-1]
-                self.reason.setText(self.reason.text() + "\n" + tr("batch.summary", **result["counts"]) +
-                                    (" · " + tr("batch.skipped_count", count=result["counts"]["skipped"]) if result["counts"].get("skipped") else "") +
-                                    " · " + tr("batch.save." + result["save_state"]))
-            self.reason.setText(self.reason.text() + "\n" + tr("batch.recovery_notice"))
+                lines.append(tr("batch.summary", **result["counts"]) +
+                             (" · " + tr("batch.skipped_count", count=result["counts"]["skipped"]) if result["counts"].get("skipped") else "") +
+                             " · " + tr("batch.save." + result["save_state"]))
+            lines.append(tr("batch.recovery_notice"))
         receipt = receipts[-1] if receipts else {}
         self.batch_undo.setText(tr("batch.undo"))
         self.batch_redo.setText(tr("batch.redo"))
@@ -519,11 +521,13 @@ class AssistantRunCard(QWidget):
                            else "status.exporting" if counts.get("pending") or counts.get("exporting") else "notice")
             queue_label = (tr("export.cancelling") if result.get("cancelled") and counts.get("exporting")
                            else tr("export_queue." + queue_state))
-            self.reason.setText(self.reason.text() + "\n" + tr("export_queue.summary", total=result.get("total", 0),
+            lines.append(tr("export_queue.summary", total=result.get("total", 0),
                 done=counts.get("success", 0), failed=counts.get("failed", 0), cancelled=counts.get("cancelled", 0)) +
                 " · " + queue_label)
             if result.get("record_failures"):
-                self.reason.setText(self.reason.text() + "\n" + tr("export_queue.record.failed"))
+                lines.append(tr("export_queue.record.failed"))
+        self.reason.setText("\n".join(lines))
+        self.reason.setVisible(bool(lines))
         changes = self._run.get("changes", ())
         self.changes.set_title(tr("assistant.agent_changes" if agent else "assistant.task.changes",
                                   rounds=self._run.get("applied_rounds", 0), count=len(changes)))

@@ -2,7 +2,7 @@
 
 from typing import Optional, Tuple
 from PySide6.QtCore import Qt, QRect
-from PySide6.QtGui import QPainter, QPen, QMouseEvent
+from PySide6.QtGui import QPainter, QPen
 from resources.styles.semantic_colors import OVERLAY_COLORS
 from ..theme import to_qcolor
 from .base_overlay import RectSelectionOverlay
@@ -22,7 +22,6 @@ class CropOverlay(RectSelectionOverlay):
         self._aspect_ratio: Optional[float] = None
         # 画面的像素宽高：固定比例按像素算，归一化坐标要靠它换算；不知道时用画布上的显示尺寸
         self._image_size: Optional[Tuple[int, int]] = None
-        self._drag_start_norm = [0.1, 0.1, 0.9, 0.9]
 
     @property
     def norm_rect(self) -> list[float]:
@@ -128,92 +127,16 @@ class CropOverlay(RectSelectionOverlay):
         painter.drawRect(sel)
 
         # 4. 8 个调节手柄
-        hs = self.HANDLE_SIZE
-        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["handle"]), 1))
-        painter.setBrush(to_qcolor(OVERLAY_COLORS["handle"]))
-        handles = self._get_handles(sel)
-        for pt in handles.values():
-            painter.drawRect(pt.x() - hs // 2, pt.y() - hs // 2, hs, hs)
+        self._paint_handles(painter, sel)
 
         painter.restore()
 
-    def handle_mouse_press(self, event: QMouseEvent, image_rect: QRect) -> bool:
-        if event.button() != Qt.MouseButton.LeftButton or image_rect.width() <= 0:
-            return False
-
-        sel = self.get_selection_rect(image_rect)
-        mode = self._hit_test(event.pos(), sel)
-        if mode is not None:
-            self._drag_mode = mode
-            self._drag_start_pos = event.pos()
-            self._drag_start_norm = list(self._norm)
-            self.drag_started.emit()
-            return True
-        return False
-
-    def handle_mouse_move(self, event: QMouseEvent, image_rect: QRect) -> bool:
-        if image_rect.width() <= 0 or image_rect.height() <= 0:
-            return False
-
-        if self._drag_mode is None:
-            sel = self.get_selection_rect(image_rect)
-            mode = self._hit_test(event.pos(), sel)
-            cursor_map = {
-                "nw": Qt.CursorShape.SizeFDiagCursor,
-                "se": Qt.CursorShape.SizeFDiagCursor,
-                "ne": Qt.CursorShape.SizeBDiagCursor,
-                "sw": Qt.CursorShape.SizeBDiagCursor,
-                "n": Qt.CursorShape.SizeVerCursor,
-                "s": Qt.CursorShape.SizeVerCursor,
-                "w": Qt.CursorShape.SizeHorCursor,
-                "e": Qt.CursorShape.SizeHorCursor,
-                "move": Qt.CursorShape.SizeAllCursor,
-            }
-            if mode in cursor_map:
-                self.set_cursor(cursor_map[mode])
-            else:
-                self.set_cursor(Qt.CursorShape.ArrowCursor)
-            return False
-
-        # 计算增量
-        dx = (event.pos().x() - self._drag_start_pos.x()) / float(image_rect.width())
-        dy = (event.pos().y() - self._drag_start_pos.y()) / float(image_rect.height())
-        sl, st, sr, sb = self._drag_start_norm
-
-        min_span = 0.05
+    def _drag_to(self, dx: float, dy: float, image_rect: QRect) -> None:
         shape = self._view_ratio(image_rect)
-        if self._drag_mode == "move":
-            w = sr - sl
-            h = sb - st
-            nl = max(0.0, min(1.0 - w, sl + dx))
-            nt = max(0.0, min(1.0 - h, st + dy))
-            self._norm = [nl, nt, nl + w, nt + h]
-        elif shape is not None:
-            self._norm = self._resized_in_ratio(self._drag_mode, dx, dy, shape, min_span)
-        elif self._drag_mode == "se":
-            self._norm[2] = max(sl + min_span, min(1.0, sr + dx))
-            self._norm[3] = max(st + min_span, min(1.0, sb + dy))
-        elif self._drag_mode == "nw":
-            self._norm[0] = min(sr - min_span, max(0.0, sl + dx))
-            self._norm[1] = min(sb - min_span, max(0.0, st + dy))
-        elif self._drag_mode == "ne":
-            self._norm[2] = max(sl + min_span, min(1.0, sr + dx))
-            self._norm[1] = min(sb - min_span, max(0.0, st + dy))
-        elif self._drag_mode == "sw":
-            self._norm[0] = min(sr - min_span, max(0.0, sl + dx))
-            self._norm[3] = max(st + min_span, min(1.0, sb + dy))
-        elif self._drag_mode == "e":
-            self._norm[2] = max(sl + min_span, min(1.0, sr + dx))
-        elif self._drag_mode == "w":
-            self._norm[0] = min(sr - min_span, max(0.0, sl + dx))
-        elif self._drag_mode == "s":
-            self._norm[3] = max(st + min_span, min(1.0, sb + dy))
-        elif self._drag_mode == "n":
-            self._norm[1] = min(sb - min_span, max(0.0, st + dy))
-
-        self.geometry_changed.emit()
-        self.update_view()
-        return True
+        if shape is None or self._drag_mode == "move":
+            self._norm = self._dragged_edges(self._drag_start_rect, dx, dy)
+        else:
+            self._norm = self._resized_in_ratio(self._drag_mode, dx, dy, shape)
 
     def _view_ratio(self, image_rect: QRect) -> Optional[float]:
         """选了固定比例时，框在归一化坐标里的宽除以高；自由裁切时为 None。"""
@@ -222,13 +145,13 @@ class CropOverlay(RectSelectionOverlay):
         width, height = self._image_size or (image_rect.width(), image_rect.height())
         return self._aspect_ratio * height / width
 
-    def _resized_in_ratio(self, mode: str, dx: float, dy: float, shape: float, min_span: float) -> list[float]:
+    def _resized_in_ratio(self, mode: str, dx: float, dy: float, shape: float) -> list[float]:
         """按固定比例拖手柄之后的框。
 
         拖角时对角不动，宽高取鼠标带出的较大一边；拖边时对边不动，另一个方向以原来的中线为中心伸缩。
         框碰到画面边缘就停在能保持比例的最大尺寸。"""
-        sl, st, sr, sb = self._drag_start_norm
-        smallest = min_span * max(1.0, shape)
+        sl, st, sr, sb = self._drag_start_rect
+        smallest = self.MIN_SPAN * max(1.0, shape)
         if len(mode) == 2:
             east, south = "e" in mode, "s" in mode
             anchor_x, anchor_y = (sl if east else sr), (st if south else sb)

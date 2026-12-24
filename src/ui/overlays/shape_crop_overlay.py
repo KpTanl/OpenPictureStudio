@@ -1,7 +1,7 @@
 """Shape crop overlay for interactive geometric shape cropping on ImageViewer."""
 
-from PySide6.QtCore import Qt, QRect
-from PySide6.QtGui import QPainter, QPen, QMouseEvent, QPainterPath
+from PySide6.QtCore import QRect
+from PySide6.QtGui import QPainter, QPen, QPainterPath
 from resources.styles.semantic_colors import OVERLAY_COLORS
 from ..theme import to_qcolor
 from .base_overlay import RectSelectionOverlay
@@ -16,7 +16,6 @@ class ShapeCropOverlay(RectSelectionOverlay):
         self.norm_rect = [0.15, 0.15, 0.7, 0.7]
         self.shape_type = "circle"  # "circle", "ellipse", "round_rect", "rect"
         self.corner_radius = 20.0
-        self._drag_start_rect = [0.15, 0.15, 0.7, 0.7]
 
     def set_shape_type(self, stype: str) -> None:
         self.shape_type = stype
@@ -71,90 +70,14 @@ class ShapeCropOverlay(RectSelectionOverlay):
         painter.drawPath(shape_path)
 
         # 4. 8 个外框调整手柄
-        hs = self.HANDLE_SIZE
-        painter.setPen(QPen(to_qcolor(OVERLAY_COLORS["handle"]), 1))
-        painter.setBrush(to_qcolor(OVERLAY_COLORS["handle"]))
-        handles = self._get_handles(sel)
-        for pt in handles.values():
-            painter.drawRect(pt.x() - hs // 2, pt.y() - hs // 2, hs, hs)
+        self._paint_handles(painter, sel)
 
         painter.restore()
 
-    def handle_mouse_press(self, event: QMouseEvent, image_rect: QRect) -> bool:
-        if event.button() != Qt.MouseButton.LeftButton or image_rect.width() <= 0:
-            return False
-        sel = self.get_selection_rect(image_rect)
-        mode = self._hit_test(event.pos(), sel)
-        if mode is not None:
-            self._drag_mode = mode
-            self._drag_start_pos = event.pos()
-            self._drag_start_rect = list(self.norm_rect)
-            self.drag_started.emit()
-            return True
-        return False
-
-    def handle_mouse_move(self, event: QMouseEvent, image_rect: QRect) -> bool:
-        if image_rect.width() <= 0 or image_rect.height() <= 0:
-            return False
-
-        if self._drag_mode is None:
-            sel = self.get_selection_rect(image_rect)
-            mode = self._hit_test(event.pos(), sel)
-            cursor_map = {
-                "nw": Qt.CursorShape.SizeFDiagCursor,
-                "se": Qt.CursorShape.SizeFDiagCursor,
-                "ne": Qt.CursorShape.SizeBDiagCursor,
-                "sw": Qt.CursorShape.SizeBDiagCursor,
-                "n": Qt.CursorShape.SizeVerCursor,
-                "s": Qt.CursorShape.SizeVerCursor,
-                "w": Qt.CursorShape.SizeHorCursor,
-                "e": Qt.CursorShape.SizeHorCursor,
-                "move": Qt.CursorShape.SizeAllCursor,
-            }
-            if mode in cursor_map:
-                self.set_cursor(cursor_map[mode])
-            else:
-                self.set_cursor(Qt.CursorShape.ArrowCursor)
-            return False
-
-        dx = (event.pos().x() - self._drag_start_pos.x()) / float(image_rect.width())
-        dy = (event.pos().y() - self._drag_start_pos.y()) / float(image_rect.height())
-        sx, sy, sw, sh = self._drag_start_rect
-
-        min_s = 0.05
-        if self._drag_mode == "move":
-            nx = max(0.0, min(1.0 - sw, sx + dx))
-            ny = max(0.0, min(1.0 - sh, sy + dy))
-            self.norm_rect = [nx, ny, sw, sh]
-        elif self._drag_mode == "se":
-            nw = max(min_s, min(1.0 - sx, sw + dx))
-            nh = max(min_s, min(1.0 - sy, sh + dy))
-            self.norm_rect = [sx, sy, nw, nh]
-        elif self._drag_mode == "nw":
-            nx = max(0.0, min(sx + sw - min_s, sx + dx))
-            ny = max(0.0, min(sy + sh - min_s, sy + dy))
-            self.norm_rect = [nx, ny, sx + sw - nx, sy + sh - ny]
-        elif self._drag_mode == "ne":
-            ny = max(0.0, min(sy + sh - min_s, sy + dy))
-            nw = max(min_s, min(1.0 - sx, sw + dx))
-            self.norm_rect = [sx, ny, nw, sy + sh - ny]
-        elif self._drag_mode == "sw":
-            nx = max(0.0, min(sx + sw - min_s, sx + dx))
-            nh = max(min_s, min(1.0 - sy, sh + dy))
-            self.norm_rect = [nx, sy, sx + sw - nx, nh]
-        elif self._drag_mode == "n":
-            ny = max(0.0, min(sy + sh - min_s, sy + dy))
-            self.norm_rect = [sx, ny, sw, sy + sh - ny]
-        elif self._drag_mode == "s":
-            nh = max(min_s, min(1.0 - sy, sh + dy))
-            self.norm_rect = [sx, sy, sw, nh]
-        elif self._drag_mode == "w":
-            nx = max(0.0, min(sx + sw - min_s, sx + dx))
-            self.norm_rect = [nx, sy, sx + sw - nx, sh]
-        elif self._drag_mode == "e":
-            nw = max(min_s, min(1.0 - sx, sw + dx))
-            self.norm_rect = [sx, sy, nw, sh]
-
-        self.geometry_changed.emit()
-        self.update_view()
-        return True
+    def _drag_to(self, dx: float, dy: float, image_rect: QRect) -> None:
+        x, y, w, h = self._drag_start_rect
+        left, top, right, bottom = self._dragged_edges((x, y, x + w, y + h), dx, dy)
+        # 没拖到的方向沿用原来的宽高，不让加减的舍入改掉它
+        corner = len(self._drag_mode) == 2
+        self.norm_rect = [left, top, right - left if corner or self._drag_mode in ("e", "w") else w,
+                          bottom - top if corner or self._drag_mode in ("n", "s") else h]

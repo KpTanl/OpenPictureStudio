@@ -1,34 +1,24 @@
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QFileDialog, QGridLayout, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout
 
-from resources.styles.theme_variables import SPACING_MD, px
-from ..themed_mixin import ThemedI18nMixin
-from ..widgets.apple_button import AppleButton, AppleDestructiveButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.collapsible_card import CollapsibleCard
 from ..widgets.management_page import (ManagementInfo, ManagementListGroup, ManagementListItem,
-                                       ManagementPage, management_label, status_kind)
+                                       management_label, status_kind)
 from ..widgets.notice_bar import NoticeBar
-from ..services.model_task_runner import ModelTaskRunner
+from .task_management_page import TaskManagementPage
 from ...application.runtime_bootstrap import python_tag
 from ...application.system_profile import memory_status
 from ...core.contracts.inference import CPU
 
 
-class RuntimeManagerPage(QWidget, ThemedI18nMixin):
+class RuntimeManagerPage(TaskManagementPage):
+    ACTIONS = ("download", "import", "toggle", "uninstall", "cancel", "restart")
     restart_requested = Signal()
 
     def __init__(self, service, parent=None):
-        super().__init__(parent)
-        self.service = service
-        self._rows = ()
+        super().__init__(service, parent)
         self._libraries = ()
-        self._detail_key = ""
-        self._init_themed_i18n()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._page = ManagementPage(self)
-        layout.addWidget(self._page)
         self._advice = []
         for _ in range(2):
             notice = NoticeBar("info", parent=self)
@@ -49,30 +39,8 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
         self.profile = management_label(self, "managementCaption", selectable=True)
         self._profile_card.add_widget(self.profile)
         self._page.body_layout.addWidget(self._profile_card)
-        self._files = CollapsibleCard("", self, is_expanded=False)
-        self.details = management_label(self, "managementCaption", selectable=True)
-        self._files.add_widget(self.details)
-        self._page.body_layout.addWidget(self._files)
-        self.progress = QProgressBar(self)
-        self._page.footer_layout.addWidget(self.progress)
-        buttons = QGridLayout()
-        buttons.setSpacing(px(SPACING_MD))
-        self.actions = {}
-        for index, action in enumerate(("download", "import", "toggle", "uninstall", "cancel", "restart")):
-            button_type = ApplePrimaryButton if action == "download" else AppleDestructiveButton if action == "uninstall" else AppleButton
-            button = button_type(parent=self)
-            button.clicked.connect(lambda checked=False, name=action: self._act(name))
-            buttons.addWidget(button, index // 2, index % 2)
-            self.actions[action] = button
-        self._page.footer_layout.addLayout(buttons)
+        self._add_task_controls()
         self.preference.currentIndexChanged.connect(self._preference_changed)
-        self._page.navigation.selection_changed.connect(self._details)
-        self.runner = ModelTaskRunner(service, self)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(100)
-        self._timer.timeout.connect(self.refresh)
-        self.runner.changed.connect(lambda: self._timer.start() if not self._timer.isActive() else None)
         self.retranslate_ui()
         service.refresh_profile()
 
@@ -89,10 +57,6 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
             if name != "toggle":
                 button.setText(self._tr("runtime.action." + name))
         self.refresh()
-
-    @staticmethod
-    def _megabytes(size):
-        return f"{size / 1e6:.1f} MB"
 
     def _state_key(self, item):
         if item.descriptor.file_for(python_tag()) is None and item.state == "missing":
@@ -207,10 +171,7 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
                                                 else "runtime.action.enable"))
         self.progress.hide()
         key = self._page.navigation.selected_key()
-        if key != self._detail_key:
-            self._detail_key = key
-            self._files.set_expanded(False)
-            self._page.scroll.verticalScrollBar().setValue(0)
+        self._show_key(key)
         self._page.set_notice()
         self._files.setVisible(item is not None)
         if item is None:
@@ -228,10 +189,8 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
                 self._page.title.setText(name)
                 self._page.subtitle.setText(source)
                 self._page.badge.set_status(status_kind(library.state), self._tr(state_key))
-                for name in ("version", "download", "installed", "backend", "license", "source"):
-                    label = self._tr("models.column." + name) if name in ("version", "download", "installed") else self._tr("management." + name)
-                    value = (library.version or "—") if name == "version" else source
-                    self._info.set_row(name, label, value, visible=name in ("version", "source"))
+                hidden = ("download", "installed", "backend", "license")
+                self._set_info({"version": library.version or "—", "source": source, **dict.fromkeys(hidden, "")}, hidden)
                 if library.available:
                     self._page.set_notice(self._tr("runtime.library.readonly", name=self._tr("runtime.library." + library.runtime), version=library.version or "—"))
                 if library.error:
@@ -262,9 +221,7 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
             "installed": self._megabytes(item.installed_bytes) if item.installed_bytes else "—",
             "backend": self._tr("inference.backend." + descriptor.backend),
             "license": descriptor.license, "source": descriptor.source}
-        for name, value in values.items():
-            label = self._tr("models.column." + name) if name in ("version", "download", "installed") else self._tr("management." + name)
-            self._info.set_row(name, label, value)
+        self._set_info(values)
         text = descriptor.token
         if file is not None:
             text += f"\n{file.name}\nSHA-256: {file.sha256}"
@@ -278,13 +235,7 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
         elif item.state in ("installed", "removing") and (item.enabled != item.active or item.state == "removing"):
             self._page.set_notice(self._tr(state_key))
         if busy:
-            self.progress.setVisible(True)
-            if item.state == "downloading" and file is not None:
-                self.progress.setRange(0, file.size)
-                self.progress.setValue(item.downloaded)
-                self.progress.setFormat(f"{item.downloaded / 1e6:.1f} / {self._megabytes(file.size)}")
-            else:
-                self.progress.setRange(0, 0)
+            self._show_progress(item, file.size if file is not None else None)
 
     def _advice_action(self, button):
         action = button.property("advice_action")
@@ -327,8 +278,3 @@ class RuntimeManagerPage(QWidget, ThemedI18nMixin):
                     "runtime.uninstall_confirm", name=item.descriptor.name, version=item.descriptor.version,
                     size=f"{(item.installed_bytes or item.descriptor.installed_size) / 1e6:.1f}"), default_yes=False):
                 self.service.uninstall(token)
-
-    def close_subscription(self):
-        self._timer.stop()
-        self.runner.close()
-        self._cleanup_themed_i18n()

@@ -1,29 +1,17 @@
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QFileDialog, QGridLayout, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog
 
-from resources.styles.theme_variables import SPACING_MD, px
-from ..themed_mixin import ThemedI18nMixin
-from ..widgets.apple_button import AppleButton, AppleDestructiveButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
-from ..widgets.collapsible_card import CollapsibleCard
-from ..widgets.management_page import (ManagementInfo, ManagementListGroup, ManagementListItem,
-                                       ManagementPage, management_label, status_kind)
+from ..widgets.management_page import ManagementInfo, ManagementListGroup, ManagementListItem, status_kind
 from ..widgets.status_badge import StatusBadge
-from ..services.model_task_runner import ModelTaskRunner
+from .task_management_page import TaskManagementPage
 
 
-class ModelManagerPage(QWidget, ThemedI18nMixin):
+class ModelManagerPage(TaskManagementPage):
+    ACTIONS = ("download", "import", "default", "uninstall", "cancel", "clear")
+
     def __init__(self, service, capability=None, parent=None, *, backend_status=None):
-        super().__init__(parent)
-        self.service = service
+        super().__init__(service, parent)
         self._backend_status = backend_status
-        self._rows = ()
-        self._detail_key = ""
-        self._init_themed_i18n()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._page = ManagementPage(self)
-        layout.addWidget(self._page)
         self.filter = AppleDropDown(self)
         self.filter.addItem("", None)
         for cap in ("super_resolution", "denoise", "deblur", "segmentation", "face_detection", "face_localization"):
@@ -35,30 +23,8 @@ class ModelManagerPage(QWidget, ThemedI18nMixin):
         self._info = ManagementInfo(("version", "download", "installed", "runtime", "license",
                                      "source", "references", "temporary"), self)
         self._page.body_layout.addWidget(self._info)
-        self._files = CollapsibleCard("", self, is_expanded=False)
-        self.details = management_label(self, "managementCaption", selectable=True)
-        self._files.add_widget(self.details)
-        self._page.body_layout.addWidget(self._files)
-        self.progress = QProgressBar(self)
-        self._page.footer_layout.addWidget(self.progress)
-        buttons = QGridLayout()
-        buttons.setSpacing(px(SPACING_MD))
-        self.actions = {}
-        for index, action in enumerate(("download", "import", "default", "uninstall", "cancel", "clear")):
-            button_type = ApplePrimaryButton if action == "download" else AppleDestructiveButton if action == "uninstall" else AppleButton
-            button = button_type(parent=self)
-            button.clicked.connect(lambda checked=False, name=action: self._act(name))
-            buttons.addWidget(button, index // 2, index % 2)
-            self.actions[action] = button
-        self._page.footer_layout.addLayout(buttons)
+        self._add_task_controls()
         self.filter.currentIndexChanged.connect(self.refresh)
-        self._page.navigation.selection_changed.connect(self._details)
-        self.runner = ModelTaskRunner(service, self)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(100)
-        self._timer.timeout.connect(self.refresh)
-        self.runner.changed.connect(lambda: self._timer.start() if not self._timer.isActive() else None)
         self.retranslate_ui()
 
     def retranslate_ui(self):
@@ -104,11 +70,7 @@ class ModelManagerPage(QWidget, ThemedI18nMixin):
         self.progress.hide()
         self.actions["cancel"].setVisible(item is not None and item.state in ("queued", "downloading", "verifying", "waiting"))
         self.actions["clear"].setVisible(item is not None and item.temporary_bytes > 0)
-        key = item.descriptor.key.token if item is not None else ""
-        if key != self._detail_key:
-            self._detail_key = key
-            self._files.set_expanded(False)
-            self._page.scroll.verticalScrollBar().setValue(0)
+        self._show_key(item.descriptor.key.token if item is not None else "")
         self._info.setVisible(item is not None)
         self._files.setVisible(item is not None)
         self._page.badge.setVisible(item is not None)
@@ -148,14 +110,12 @@ class ModelManagerPage(QWidget, ThemedI18nMixin):
             if runtime.version:
                 backend += " " + runtime.version
         values = {"version": descriptor.key.revision,
-            "download": f"{descriptor.download_size / 1e6:.1f} MB",
-            "installed": f"{item.installed_bytes / 1e6:.1f} MB", "runtime": backend,
+            "download": self._megabytes(descriptor.download_size),
+            "installed": self._megabytes(item.installed_bytes), "runtime": backend,
             "license": descriptor.license, "source": descriptor.source,
             "references": self._tr("management.reference_count", count=self.service.reference_count(descriptor.key)),
-            "temporary": f"{item.temporary_bytes / 1e6:.1f} MB"}
-        for name, value in values.items():
-            label = self._tr("models.column." + name) if name in ("version", "download", "installed") else self._tr("management." + name)
-            self._info.set_row(name, label, value, visible=name != "temporary" or item.temporary_bytes > 0)
+            "temporary": self._megabytes(item.temporary_bytes)}
+        self._set_info(values, hidden=() if item.temporary_bytes > 0 else ("temporary",))
         text = descriptor.key.token
         for file in descriptor.files:
             text += f"\n{file.name}\nSHA-256: {file.digest}"
@@ -169,13 +129,7 @@ class ModelManagerPage(QWidget, ThemedI18nMixin):
         elif descriptor.runtime and not runtime.available:
             self._page.set_notice(backend, "warning")
         if active:
-            self.progress.setVisible(True)
-            if item.state == "downloading":
-                self.progress.setRange(0, item.descriptor.download_size)
-                self.progress.setValue(item.downloaded)
-                self.progress.setFormat(f"{item.downloaded / 1e6:.1f} / {item.descriptor.download_size / 1e6:.1f} MB")
-            else:
-                self.progress.setRange(0, 0)
+            self._show_progress(item, descriptor.download_size)
 
     def _act(self, name):
         item = self._selected()
@@ -202,8 +156,3 @@ class ModelManagerPage(QWidget, ThemedI18nMixin):
                             size=f"{item.installed_bytes / 1e6:.1f}",
                             count=self.service.reference_count(key)), default_yes=False):
                 self.service.uninstall(key)
-
-    def close_subscription(self):
-        self._timer.stop()
-        self.runner.close()
-        self._cleanup_themed_i18n()

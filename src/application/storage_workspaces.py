@@ -11,6 +11,7 @@ from queue import Empty, SimpleQueue
 import shutil
 import tempfile
 from threading import BoundedSemaphore, Lock
+import time
 import uuid
 import weakref
 
@@ -39,6 +40,16 @@ def tree_size(root):
     return total
 
 
+def _remove(root):
+    """刚结束的子进程或杀毒软件可能还占着文件，稍等再删；一直删不掉时留给后续维护。"""
+    for delay in (.1, .3, 1):
+        try:
+            return shutil.rmtree(root)
+        except PermissionError:
+            time.sleep(delay)
+    shutil.rmtree(root)
+
+
 def _finish(root, token, lease, references):
     try:
         if references is None:
@@ -56,7 +67,7 @@ def _finish(root, token, lease, references):
         lease.__exit__(None, None, None)
     try:
         if plain(root) and json.loads((root / "owner.json").read_text(encoding="utf-8"))["token"] == token:
-            shutil.rmtree(root)
+            _remove(root)
     except (OSError, ValueError, KeyError):
         logger.debug("工作目录回收未完成：%s", root, exc_info=True)
     except Exception:

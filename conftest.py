@@ -14,7 +14,6 @@ import src.application.storage_workspaces  # noqa: E402,F401
 def isolated_app_state(tmp_path, monkeypatch, qapp):
     from shiboken6 import Shiboken
     from PySide6.QtCore import QCoreApplication, QEvent
-    from src.core import rating_store
     from tests.support import (
         close_main_window, close_studio_workspace, finish_executors,
         isolate_paths, track_executors, wait_until,
@@ -25,7 +24,9 @@ def isolated_app_state(tmp_path, monkeypatch, qapp):
     monkeypatch.setenv("OPS_TEST_ROOT", str(tmp_path / "subprocess"))
     monkeypatch.setenv("PYTHONUTF8", "1")
     monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
-    monkeypatch.setattr(rating_store, "_rating_store", None)
+    ratings = sys.modules.get("src.ui.services.rating_store")
+    if ratings is not None:
+        monkeypatch.setattr(ratings, "_rating_store", None)
     # 主窗口启动时会向系统登记常驻内存下限；测试进程不登记，要测登记本身的用例直接调用原函数
     monkeypatch.setattr("src.application.system_profile.set_working_set_minimum", lambda size: True)
     theme = sys.modules.get("src.ui.theme")

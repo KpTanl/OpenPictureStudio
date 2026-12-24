@@ -4,11 +4,6 @@ import base64
 import ctypes
 import sys
 from ctypes import wintypes
-from dataclasses import dataclass, field
-
-from PySide6.QtCore import QSettings
-
-from ..utils.app_info import APP_NAME
 
 
 class _DataBlob(ctypes.Structure):
@@ -39,31 +34,13 @@ def _protect(data: bytes, *, decrypt: bool = False) -> bytes:
         kernel32.LocalFree(output.data)
 
 
-@dataclass(frozen=True)
-class ModelSettings:
-    endpoint: str = ""
-    model: str = ""
-    api_key: str = field(default="", repr=False)
-
-
-class AssistantSettingsStore:
-    """早期版本里单一模型的设置：只读，用来转成现在的连接和模型。"""
-
-
-    def __init__(self):
-        self.settings = QSettings(APP_NAME, "AIAssistant")
-        self.error = None
-
-    def load(self) -> ModelSettings:
-        self.error = None
-        key = ""
-        encrypted = self.settings.value("api_key_protected", "")
-        if encrypted:
-            try:
-                key = _protect(base64.b64decode(encrypted, validate=True), decrypt=True).decode("utf-8")
-            except (ValueError, OSError):
-                self.error = "AI_KEY_READ_FAILED"
-        return ModelSettings(
-            str(self.settings.value("endpoint", "")),
-            str(self.settings.value("model", "")), key,
-        )
+def legacy_settings(settings):
+    """早期版本里单一模型的设置，返回 (接口地址, 模型名, 密钥, 错误码)；settings.value(名称, 默认值) 读出保存的值。"""
+    key, error = "", ""
+    encrypted = settings.value("api_key_protected", "")
+    if encrypted:
+        try:
+            key = _protect(base64.b64decode(encrypted, validate=True), decrypt=True).decode("utf-8")
+        except (ValueError, OSError):
+            error = "AI_KEY_READ_FAILED"
+    return str(settings.value("endpoint", "")), str(settings.value("model", "")), key, error

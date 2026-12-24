@@ -11,7 +11,7 @@ from PySide6.QtGui import QMouseEvent, QImage
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from src.ui.services.ui_thread_relay import UiThreadRelay
-from src.core.edit_state import EditStateStore
+from src.ui.services.edit_state import EditStateStore
 from src.ui.dialogs.apply_target_dialog import ApplyTarget
 from src.ui.widgets.tool_sidebar import ToolSidebar
 from src.ui.panels import BaseToolPanel, GridCropPanel

@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (
 from ...utils.app_info import APP_NAME
 from ..services.image_load_runner import ImageLoadRunner
 from ...application.image_load_queue import ImageLoadKey
-from ...core.rating_store import get_rating_store, matches_rating
+from ...application.photo_browser import matches_rating
+from ..services.rating_store import get_rating_store
 from ...i18n import get_translation_service
 from ..theme import get_theme_tokens, to_qcolor
 from .action_button import ActionIconButton

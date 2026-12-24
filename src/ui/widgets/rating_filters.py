@@ -1,4 +1,4 @@
-"""评分筛选的选项：筛选模式、文案键与默认文案。模式的含义由 ``core.rating_store.matches_rating`` 定义。"""
+"""评分筛选的选项：筛选模式、文案键与默认文案。模式的含义由 ``application.photo_browser.matches_rating`` 定义。"""
 
 from __future__ import annotations
 

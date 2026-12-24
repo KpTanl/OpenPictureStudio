@@ -54,7 +54,7 @@ from resources.styles.theme_variables import (CANVAS_TOOLBAR_HEIGHT, CANVAS_TOOL
 from ..core.constants import SUPPORTED_OUTPUT_FORMATS_FILTER, SUPPORTED_FORMATS_FILTER
 from ..core.image_manager import ImageManager
 from ..core.image_processor import ImageProcessor
-from ..core.edit_state import EditStateStore
+from .services.edit_state import EditStateStore
 from ..application.studio_preload import StudioPreloadSettings
 from ..application.image_display_settings import ImageDisplaySettings
 from ..application.color_initialization import viewer_matches_baseline
@@ -324,7 +324,7 @@ class MainWindow(BaseWindow):
         self.thumbnail_panel.order_changed.connect(self._on_thumbnail_reordered)
 
         # 接入评分系统：评分变化时刷新底部工具条（当前图的）
-        from ..core.rating_store import get_rating_store
+        from .services.rating_store import get_rating_store
         get_rating_store().rating_changed.connect(self._on_rating_changed)
 
         # 接入编辑状态管理与右侧参数工具栏
@@ -847,7 +847,7 @@ class MainWindow(BaseWindow):
         if host is None or path is None:
             toolbar.hide()
             return
-        from ..core.rating_store import get_rating_store
+        from .services.rating_store import get_rating_store
         viewer = self.active_viewer
         toolbar.set_mode(self._current_workspace_index)
         toolbar.set_preview_available_width(host.viewport().width())
@@ -865,7 +865,7 @@ class MainWindow(BaseWindow):
 
     def _on_toolbar_rating(self, rating: int) -> None:
         if self.manager.current_path:
-            from ..core.rating_store import get_rating_store
+            from .services.rating_store import get_rating_store
             get_rating_store().set_rating(self.manager.current_path, rating)
 
     def _on_toolbar_filmstrip(self, visible: bool) -> None:
@@ -1390,7 +1390,6 @@ class MainWindow(BaseWindow):
         studio_thumbs.order_changed.connect(self._on_thumbnail_reordered)
         studio_thumbs.building_changed.connect(self._foreground_preparation_changed)
         studio_thumbs.listing_ready.connect(self._on_thumbnail_listing_ready)
-        studio_thumbs.apply_rating_filter(self.manager.get_rating_filter())
         studio.applied.connect(self._on_studio_applied)
         studio.back_requested.connect(self._on_studio_back_requested)
 
@@ -1488,7 +1487,7 @@ class MainWindow(BaseWindow):
             for thumbnails in self._thumbnail_panels():
                 thumbnails.set_loading_paused(False)
             panel = self.studio_workspace.thumbnail_panel
-            if self.manager.get_rating_filter() != "all" and panel.has_pending_items:
+            if self._photo_browser.service.filters.rating != "all" and panel.has_pending_items:
                 return
             paths = self._preload_settings.targets(self.manager.get_filtered_images(), self.manager.current_path)
             self._studio_source_runner.prefetch(
@@ -2437,7 +2436,7 @@ class MainWindow(BaseWindow):
     @Slot()
     def _clear_all_ratings(self):
         """清除所有评分（持久化）—— 弹窗确认，二次确认避免误删。"""
-        from ..core.rating_store import get_rating_store
+        from .services.rating_store import get_rating_store
 
         store = get_rating_store()
         if not store.has_any():
@@ -2457,7 +2456,7 @@ class MainWindow(BaseWindow):
             self._tr("dialog.clear_ratings.action", "Clear Ratings"),
         ):
             count = store.clear_all()
-            self._apply_rating_filter_to_panels(self.manager.get_rating_filter())
+            self._apply_rating_filter_to_panels(self._photo_browser.service.filters.rating)
             for panel in self._thumbnail_panels():
                 panel.list_widget.viewport().update()
             self._sync_canvas_toolbar()
@@ -2468,7 +2467,6 @@ class MainWindow(BaseWindow):
     @Slot(str)
     def set_rating_filter(self, mode: str) -> None:
         """设置图库星级筛选模式，并同步两处胶片条。"""
-        self.manager.set_rating_filter(mode)
         self._photo_browser.service.set_filter({"rating": mode})
         self._photo_browser.refresh()
         if hasattr(self, "thumbnail_panel") and self.thumbnail_panel:
@@ -2796,7 +2794,7 @@ class MainWindow(BaseWindow):
                 event.accept()
                 return
 
-        from ..core.rating_store import get_rating_store
+        from .services.rating_store import get_rating_store
         from PySide6.QtWidgets import QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTextEdit, QPlainTextEdit
 
         # 焦点在文本/数值输入控件时，数字键交给控件本身（与调色对话框版保持一致）。

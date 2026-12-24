@@ -13,30 +13,10 @@ from __future__ import annotations
 
 import os
 import hashlib
-import logging
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
-from ..utils.app_info import APP_NAME
-
-logger = logging.getLogger(__name__)
-
-
-def matches_rating(rating: int, mode: str) -> bool:
-    if not mode or mode == "all":
-        return True
-    if mode == "rated":
-        return rating > 0
-    if mode == "unrated":
-        return rating == 0
-    if mode.endswith("+"):
-        try:
-            return rating >= int(mode[:-1])
-        except ValueError:
-            return True
-    if mode.isdigit():
-        return rating == int(mode)
-    return True
+from ...utils.app_info import APP_NAME
 
 
 def _path_key(path: str) -> str:

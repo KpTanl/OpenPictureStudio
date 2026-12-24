@@ -12,14 +12,13 @@ from typing import Any, Dict, Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from .draft_store import DraftStore
+from ...core.draft_store import DraftStore
 
 
 class EditStateStore(QObject):
     """兼容外观：暂存（Draft）委托给 DraftStore，last-used 仍由本类持有。"""
 
-    stash_changed = Signal(str)        # image_path
-    last_used_changed = Signal(str)    # tool_name
+    stash_changed = Signal(str)  # image_path
 
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
@@ -82,7 +81,6 @@ class EditStateStore(QObject):
         """应用成功、文件替换后调用：清除暂存并更新 last-used。"""
         self._drafts.discard(old_path, tool)
         self._last_used[tool] = dict(params)
-        self.last_used_changed.emit(tool)
 
     def discard(self, image_path: str, tool: str) -> None:
         """取消或重置时丢弃暂存。"""

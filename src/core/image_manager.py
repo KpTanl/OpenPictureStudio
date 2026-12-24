@@ -10,7 +10,6 @@ class ImageManager:
         self._list_version = 0
         self.image_list: list[str] = []
         self.current_index: int = -1
-        self._rating_filter: str = "all"
         self._filtered_provider = None
 
     def set_filtered_provider(self, provider):
@@ -112,26 +111,11 @@ class ImageManager:
 
         return self.publish_images(folder_images, append=append)
 
-    def set_rating_filter(self, filter_mode: str) -> None:
-        self._rating_filter = filter_mode
-
-    def get_rating_filter(self) -> str:
-        return self._rating_filter
-
     def matches_filter(self, path: str) -> bool:
-        if self._filtered_provider is not None:
-            return path in self._filtered_provider()
-        if not self._rating_filter or self._rating_filter == "all":
-            return True
-        from .rating_store import get_rating_store, matches_rating
-        return matches_rating(get_rating_store().get_rating(path), self._rating_filter)
+        return self._filtered_provider is None or path in self._filtered_provider()
 
     def get_filtered_images(self) -> list[str]:
-        if self._filtered_provider is not None:
-            return list(self._filtered_provider())
-        if not self._rating_filter or self._rating_filter == "all":
-            return list(self.image_list)
-        return [p for p in self.image_list if self.matches_filter(p)]
+        return list(self.image_list if self._filtered_provider is None else self._filtered_provider())
 
     def next_image(self) -> str | None:
         return self._step(1)

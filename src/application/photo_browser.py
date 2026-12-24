@@ -14,6 +14,23 @@ BROWSER_TOOLS = ("get_browser_context", "set_photo_marks", "rate_photos", "filte
 logger = logging.getLogger(__name__)
 
 
+def matches_rating(rating: int, mode: str) -> bool:
+    if not mode or mode == "all":
+        return True
+    if mode == "rated":
+        return rating > 0
+    if mode == "unrated":
+        return rating == 0
+    if mode.endswith("+"):
+        try:
+            return rating >= int(mode[:-1])
+        except ValueError:
+            return True
+    if mode.isdigit():
+        return rating == int(mode)
+    return True
+
+
 @dataclass(frozen=True)
 class PhotoFilter:
     rating: str = "all"
@@ -208,7 +225,6 @@ class PhotoBrowserService:
         self._states.clear()
 
     def refresh(self):
-        from ..core.rating_store import matches_rating
         if self._list_version != self.manager.list_version:
             self._list_version = self.manager.list_version
             paths = {}

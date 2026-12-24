@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.ui.main_window import MainWindow
 from src.ui.theme import ThemeManager, set_theme_manager
-from src.core.rating_store import get_rating_store
+from src.ui.services.rating_store import get_rating_store
 from tests.support import subprocess_setup, wait_until, wait_for_studio, wait_for_thumbnails
 
 

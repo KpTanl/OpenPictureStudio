@@ -49,7 +49,8 @@ class AssistantConversationService:
 
     def __init__(self, directory: str, emit, *, material_provider=None, action_provider=None, reference_provider=None,
                  variant_provider=None, fit_provider=None, style_provider=None, evaluation_provider=None,
-                 observation_provider=None, image_memory_provider=None, batch_provider=None, audit=None):
+                 observation_provider=None, image_memory_provider=None, batch_provider=None, audit=None,
+                 legacy_settings=None):
         """material_provider(photo, request, cancel_event)：按 request（image_source、analysis、faces）
         在后台取这一轮的照片素材，返回 {"image": JPEG 字节或 None, "analysis": 统计或 None, "faces": 是否有人脸或 None}。"""
         self.store = AssistantStore(directory)
@@ -71,7 +72,7 @@ class AssistantConversationService:
         self.variant_provider = variant_provider
         self.variants = AssistantVariants(self)
         self.audit = audit
-        migration_error = self.store.migrate()
+        migration_error = self.store.migrate(legacy_settings)
         self.connections, self.models, errors = self.store.configurations()
         self.records = self.store.conversations()
         self.request = AssistantRequestService()

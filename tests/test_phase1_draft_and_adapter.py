@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from src.core.draft_store import DraftStore
-from src.core.edit_state import EditStateStore
+from src.ui.services.edit_state import EditStateStore
 from src.ui.adapters.tool_adapter import (
     ADAPTERS,
     ColorAdjustAdapter,

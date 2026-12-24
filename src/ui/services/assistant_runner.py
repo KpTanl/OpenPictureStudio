@@ -10,7 +10,7 @@ from pathlib import Path
 from io import BytesIO
 from threading import Event, Lock, Thread
 
-from PySide6.QtCore import QObject, QRunnable, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QRunnable, QSettings, Qt, Signal, Slot
 
 from ...application.assistant_conversations import AssistantConversationService
 from ...application.assistant_models import IMAGE_SOURCES, context_matches
@@ -23,6 +23,7 @@ from ...application.assistant_images import ImageMemory, ImageObservationError, 
 from ...core.contracts.workflow import WorkflowGraph
 from ...core.contracts.image_display import NonRawDisplayMode, RawDisplayMode
 from ...core.constants import SUPPORTED_EXTENSIONS
+from ...utils.app_info import APP_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -272,7 +273,8 @@ class AssistantRunner(QObject):
                                                          observation_provider=self._observe,
                                                          image_memory_provider=self._image_memory,
                                                          batch_provider=self._batch,
-                                                         audit=self._record)
+                                                         audit=self._record,
+                                                         legacy_settings=QSettings(APP_NAME, "AIAssistant"))
         except (ValueError, OSError, sqlite3.Error) as exc:
             if not (isinstance(exc, ValueError) and str(exc).startswith("AI_")):
                 logger.exception("打开助手数据失败")

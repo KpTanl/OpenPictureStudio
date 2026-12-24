@@ -231,7 +231,7 @@ def test_unregistered_marks_do_not_wait_for_library_queue(tmp_path):
 @contextmanager
 def _wired(store):
     """与主窗口相同的接线：评分存储经图库运行器读写已登记照片，首次加载期间排队。"""
-    from src.core.rating_store import RatingStore
+    from src.ui.services.rating_store import RatingStore
     from src.ui.services.photo_library_runner import PhotoLibraryRunner
     browser = SimpleNamespace(invalidate=lambda: None, exports=None, source_identity=lambda path: None,
                               photo_state=lambda path: {"edited": False, "workflow_hash": "", "error": ""})

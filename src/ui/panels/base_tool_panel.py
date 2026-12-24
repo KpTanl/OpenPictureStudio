@@ -11,10 +11,10 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from ..themed_mixin import ThemedI18nMixin
 from ..widgets.parameter_row import ParameterRow, ParameterSpec
-from ...core.edit_state import EditStateStore
 from ...core.draft_store import DraftStore
 from ...application.image_source_service import ImageSourceService, SourceBundle, SourcePreviewSpec
 from ...application.result_types import CoreError, CoreOperationError, ErrorCode
+from ..services.edit_state import EditStateStore
 from ..services.preview_task_runner import (
     BackgroundResult,
     PreviewResult,

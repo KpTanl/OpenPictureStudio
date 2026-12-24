@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from .assistant_models import (AssistantConnection, AssistantModel, MAX_CONVERSATION_ATTACHMENT_BYTES,
                                legacy_model_defaults)
 from .assistant_images import ImageObservationError
-from .assistant_settings import AssistantSettingsStore, _protect
+from .assistant_settings import _protect, legacy_settings
 
 
 def _json(value) -> str:
@@ -61,29 +61,29 @@ class AssistantStore:
         rows = self.database.execute("SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?", (len(prefix), prefix))
         return {key: json.loads(value) for key, value in rows}
 
-    def migrate(self) -> str:
-        if self.setting("legacy_migrated", False):
+    def migrate(self, settings) -> str:
+        """把早期版本保存在 settings 里的单一模型转成连接和模型，只做一次；没有传入 settings 时留待以后。"""
+        if settings is None or self.setting("legacy_migrated", False):
             return ""
         if self.setting("legacy_connection", ""):
             return "AI_KEY_READ_FAILED"
-        legacy = AssistantSettingsStore()
-        values = legacy.load()
-        if values.endpoint or values.model or values.api_key:
+        endpoint, model_name, api_key, error = legacy_settings(settings)
+        if endpoint or model_name or api_key:
             try:
-                provider = "deepseek" if urlsplit(values.endpoint).hostname == "api.deepseek.com" else "generic"
+                provider = "deepseek" if urlsplit(endpoint).hostname == "api.deepseek.com" else "generic"
             except ValueError:
                 provider = "generic"
             connection = AssistantConnection(name="DeepSeek" if provider == "deepseek" else "API",
-                                             endpoint=values.endpoint, provider=provider, api_key=values.api_key)
-            model = AssistantModel(connection_id=connection.id, model=values.model, name=values.model,
-                                   **legacy_model_defaults(provider, values.model))
+                                             endpoint=endpoint, provider=provider, api_key=api_key)
+            model = AssistantModel(connection_id=connection.id, model=model_name, name=model_name,
+                                   **legacy_model_defaults(provider, model_name))
             self.save_configuration(connection, (model,), validate=False)
             self.set_setting("default_model", model.id)
-            if legacy.error:
+            if error:
                 self.set_setting("legacy_connection", connection.id)
-                return legacy.error
+                return error
         self.set_setting("legacy_migrated", True)
-        return legacy.error or ""
+        return error
 
     def configurations(self):
         connections, models, errors = {}, {}, []

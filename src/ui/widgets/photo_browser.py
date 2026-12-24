@@ -12,7 +12,7 @@ from .apple_choice import AppleCheckBox
 from ..image_viewer import ImageViewer
 from .apple_button import AppleButton
 from .apple_menu import AppleDropDown
-from .rating_filters import RATING_FILTERS
+from .rating_filters import RATING_FILTERS, show_rating_filter
 
 
 class PhotoGridModel(QAbstractListModel):
@@ -232,7 +232,11 @@ class PhotoBrowserWorkspace(QWidget):
                 if self.service.key(path) in chosen:
                     selection.select(self.model.index(row), QItemSelectionModel.SelectionFlag.Select)
             for name, control in self._filters.items():
-                control.setCurrentIndex(control.findData(getattr(self.service.filters, name)))
+                value = getattr(self.service.filters, name)
+                if name == "rating":
+                    show_rating_filter(control, value)
+                else:
+                    control.setCurrentIndex(control.findData(value))
         finally:
             self._projecting = False
         self._status.setText(self.tr("browser.count", total=len(self.service.results), selected=len(self.service.selected)))

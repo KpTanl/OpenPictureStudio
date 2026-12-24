@@ -12,3 +12,13 @@ RATING_FILTERS: tuple[tuple[str, str, str], ...] = (
     ("rated", "rating.filter.rated", "Rated Only"),
     ("unrated", "rating.filter.unrated", "Unrated Only"),
 )
+
+
+def show_rating_filter(dropdown, mode: str) -> None:
+    """让下拉显示当前的评分筛选。助手还能按确切的星数筛选，列表里没有对应的一项时显示星数。"""
+    mode = {"0": "unrated", "5+": "5"}.get(mode, mode)
+    index = dropdown.findData(mode)
+    if index >= 0:
+        dropdown.setCurrentIndex(index)
+    else:
+        dropdown.setText("★" * int(mode))

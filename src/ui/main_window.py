@@ -446,8 +446,10 @@ class MainWindow(BaseWindow):
         empty.set_action_text("open_folder", self._tr("viewer.empty.open_folder", "Open Folder"))
 
     def _sync_viewer_empty(self) -> None:
-        """没有图片时看图工作区只显示打开图片的引导；有图片后换回画布、胶片条与照片信息栏。"""
-        empty = self.manager.current_path is None
+        """没有图片时看图工作区只显示打开图片的引导；有图片后换回画布、胶片条与照片信息栏。
+
+        筛选没有结果时列表里仍有图片，胶片条要留着，用户才能在原处改筛选。"""
+        empty = not self.manager.image_list
         if (self.viewer_empty.isHidden(), self.viewer_splitter.isHidden()) == (not empty, empty):
             return
         self.viewer_empty.setVisible(empty)

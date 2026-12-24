@@ -22,7 +22,7 @@ from ..theme import get_theme_tokens, to_qcolor
 from .action_button import ActionIconButton
 from .apple_menu import AppleDropDown
 from .apple_button import AppleGhostButton, AppleIconButton
-from .rating_filters import RATING_FILTERS
+from .rating_filters import RATING_FILTERS, show_rating_filter
 from .tooltip import set_tooltip
 from resources.styles.theme_variables import (
     CANVAS_COLORS, FILMSTRIP_HEIGHT, SPACING_MD, SPACING_SM, SPACING_XS, px,
@@ -560,8 +560,7 @@ class ThumbnailPanel(QWidget):
         results = set(self._browser.results)
         self._rating_filter = self._browser.filters.rating
         self._filter_revision = self._browser.revision
-        index = self._filter_dropdown.findData(self._rating_filter)
-        self._filter_dropdown.setCurrentIndex(index)
+        show_rating_filter(self._filter_dropdown, self._rating_filter)
         if results != self._browser_results:
             self._browser_results = results
             self._update_filter_visibility()
@@ -614,19 +613,16 @@ class ThumbnailPanel(QWidget):
         self._position_total.setText(f"/ {total}")
 
     def _populate_filters(self) -> None:
-        current = self._filter_dropdown.currentIndex()
         self._filter_dropdown.clear()
         for mode, key, default in RATING_FILTERS:
             self._filter_dropdown.addItem(self._tr(key, default), mode)
-        self._filter_dropdown.setCurrentIndex(max(0, current))
+        show_rating_filter(self._filter_dropdown, self._rating_filter)
         set_tooltip(self._filter_dropdown, self._tr("thumbnail.filter_tip", "Choose which photos to show by rating"))
 
     def apply_rating_filter(self, mode: str):
         self._filter_revision += 1
         self._rating_filter = mode
-        index = self._filter_dropdown.findData(mode)
-        if index >= 0:
-            self._filter_dropdown.setCurrentIndex(index)
+        show_rating_filter(self._filter_dropdown, mode)
         self._update_filter_visibility()
 
     def _matches_rating_filter(self, path: str) -> bool:

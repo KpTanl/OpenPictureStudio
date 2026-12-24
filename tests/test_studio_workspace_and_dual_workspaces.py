@@ -138,7 +138,7 @@ class TestStudioWorkspace:
         applied = []
         studio.applied.connect(applied.append)
         win._apply_service.ask_target = lambda: ApplyTarget.OVERWRITE
-        studio.apply_changes()
+        studio.projects.apply_changes()
 
         wait_until(lambda: applied == [sample_image] and not studio._commit_busy, "编辑结果覆盖原图")
         assert os.path.isfile(sample_image)

@@ -174,11 +174,11 @@ def close_studio_workspace(studio):
     for panel in studio._tool_panels.values():
         panel.cleanup()
     preview_runner.shutdown()
-    pools = _executor_pools([studio._project_runner, studio._histogram_runner,
+    pools = _executor_pools([studio.projects._runner, studio._histogram_runner,
                              studio._original_runner, preview_runner, studio.viewer._load_runner,
                              studio.thumbnail_panel._load_runner])
     wait_until(lambda: studio._thread_pool.activeThreadCount() == 0
-               and studio._output_pool.activeThreadCount() == 0, "Studio 渲染与输出任务结束")
+               and studio.projects._output_pool.activeThreadCount() == 0, "Studio 渲染与输出任务结束")
     finish_executors(pools)
     studio.release_preview_source()
     for session in studio.edit_sessions.sessions():

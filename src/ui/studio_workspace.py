@@ -28,7 +28,6 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
-    QFileDialog,
     QFrame,
     QLineEdit,
     QStackedWidget,
@@ -43,7 +42,6 @@ from ..application.studio_service import StudioRenderService, comparison_workflo
 from ..application.agent_service import AgentService
 from ..application.assistant_models import AssistantContext, photo_object_key
 from ..application.audit import AuditLog
-from ..application.services import ExportRequest
 from ..application.result_types import CoreOperationError, CoreResult, ErrorCode, SourceChangedError
 from ..application.studio_preview_cache import CanvasPreviewState, PreviewKey, preview_variant
 from ..core.tools.filter import FILTER_PARAMETERS
@@ -58,7 +56,6 @@ from ..application.edit_changes import parameter_changes, stage_changes
 from ..application.workflow_mapping import workflow_before
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE, PreviewDisplaySpec,
                                             NonRawDisplayMode, RawDisplayMode)
-from .adapters.studio_adapter import StudioSession
 from .edit_descriptions import changes_summary, stage_title, step_text
 from .panels.ai_assistant_panel import AIAssistantPanel
 from .widgets.action_button import plain_action_text
@@ -68,15 +65,13 @@ from .widgets.history_panel import HistoryPanel
 from .widgets.segmented_control import AppleSegmentedControl
 from .widgets.side_dock import SideDock
 from .window_layout import WindowLayout, set_splitter_width, sidebar_width, window_layout
-from .dialogs.apply_target_dialog import ApplyTarget
 from .image_viewer import DisplaySnapshot, ImageViewer
 from .panels import BaseToolPanel
 from .panels.registry import create_tool_panel, PANEL_TYPES, TOOL_ENTRIES, resolve_tool_id, tool_entry_for
 from .services import ApplyService
-from .services.export_task import ExportTask
 from .services.filter_controller import FILTER_APPLY
-from .services.project_task_runner import ProjectTaskRunner
 from .services.studio_mask_controller import StudioMaskController
+from .services.studio_project_controller import StudioProjectController
 from .services.studio_preview_runner import StudioHistogramRunner, StudioPreviewWorker, SamplingDelivery, SamplingResources
 from .services.studio_original_runner import StudioOriginalRunner
 from .services.studio_detail_runner import DetailResources, StudioDetailRunner
@@ -90,7 +85,6 @@ from .widgets.toast import DEFAULT_DURATION_MS
 from .widgets.tool_rail import ToolRail
 from .widgets.tool_sidebar import ToolSidebar
 from .widgets.message_dialog import show_error
-from .widgets.progress_dialog import ProgressDialog
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
@@ -197,21 +191,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                                     workspace=self._audit_directory))
         self._commit_busy = False
         self._image_loading = False
-        self._output_generation = 0
-        self._output_tasks = {}
-        self._output_context = None
-        self._output_progress = None
-        self._output_pool = QThreadPool(self)
-        self._output_pool.setMaxThreadCount(1)
-        self._project_runner = ProjectTaskRunner(self.core, self)
-        self._project_runner.finished.connect(self._on_project_finished)
-        self.destroyed.connect(self._project_runner.shutdown)
-        self._project_request = None
-        self._project_origin = None
-        self._project_progress = None
-        self._exit_save_callback = None
-        self._exit_save_snapshots = ()
-        self._exit_save_pending = []
+        self.projects = StudioProjectController(self)
         if edit_sessions is None:
             from ..core.draft_store import DraftStore
             state_store = getattr(main_window, "_edit_state_store", None)
@@ -420,7 +400,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._notice_load.action_triggered.connect(self._retry_image_load)
         self._notice_source = NoticeBar("info", parent=self._notices)
         self._notice_read_only = NoticeBar("warning", parent=self._notices)
-        self._notice_read_only.action_triggered.connect(self.recheck_project_tools)
+        self._notice_read_only.action_triggered.connect(self.projects.recheck_tools)
         self._notice_resources = NoticeBar("warning", parent=self._notices)
         self._notice_resources.action_triggered.connect(
             lambda: self.resource_management_requested.emit(self._active_tool_id))
@@ -804,7 +784,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._load_failed = False
         self._load_error = None
         self._awaiting_full_source = False
-        self.cancel_project_operation(force=True, resume=False)
+        self.projects.cancel(force=True, resume=False)
         self.stop_preview()
         self._detail_resources.release_source()
         self._original_runner.cancel()
@@ -890,7 +870,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return
         self._result_view = False
         if force or (os.path.normpath(path) if path else None) != self._current_path:
-            self.cancel_project_operation(force=True, resume=False)
+            self.projects.cancel(force=True, resume=False)
         if path and prepared_source is None and prepared_qimage is None:
             if force:
                 self.release_preview_source()
@@ -1669,8 +1649,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             self._schedule_pipeline_render()
 
     def refresh_tool_availability(self):
-        if self._output_context is not None:
-            self.cancel_output()
+        if self.projects.exporting:
+            self.projects.cancel_output()
         self.stop_preview()
         self.assistant_panel.invalidate()
         self._refresh_tool_navigation()
@@ -2524,7 +2504,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             panel._histogram_widget.set_histogram_data(histogram)
 
     # ------------------------------------------------------------------
-    # 对比、重置、撤销、应用
+    # 对比、重置、撤销
     # ------------------------------------------------------------------
     def start_compare(self) -> None:
         """按住对比：显示与当前几何区域对齐的改前画面。"""
@@ -2701,10 +2681,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                     self.load_image_path(self._current_path)
                 return synced
             synchronized_state = (synced.data.session_id, synced.data.state_version, tool_generation)
-            request = self._project_request
-            if (request is not None and request.session_id == self.session.core_id
-                    and request.state_version != synced.data.state_version):
-                self.cancel_project_operation(force=True)
+            self.projects.cancel_outdated(self.session.core_id, synced.data.state_version)
         if self.session is not None:
             written = self.edit_sessions.write_drafts(self.session)
             if not written.success:
@@ -2965,8 +2942,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._release_canvas_full_frames()
         self._last_rendered_qimage = None
         self.photo_info_panel.cleanup()
-        self.cancel_project_operation(force=True, resume=False)
-        self._project_runner.shutdown()
+        self.projects.shutdown()
         self._face_runtime_timer.stop()
         self._gpu_ready_timer.stop()
         self.stop_preview()
@@ -2984,55 +2960,6 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return core.export_grid(session_id, params, directory, prefix, extension,
                                     expected_state=version, cancellation=cancellation).unwrap()
         return export
-
-    def apply_changes(self) -> None:
-        """全尺寸高质量运行流水线，叠加一次性工具，按用户选择保存。"""
-        if not self.session or self.session.read_only or not self._current_path or self._commit_busy:
-            return
-        if not self._parameters_ready():
-            self._toast(self._tr("tool.preparing"))
-            return
-        if self._active_tool_id == "grid_crop":
-            self._tool_panels["grid_crop"].export_tiles()
-            return
-
-        if self.session.project_path:
-            self.export_project_image()
-            return
-
-        self.assistant_panel.invalidate()
-        if not self.is_dirty() and not self.session.render_snapshot().workflow.nodes:
-            # 没有实质性修改，直接返回
-            self.back_requested.emit()
-            return
-
-        target = self._apply_service.ask_target()
-        if target == ApplyTarget.CANCEL:
-            return
-
-        old_path = self._current_path
-        extension = Path(old_path).suffix.lower()
-        from ..core.raw_loader import is_raw_file
-        default_ext = ".tiff" if extension in (".tif", ".tiff") or is_raw_file(old_path) else ".png"
-        final_path = self._apply_service.resolve_target(target, old_path, default_ext=default_ext)
-        if final_path:
-            self._start_output(ExportRequest(final_path, overwrite=True), apply=True)
-
-    def _complete_apply(self, old_path, final_path):
-        store = getattr(self._window, "_edit_state_store", None)
-        if store:
-            for tool_id, spec in _STAGE_SPECS.items():
-                params = getattr(self.session, spec.attribute)
-                if not spec.is_default(params):
-                    store.commit(old_path, final_path, tool_id, params)
-            for tool_id, params in self.session.tool_params.items():
-                store.commit(old_path, final_path, tool_id, params)
-            store.clear_path(old_path)
-            store.clear_path(final_path)
-        for path in {old_path, os.path.normpath(final_path)}:
-            self.edit_sessions.close(path)
-        self.load_image_path(None)
-        self.applied.emit(final_path)
 
     def _sidebar_mode_changed(self, index):
         if index == _TAB_ADJUST:
@@ -3197,7 +3124,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _set_commit_busy(self, busy):
         if busy:
-            self.cancel_project_operation(force=True, resume=False)
+            self.projects.cancel(force=True, resume=False)
         self._commit_busy = busy
         if busy:
             self.preview_started.emit()
@@ -3234,368 +3161,6 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             show_error(self, self._tr("studio.error_title", "Editing failed"),
                        self._tr(result.error.message_key, self._tr(
                            "studio.project_failed", "Project operation failed. Check the source and destination.")))
-
-    def open_project(self):
-        if self._commit_busy or self._exit_save_callback is not None:
-            return
-        path, _ = QFileDialog.getOpenFileName(self, self._tr("studio.project_open", "Open Project"),
-                                             "", "OPS Project (*.opsproj)")
-        if not path:
-            return
-        self._start_project_open(path)
-
-    def _start_project_open(self, path, source_path=None):
-        if self._browse_source_cancel is not None:
-            self._browse_source_cancel()
-        self.cancel_project_operation(force=True, resume=False)
-        if self._source_load_cancel is not None:
-            self._source_load_cancel()
-        self.stop_preview()
-        self._detail_resources.release_source()
-        self.assistant_panel.invalidate()
-        state = self.core.get_session(self.session.core_id).data if self.session else None
-        self._project_origin = self._current_path
-        self._project_request = self._project_runner.submit(
-            "open", path, session_id=state.session_id if state else None,
-            source_id=state.active_source.source_id if state else None,
-            state_version=state.state_version if state else None, source_path=source_path,
-        )
-        self._show_project_progress("open")
-
-    def _open_context_current(self, request):
-        if self._current_path != self._project_origin:
-            return False
-        if request.session_id is None:
-            return self.session is None
-        if self.session is None or self.session.core_id != request.session_id:
-            return False
-        state = self.core.get_session(request.session_id)
-        return (state.success and state.data.state_version == request.state_version
-                and state.data.active_source.source_id == request.source_id)
-
-    def _attach_project(self, path, project):
-        try:
-            session = StudioSession(self.core, project)
-        except ValueError:
-            self.core.close_session(project.session_id)
-            show_error(self, self._tr("studio.error_title", "Editing failed"),
-                       self._tr("studio.unsupported_workflow", "This project cannot be edited with the current tool panels."))
-            return
-        source = os.path.normpath(session.image_path)
-        previous = self.edit_sessions.get(source)
-        if previous and previous.has_unsaved_changes():
-            from .widgets.message_dialog import show_confirm
-            if not show_confirm(self, self._tr("studio.unsaved_title", "Unsaved changes"),
-                              self._tr("studio.replace_project", "Discard current edits for this photo and open the project?"),
-                              yes_text=self._tr("assistant.discard", "Discard"),
-                              no_text=self._tr("studio.keep_editing", "Keep editing"), default_yes=False):
-                self.core.close_session(session.core_id)
-                return
-        session.project_path = path
-        session.saved_hash = project.draft_workflow.workflow_hash()
-        session.saved_version = project.state_version
-        if self._browse_source_request is None or not os.path.isfile(source):
-            self.core.close_session(session.core_id)
-            self._show_core_error(CoreResult.fail(ErrorCode.INTERNAL_ERROR, "studio.project_failed"))
-            return
-        self.release_preview_source()
-        self.edit_sessions.attach(session)
-        self._browse_source_request(source)
-        self._window.switch_to_studio()
-        self._update_actions_state()
-
-    def recheck_project_tools(self):
-        if not self.session or self._commit_busy or self._exit_save_callback is not None:
-            return
-        self.cancel_project_operation(force=True)
-        self.stop_preview()
-        self.assistant_panel.invalidate()
-        state = self.core.get_session(self.session.core_id)
-        if not state.success:
-            self._show_core_error(state)
-            return
-        self._project_request = self._project_runner.submit(
-            "check", self._current_path, session_id=state.data.session_id,
-            source_id=state.data.active_source.source_id, state_version=state.data.state_version,
-        )
-        self._show_project_progress("check")
-
-    def save_project(self, save_as=False):
-        if not self.session or self._commit_busy or self._exit_save_callback is not None:
-            return
-        if not self._parameters_ready():
-            self._toast(self._tr("tool.preparing"))
-            return
-        path = self.session.project_path
-        if save_as or not path:
-            path, _ = QFileDialog.getSaveFileName(self, self._tr("studio.project_save", "Save Project"),
-                path or str(Path(self._current_path).with_suffix(".opsproj")), "OPS Project (*.opsproj)")
-            if not path:
-                return
-            if not path.lower().endswith(".opsproj"):
-                path += ".opsproj"
-        self.cancel_project_operation(force=True)
-        captured = self.core.capture_project_save(self.session.core_id, path)
-        if not captured.success:
-            self._show_core_error(captured)
-            return
-        self._start_project_save(captured.data)
-
-    def _start_project_save(self, snapshot, *, purpose="save"):
-        self.assistant_panel.invalidate()
-        self._project_origin = self._current_path
-        self._project_request = self._project_runner.submit(
-            purpose, snapshot.path, snapshot=snapshot, session_id=snapshot.session_id,
-            source_id=snapshot.source_id, state_version=snapshot.state_version,
-        )
-        self._show_project_progress("save")
-
-    def _show_project_progress(self, purpose):
-        self._close_project_progress()
-        key = {"open": "studio.project_opening", "check": "studio.project_checking"}.get(purpose, "studio.project_saving")
-        title = {"open": "studio.project_open", "check": "studio.tools_recheck"}.get(purpose, "studio.project_save")
-        progress = ProgressDialog(self, title=self._tr(title), text=self._tr(key), modal=False)
-        progress.cancelled.connect(self.cancel_project_operation)
-        self._project_progress = progress
-        progress.show()
-
-    def _close_project_progress(self):
-        if self._project_progress is not None:
-            self._project_progress.cancelled.disconnect(self.cancel_project_operation)
-            self._project_progress.finish()
-            self._project_progress.deleteLater()
-            self._project_progress = None
-
-    def cancel_project_operation(self, *, force=False, resume=True):
-        request = self._project_request
-        if request is None and self._exit_save_callback is None:
-            return
-        if request is not None and not request.cancellation.cancel() and not force:
-            return
-        self._project_runner.cancel()
-        self._project_request = None
-        self._project_origin = None
-        self._close_project_progress()
-        if self._exit_save_callback is not None:
-            self._finish_exit_save(False)
-        if resume:
-            self._resume_project_preview()
-
-    def _resume_project_preview(self):
-        if self._image_loading and self._source_load_request is not None:
-            self._source_load_request(self._window.manager.current_path)
-        else:
-            self._schedule_pipeline_render()
-
-    @Slot(object, object)
-    def _on_project_finished(self, request, result):
-        if self._project_request is not request:
-            if request.purpose == "open" and result.success:
-                self.core.close_session(result.data.session_id)
-            elif request.purpose in ("save", "exit_save") and result.success:
-                self._record_project_save(request, result)
-            return
-        context_current = request.purpose != "open" or self._open_context_current(request)
-        self._project_request = None
-        self._project_origin = None
-        self._close_project_progress()
-        if not context_current:
-            if result.success:
-                self.core.close_session(result.data.session_id)
-            self._resume_project_preview()
-            return
-        if not result.success:
-            if (request.purpose == "open" and request.source_path is None
-                    and result.error.code in ("SOURCE_NOT_FOUND", "SOURCE_CHANGED")):
-                source, _ = QFileDialog.getOpenFileName(self, self._tr("studio.relocate_source", "Locate original photo"))
-                if source:
-                    self._start_project_open(request.path, source)
-                    return
-            if result.error.code == "CANCELLED":
-                self._toast(self._tr("error.cancelled"))
-            else:
-                self._show_core_error(result)
-            if request.purpose == "exit_save":
-                self._finish_exit_save(False)
-            self._resume_project_preview()
-            return
-        if request.purpose == "check":
-            state = self.core.get_session(request.session_id)
-            if (self.session is not None and self.session.core_id == request.session_id and state.success
-                    and state.data.state_version == request.state_version
-                    and state.data.active_source.source_id == request.source_id):
-                self.session.refresh()
-                self.load_image_path(self._current_path)
-            return
-        if request.purpose == "open":
-            self._attach_project(request.path, result.data)
-            self._resume_project_preview()
-            return
-        recorded = self._record_project_save(request, result)
-        self._update_actions_state()
-        self._toast(self._tr("studio.project_saved", "Project saved"))
-        if request.purpose == "exit_save":
-            if not recorded:
-                self._finish_exit_save(False)
-            elif self._exit_save_pending:
-                self._start_project_save(self._exit_save_pending.pop(0), purpose="exit_save")
-            else:
-                self._finish_exit_save(True)
-
-    def _record_project_save(self, request, result):
-        from ..core.contracts import WorkflowGraph
-        snapshot = request.snapshot
-        saved = self.core.get_project_saved_state(snapshot.session_id)
-        if not saved.success or saved.data is None:
-            return False
-        state = saved.data
-        if (os.path.normcase(state["path"]) != os.path.normcase(result.data)
-                or state["state_version"] != snapshot.state_version or state["source_id"] != snapshot.source_id):
-            return False
-        session = next((item for item in self.edit_sessions.sessions() if item.core_id == snapshot.session_id), None)
-        if session is None:
-            return False
-        session.project_path = state["path"]
-        session.saved_hash = WorkflowGraph.from_dict(snapshot.document.draft).workflow_hash()
-        session.source_relocated = False
-        session.saved_version = state["state_version"]
-        if self.session is session:
-            self._update_actions_state()
-        return True
-
-    @property
-    def saving_projects_for_exit(self):
-        return self._exit_save_callback is not None
-
-    def save_projects_for_exit(self, callback):
-        self.cancel_project_operation(force=True)
-        snapshots = []
-        for session in self.edit_sessions.sessions():
-            if session.project_path and session.has_unsaved_changes():
-                captured = self.core.capture_project_save(session.core_id, session.project_path)
-                if not captured.success:
-                    self._show_core_error(captured)
-                    callback(False)
-                    return True
-                snapshots.append(captured.data)
-        if not snapshots:
-            return False
-        self._exit_save_callback = callback
-        self._exit_save_snapshots = tuple(snapshots)
-        self._exit_save_pending = snapshots[1:]
-        self._start_project_save(snapshots[0], purpose="exit_save")
-        return True
-
-    def _finish_exit_save(self, success):
-        if success:
-            for snapshot in self._exit_save_snapshots:
-                state = self.core.get_session(snapshot.session_id)
-                if not state.success or state.data.state_version != snapshot.state_version:
-                    success = False
-                    self._toast(self._tr("error.cancelled"))
-                    break
-        callback, self._exit_save_callback = self._exit_save_callback, None
-        self._exit_save_snapshots = ()
-        self._exit_save_pending = []
-        if callback is not None:
-            callback(success)
-
-    def export_project_image(self):
-        if not self.session or self._commit_busy:
-            return
-        if not self._parameters_ready():
-            self._toast(self._tr("tool.preparing"))
-            return
-        path, selected = QFileDialog.getSaveFileName(self, self._tr("studio.project_export", "Export Image"),
-            str(Path(self._current_path).with_name(Path(self._current_path).stem + "-edited.png")),
-            "PNG (*.png);;JPEG (*.jpg);;WebP (*.webp);;TIFF (*.tiff)")
-        if not path:
-            return
-        if not Path(path).suffix:
-            path += {"JPEG": ".jpg", "WebP": ".webp", "TIFF": ".tiff"}.get(selected.split(" ")[0], ".png")
-        self._start_output(ExportRequest(path, overwrite=True))
-
-    def _start_output(self, request, *, apply=False):
-        if not self._parameters_ready():
-            self._toast(self._tr("tool.preparing"))
-            return
-        state = self.core.get_session(self.session.core_id)
-        if not state.success:
-            self._show_core_error(state)
-            return
-        self.stop_preview()
-        self.assistant_panel.invalidate()
-        self._output_generation += 1
-        task_id = self._output_generation
-        task = ExportTask(task_id, self.core, self.session.core_id, state.data.state_version,
-                          request, apply=apply)
-        self._output_tasks[task_id] = task
-        self._output_context = (self.session.core_id, self._current_path, state.data.state_version, apply)
-        task.signals.finished.connect(self._on_output_finished)
-        progress = ProgressDialog(self, title=self._tr("studio.project_export", "Export Image"),
-                                  text=self._tr("studio.output_running", "Saving image…"), modal=False)
-        progress.cancelled.connect(self.cancel_output)
-        self._output_progress = progress
-        self._set_commit_busy(True)
-        progress.show()
-        self._output_pool.start(task)
-
-    def cancel_output(self):
-        task = self._output_tasks.get(self._output_generation)
-        if task is not None:
-            if not task.cancellation.cancel():
-                return
-        self._output_generation += 1
-        self._output_context = None
-        self._close_output_progress()
-        self._set_commit_busy(False)
-        self._schedule_pipeline_render()
-
-    def _close_output_progress(self):
-        if self._output_progress is not None:
-            self._output_progress.cancelled.disconnect(self.cancel_output)
-            self._output_progress.finish()
-            self._output_progress.deleteLater()
-            self._output_progress = None
-
-    @Slot(int, object)
-    def _on_output_finished(self, task_id, result):
-        self._output_tasks.pop(task_id, None)
-        if task_id != self._output_generation:
-            return
-        context = self._output_context
-        self._output_context = None
-        self._close_output_progress()
-        self._set_commit_busy(False)
-        if context is None or self.session is None:
-            return
-        sid, old_path, version, apply = context
-        state = self.core.get_session(sid)
-        if (self.session.core_id != sid or self._current_path != old_path
-                or not state.success or state.data.state_version != version):
-            return
-        if not result.success:
-            if (apply and result.error.code == "UNSUPPORTED_FORMAT"
-                    and result.error.message_key == "error.export.alpha_format"):
-                path = self._apply_service.resolve_target(
-                    ApplyTarget.SAVE_AS, old_path, default_ext=".png")
-                state = self.core.get_session(sid)
-                if (task_id != self._output_generation or self.session is None
-                        or self.session.core_id != sid or self._current_path != old_path
-                        or not state.success or state.data.state_version != version):
-                    return
-                if path:
-                    self._start_output(ExportRequest(path, overwrite=True), apply=True)
-                    return
-            elif result.error.code != "CANCELLED":
-                self._show_core_error(result)
-            self._schedule_pipeline_render()
-            return
-        if apply:
-            self._complete_apply(old_path, result.data.path)
-        else:
-            self._toast(self._tr("studio.exported", "Image exported"))
-            self._schedule_pipeline_render()
 
     def retranslate_ui(self) -> None:
         super().retranslate_ui()

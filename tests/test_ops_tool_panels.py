@@ -178,7 +178,7 @@ class TestStudioIntegration:
         applied = []
         studio.applied.connect(applied.append)
         win._apply_service.ask_target = lambda: ApplyTarget.OVERWRITE
-        studio.apply_changes()
+        studio.projects.apply_changes()
         wait_until(lambda: applied == [sample_image] and not studio._commit_busy, "调色结果写回")
         assert os.path.isfile(sample_image)
 
@@ -216,10 +216,10 @@ class TestStudioIntegration:
         monkeypatch.setattr(studio, "_show_core_error", errors.append)
         studio.applied.connect(applied.append)
         win._apply_service.ask_target = lambda: ApplyTarget.OVERWRITE
-        studio.apply_changes()
-        assert studio._commit_busy and studio._output_tasks
+        studio.projects.apply_changes()
+        assert studio._commit_busy and studio.projects._output_tasks
         outputs = []
-        task = studio._output_tasks[studio._output_generation]
+        task = studio.projects._output_tasks[studio.projects._output_generation]
         relay = UiThreadRelay.shared()
         task.signals.finished.connect(lambda task_id, result: relay.post(lambda: outputs.append(result)),
                                       Qt.ConnectionType.DirectConnection)
@@ -250,10 +250,10 @@ class TestStudioIntegration:
         applied = []
         studio.applied.connect(applied.append)
         win._apply_service.ask_target = lambda: ApplyTarget.OVERWRITE
-        studio.apply_changes()
-        assert studio._commit_busy and studio._output_tasks
+        studio.projects.apply_changes()
+        assert studio._commit_busy and studio.projects._output_tasks
         outputs = []
-        task = studio._output_tasks[studio._output_generation]
+        task = studio.projects._output_tasks[studio.projects._output_generation]
         relay = UiThreadRelay.shared()
         task.signals.finished.connect(lambda task_id, result: relay.post(lambda: outputs.append(result)),
                                       Qt.ConnectionType.DirectConnection)

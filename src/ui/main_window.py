@@ -3,6 +3,7 @@ import os
 import logging
 from dataclasses import replace
 from concurrent.futures import CancelledError
+from operator import attrgetter
 from threading import Event
 from time import monotonic
 
@@ -723,17 +724,17 @@ class MainWindow(BaseWindow):
         self.window_actions = WindowActions(self, self.shortcut_manager, self._tr, {
             "open_file": self._open_file,
             "open_folder": self._open_folder,
-            "project_open": lambda: studio("open_project"),
-            "project_save": lambda: studio("save_project"),
-            "project_save_as": lambda: studio("save_project", save_as=True),
-            "project_export": lambda: studio("export_project_image"),
+            "project_open": lambda: studio("projects.open_project"),
+            "project_save": lambda: studio("projects.save_project"),
+            "project_save_as": lambda: studio("projects.save_project", save_as=True),
+            "project_export": lambda: studio("projects.export_image"),
             "save_as": self._save_as,
             "set_wallpaper": self._set_as_wallpaper,
             "exit": self.close,
             "undo": lambda: studio("undo"),
             "redo": lambda: studio("redo"),
             "reset_all": lambda: studio("reset_all"),
-            "apply_all": lambda: studio("apply_changes"),
+            "apply_all": lambda: studio("projects.apply_changes"),
             "assistant": self._open_assistant,
             "photo_batch": self._open_photo_batch,
             "photo_export": self._open_photo_export,
@@ -1567,12 +1568,14 @@ class MainWindow(BaseWindow):
             if studio.core.tools.check_enabled(resolve_tool_id(pending_tool)).success:
                 self._active_tool_id = studio.active_tool_id
 
-    def run_studio_action(self, method_name: str, *args, **kwargs) -> None:
+    def run_studio_action(self, name: str, *args, **kwargs) -> None:
+        """执行编辑工作区的一个动作；工作区还没有建好时先记下，建好后再执行。"""
+        action = lambda: attrgetter(name)(self.studio_workspace)(*args, **kwargs)
         if self.studio_workspace is None:
-            self._pending_studio_action = lambda: getattr(self.studio_workspace, method_name)(*args, **kwargs)
+            self._pending_studio_action = action
             self._start_studio_initialization()
             return
-        getattr(self.studio_workspace, method_name)(*args, **kwargs)
+        action()
 
     def _capture_batch_context(self):
         if self._batch_runner is None:
@@ -1749,7 +1752,7 @@ class MainWindow(BaseWindow):
             if studio._commit_busy or not studio.prepare_batch_capture():
                 raise ValueError("batch.parameters_pending")
             studio.stop_preview()
-            studio.cancel_project_operation(force=True, resume=False)
+            studio.projects.cancel(force=True, resume=False)
         if self._assistant_runner is not None:
             assistant = self._assistant_runner
             current = (assistant.state.get("conversation") or {}).get("id")
@@ -2259,7 +2262,7 @@ class MainWindow(BaseWindow):
             event.ignore()
             return
         studio = getattr(self, "studio_workspace", None)
-        if studio and studio.saving_projects_for_exit:
+        if studio and studio.projects.saving_for_exit:
             event.ignore()
             return
         if studio:
@@ -2282,7 +2285,7 @@ class MainWindow(BaseWindow):
                     self._cancel_exit()
                     event.ignore()
                     return
-                if studio.save_projects_for_exit(self._on_exit_projects_saved):
+                if studio.projects.save_for_exit(self._on_exit_projects_saved):
                     event.ignore()
                     return
             elif choice == "discard":

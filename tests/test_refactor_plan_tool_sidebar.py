@@ -212,18 +212,18 @@ def editor_window(window_factory, sample_image):
 
 def record_editor_outputs(studio, monkeypatch):
     outputs = []
-    start_output = studio._start_output
+    start_output = studio.projects._start_output
 
     def start(request, *, apply=False):
-        generation = studio._output_generation
+        generation = studio.projects._output_generation
         start_output(request, apply=apply)
-        task = studio._output_tasks.get(studio._output_generation)
-        if task is not None and studio._output_generation != generation:
+        task = studio.projects._output_tasks.get(studio.projects._output_generation)
+        if task is not None and studio.projects._output_generation != generation:
             relay = UiThreadRelay.shared()
             task.signals.finished.connect(lambda task_id, result: relay.post(lambda: outputs.append(result)),
                                           Qt.ConnectionType.DirectConnection)
 
-    monkeypatch.setattr(studio, "_start_output", start)
+    monkeypatch.setattr(studio.projects, "_start_output", start)
     return outputs
 
 
@@ -233,9 +233,9 @@ def apply_in_editor(win, target, monkeypatch):
     monkeypatch.setattr(studio, "_show_core_error", errors.append)
     monkeypatch.setattr(win._apply_service, "ask_target", lambda: target)
     outputs = record_editor_outputs(studio, monkeypatch)
-    studio.apply_changes()
-    assert studio._commit_busy and studio._output_tasks
-    wait_until(lambda: outputs and not studio._commit_busy and not studio._output_tasks,
+    studio.projects.apply_changes()
+    assert studio._commit_busy and studio.projects._output_tasks
+    wait_until(lambda: outputs and not studio._commit_busy and not studio.projects._output_tasks,
                "编辑结果输出完成")
     assert outputs[-1].success, outputs[-1].error
     assert not errors and not studio._commit_busy
@@ -342,8 +342,8 @@ class TestCoreStateAndWorkflowFixes:
         monkeypatch.setattr(studio, "_show_core_error", errors.append)
         monkeypatch.setattr(win._apply_service, "ask_target", lambda: ApplyTarget.OVERWRITE)
         outputs = record_editor_outputs(studio, monkeypatch)
-        studio.apply_changes()
-        wait_until(lambda: outputs and not studio._output_tasks and not studio._commit_busy,
+        studio.projects.apply_changes()
+        wait_until(lambda: outputs and not studio.projects._output_tasks and not studio._commit_busy,
                    "取消透明图片另存为")
         assert len(outputs) == len(dialogs) == 1
         assert outputs[0].error.message_key == "error.export.alpha_format"
@@ -377,15 +377,15 @@ class TestCoreStateAndWorkflowFixes:
                 panel.overlay.geometry_changed.emit()
                 assert studio.core.get_session(session.core_id).unwrap().state_version != before.state_version
             else:
-                studio.cancel_output()
+                studio.projects.cancel_output()
             return str(output), "PNG"
 
         monkeypatch.setattr(QFileDialog, "getSaveFileName", choose)
         monkeypatch.setattr(studio, "_show_core_error", errors.append)
         monkeypatch.setattr(win._apply_service, "ask_target", lambda: ApplyTarget.OVERWRITE)
         outputs = record_editor_outputs(studio, monkeypatch)
-        studio.apply_changes()
-        wait_until(lambda: outputs and not studio._output_tasks and not studio._commit_busy,
+        studio.projects.apply_changes()
+        wait_until(lambda: outputs and not studio.projects._output_tasks and not studio._commit_busy,
                    "拒收已改变的另存为上下文")
         assert len(outputs) == len(dialogs) == 1
         assert outputs[0].error.message_key == "error.export.alpha_format"
@@ -415,8 +415,8 @@ class TestCoreStateAndWorkflowFixes:
         original = Path(sample_image).read_bytes()
         expected = dict(studio.session.color_params)
         monkeypatch.setattr(win._apply_service, "ask_target", lambda: ApplyTarget.CANCEL)
-        studio.apply_changes()
-        assert not studio._output_tasks and not studio._commit_busy
+        studio.projects.apply_changes()
+        assert not studio.projects._output_tasks and not studio._commit_busy
         assert win.manager.current_path == sample_image and win.manager.image_list == [sample_image]
         assert Path(sample_image).read_bytes() == original
         assert studio.is_dirty() and studio.session.color_params == expected
@@ -525,8 +525,8 @@ class TestCoreStateAndWorkflowFixes:
         original = Path(sample_image).read_bytes()
         exported = []
         monkeypatch.setattr(panel, "export_tiles", lambda: exported.append(True))
-        studio.apply_changes()
-        assert exported == [True] and not studio._output_tasks
+        studio.projects.apply_changes()
+        assert exported == [True] and not studio.projects._output_tasks
         assert win.manager.current_path == sample_image and win.manager.image_list == [sample_image]
         assert Path(sample_image).read_bytes() == original
 

@@ -20,7 +20,7 @@ import uuid
 from ..utils.app_info import APP_VERSION
 from ..utils.installation import install_mode, interrupted_installer
 from ..utils.user_paths import application_root
-from .github_release import Installer, installer_chunks, is_version, newer
+from .github_release import Installer, find_installer, installer_chunks, is_version, newer
 from .storage_paths import bootstrap_root, check_plain_path, file_lock, storage_path
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,11 @@ def _record():
     return bootstrap_root() / "update.json"
 
 
+def _refused():
+    """更新包没装上的那个版本记在这里：再更新到它时改用完整安装包。"""
+    return bootstrap_root() / "update-full.txt"
+
+
 def _lock(is_cancelled=None):
     """给了 is_cancelled 就等别的窗口用完，否则拿不到立即报错。"""
     return file_lock(bootstrap_root() / "update-install.lock", blocking=is_cancelled is not None,
@@ -55,10 +60,16 @@ def _load():
         download = Download(installer, record["attempt"], record.get("token", ""))
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    valid = (is_version(installer.version) and type(installer.size) is int
+    valid = (is_version(installer.version) and (not installer.base or is_version(installer.base))
+             and type(installer.size) is int
              and isinstance(installer.sha256, str) and re.fullmatch(r"[0-9a-f]{64}", installer.sha256)
              and download.attempt in ("", LAUNCHED, REPORTED))
     return download if valid else None
+
+
+def _applicable(installer):
+    """比现在的版本新，更新包还要正好是从现在的版本更新。"""
+    return newer(installer.version) and installer.base in ("", APP_VERSION)
 
 
 def _save(download):
@@ -82,16 +93,29 @@ def _intact(installer):
         return False
 
 
+def find(version, is_cancelled):
+    """要更新到这个版本时该下载的安装包。"""
+    try:
+        full = _refused().read_text(encoding="utf-8") == version
+    except (OSError, ValueError):
+        full = False
+    return find_installer(version, is_cancelled, full=full)
+
+
 def resume(is_cancelled):
     """程序启动时：清掉用不上的下载，返回还能装的那一份，以及要提示用户的上次更新结果。"""
     with _lock(is_cancelled):
         download = _load()
-        if download is None or not newer(download.installer.version) or not _intact(download.installer):
+        if download is None or not _applicable(download.installer) or not _intact(download.installer):
             _clear()
             installed = download is not None and download.attempt and download.installer.version == APP_VERSION
             return None, "update.installed" if installed else ""
         if download.attempt != LAUNCHED:
             return download.installer, ""
+        if download.installer.base:
+            _refused().write_text(download.installer.version, encoding="utf-8")
+            _clear()
+            return None, "update.package_refused"
         _save(replace(download, attempt=REPORTED))
         return download.installer, "update.incomplete"
 
@@ -126,7 +150,7 @@ def verify(is_cancelled):
     """安装前再核对一次，返回现在下载好的那一份：它可能已经被别的窗口换过。内容对不上就删掉。"""
     with _lock(is_cancelled):
         download = _load()
-        if download is None or not newer(download.installer.version):
+        if download is None or not _applicable(download.installer):
             raise ValueError("update.error.missing")
         if not _intact(download.installer):
             _clear()
@@ -161,7 +185,7 @@ def launch(installer, *, wizard=False):
         with _lock():
             mode, download = install_mode(), _load()
             allowed = (interrupted_installer(mode) == (installer.version, installer.sha256) if wizard
-                       else newer(installer.version))
+                       else _applicable(installer))
             if not mode or not allowed or download is None or download.installer != installer or not _intact(installer):
                 logger.warning("没有可以启动的安装包，或者它已经被换过")
                 return False

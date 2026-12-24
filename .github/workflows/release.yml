@@ -55,9 +55,11 @@ jobs:
     timeout-minutes: 15
     permissions:
       actions: read
+      contents: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Find the CI run that built this commit
         id: find
         env:
@@ -98,12 +100,7 @@ jobs:
         id: verify
         if: steps.download.outcome == 'success'
         continue-on-error: true
-        working-directory: dist/installer
-        run: |
-          setup="OpenPictureStudio-${GITHUB_REF_NAME#v}-setup.exe"
-          ls -l
-          [ "$(ls | wc -l)" -eq 2 ] && [ -f "$setup" ] && [ -f "$setup.sha256" ]
-          sha256sum --check --strict "$setup.sha256"
+        run: python3 tools/check_installers.py dist/installer "--version=${GITHUB_REF_NAME#v}"
       - name: Keep installer for this release
         id: upload
         if: steps.verify.outcome == 'success'
@@ -113,6 +110,7 @@ jobs:
           path: |
             dist/installer/*.exe
             dist/installer/*.sha256
+            dist/installer/*-install-manifest.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -213,16 +211,8 @@ jobs:
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - name: Install Inno Setup
         run: choco install innosetup --version=6.7.1 --allow-downgrade --force --no-progress -y
-      - name: Build installer
-        run: ./build.ps1 -SkipNativeBuild
-      - name: Verify installer checksum
-        run: |
-          $installers = @(Get-ChildItem dist/installer -Filter '*-setup.exe' -File)
-          if ($installers.Count -ne 1) { throw "Expected one installer" }
-          $installer = $installers[0]
-          $expected = ((Get-Content -LiteralPath "$($installer.FullName).sha256" -Raw) -split '\s+')[0]
-          $actual = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Installer checksum mismatch" }
+      # 上一个正式版附了安装清单时，另做一个只含改动文件的更新包
+      - uses: ./.github/actions/build-installer
       - name: Upload installer
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -231,6 +221,7 @@ jobs:
           path: |
             dist/installer/*.exe
             dist/installer/*.sha256
+            dist/installer/*-install-manifest.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -243,6 +234,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download installer
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -253,13 +245,8 @@ jobs:
         env:
           APP_VERSION: ${{ needs.check.outputs.app-version }}
         run: |
-          $installers = @(Get-ChildItem dist/installer -Filter '*-setup.exe' -File)
-          if ($installers.Count -ne 1) { throw "Expected one installer" }
-          $installer = $installers[0]
-          if ($installer.Name -ne "OpenPictureStudio-$env:APP_VERSION-setup.exe") { throw "Unexpected installer $($installer.Name)" }
-          $expected = ((Get-Content -LiteralPath "$($installer.FullName).sha256" -Raw) -split '\s+')[0]
-          $actual = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Installer checksum mismatch" }
+          python tools/check_installers.py dist/installer "--version=$env:APP_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}

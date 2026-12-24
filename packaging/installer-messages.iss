@@ -122,6 +122,14 @@ en.OpsAskRepair=%1 program file(s) are damaged or modified, for example:%n%2%n%n
 zh_CN.OpsAskRepair=发现 %1 个程序文件已损坏或被改动，例如：%n%2%n%n是否改用全面覆盖更新替换这些文件？
 fr.OpsAskRepair=%1 fichier(s) du programme sont endommagés ou modifiés, par exemple :%n%2%n%nPasser à la Mise à jour complète pour les remplacer ?
 
+en.OpsUpdateBase=This update package only installs over OpenPictureStudio %1. Use the full installer instead. No files have been changed.
+zh_CN.OpsUpdateBase=这个更新包只能装在 OpenPictureStudio %1 上。请改用完整安装包。没有改动任何文件。
+fr.OpsUpdateBase=Ce paquet de mise à jour ne s'installe que sur OpenPictureStudio %1. Utilisez plutôt le programme d'installation complet. Aucun fichier n'a été modifié.
+
+en.OpsUpdateFile=This program file is missing or has been changed, so the update package cannot be used. Use the full installer instead. No files have been changed: %1
+zh_CN.OpsUpdateFile=这个程序文件缺失或已被改动，不能使用更新包。请改用完整安装包。没有改动任何文件：%1
+fr.OpsUpdateFile=Ce fichier du programme est absent ou a été modifié : le paquet de mise à jour ne peut pas être utilisé. Utilisez plutôt le programme d'installation complet. Aucun fichier n'a été modifié : %1
+
 en.OpsRepairDeclined=Installation stopped. No program files have been changed.
 zh_CN.OpsRepairDeclined=已停止安装。程序文件没有改动。
 fr.OpsRepairDeclined=Installation arrêtée. Aucun fichier du programme n'a été modifié.

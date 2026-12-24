@@ -2581,6 +2581,7 @@
   "update.cancel.keep": "Keep downloading",
   "update.installed": "Updated to {version}",
   "update.incomplete": "The update did not finish. Click “Restart and update” again to open the full installer.",
+  "update.package_refused": "The update package could not be installed, and the program is unchanged. The next update will download the full installer.",
   "update.changed": "The downloaded installer is now version {version}. To update, click “Restart and update” again.",
   "update.available": "New version {version}",
   "update.last_checked": "Last checked: {time}",

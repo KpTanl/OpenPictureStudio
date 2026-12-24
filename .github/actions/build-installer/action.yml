@@ -1,0 +1,25 @@
+name: Build installer
+description: Build the installer, and an update package when the latest release published its file list.
+runs:
+  using: composite
+  steps:
+    - name: Get the file list of the latest release
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        $latest = gh release list --json tagName,isLatest --jq '.[] | select(.isLatest).tagName'
+        if ($LASTEXITCODE -ne 0) { throw "Cannot read the releases" }
+        if (-not $latest) { exit 0 }
+        $names = @(gh release view $latest --json assets --jq '.assets[].name')
+        if ($LASTEXITCODE -ne 0) { throw "Cannot read release $latest" }
+        if ($names -like '*-install-manifest.txt') {
+          $manifest = Join-Path $env:RUNNER_TEMP 'base-manifest.txt'
+          gh release download $latest --pattern '*-install-manifest.txt' --output $manifest --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Cannot download the file list of $latest" }
+          "OPS_BASE_MANIFEST=$manifest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        }
+    - name: Build
+      shell: pwsh
+      run: ./build.ps1 -SkipNativeBuild -BaseManifest "$env:OPS_BASE_MANIFEST"

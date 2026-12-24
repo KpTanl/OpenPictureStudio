@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import http.client
 import json
@@ -48,15 +48,18 @@ def release_page(version):
 
 @dataclass(frozen=True)
 class Installer:
-    """一个正式版的安装包；sha256 是 GitHub 收到文件时自己算的。"""
+    """一个正式版的安装包；sha256 是 GitHub 收到文件时自己算的。
+
+    base 不为空时是更新包：只带与 base 这一版不同的文件，只能装在它上面。"""
 
     version: str
     size: int
     sha256: str
+    base: str = ""
 
     @property
     def name(self):
-        return f"{APP_NAME}-{self.version}-setup.exe"
+        return f"{APP_NAME}-{self.version}-" + (f"update-from-{self.base}.exe" if self.base else "setup.exe")
 
     @property
     def url(self):
@@ -114,8 +117,10 @@ def query_version(is_cancelled):
         return version
 
 
-def find_installer(version, is_cancelled):
-    """这个版本的安装包。发布信息里有一项和预期不同，就当作无效结果。"""
+def find_installer(version, is_cancelled, *, full=False):
+    """这个版本的安装包：有能装在当前版本上的更新包就用它，full 时只要完整安装包。
+
+    发布信息里有一项和预期不同，就当作无效结果。"""
     if not newer(version):
         raise ValueError("update.error.version")
     with _open(_RELEASE_API + version, is_cancelled, accept="application/vnd.github+json") as response:
@@ -124,15 +129,17 @@ def find_installer(version, is_cancelled):
             raise ValueError("update.error.response")
         try:
             release = json.loads(body)
-            name = Installer(version, 0, "").name
-            files = [asset for asset in release["assets"] if asset["name"] == name]
-            if release["tag_name"] != "v" + version or release["draft"] or release["prerelease"] or len(files) != 1:
+            files = {asset["name"]: asset for asset in release["assets"]}
+            choices = [Installer(version, 0, "", base) for base in (("",) if full else (APP_VERSION, ""))]
+            installer = next((choice for choice in choices if choice.name in files), None)
+            if release["tag_name"] != "v" + version or release["draft"] or release["prerelease"] or installer is None:
                 raise ValueError("update.error.unavailable")
-            digest, size = _DIGEST.fullmatch(files[0]["digest"]), files[0]["size"]
+            file = files[installer.name]
+            digest, size = _DIGEST.fullmatch(file["digest"]), file["size"]
             if digest is None or type(size) is not int or not _MIB <= size <= 512 * _MIB:
                 raise ValueError("update.error.response")
-            installer = Installer(version, size, digest[1])
-            if files[0]["browser_download_url"] != installer.url:
+            installer = replace(installer, size=size, sha256=digest[1])
+            if file["browser_download_url"] != installer.url:
                 raise ValueError("update.error.response")
             return installer
         except (KeyError, TypeError) as error:

@@ -105,7 +105,11 @@ Installed builds check for a new version at startup, then every hour while runni
 
 Your settings, data folders, AI models, and projects are kept. If the program is installed for all users, Windows asks for administrator permission.
 
-The installer comes from this repository's GitHub Releases. Its SHA256 is checked before installing, and the file is deleted if it does not match. If an update does not finish, click **Restart and update** again to open the setup wizard, where you can choose the update mode.
+From 0.18.5 on, moving to the next version downloads only an **update package**. It holds just the files that differ between the two versions, so it is much smaller than the full installer. If you skipped a few versions, or the update package could not be installed, the program downloads the full installer instead.
+
+All files come from this repository's GitHub Releases. Their SHA256 is checked before installing, and a file is deleted if it does not match. If a full installer does not finish, click **Restart and update** again to open the setup wizard, where you can choose the update mode.
+
+> **To install by hand, use `setup.exe`:** On the release page, a file with `update-from` in its name is an update package. It only installs over the version in its name. If the version is different, or a program file is missing or has been changed, it stops, asks you to use the full installer, and changes nothing.
 
 Checking and downloading connect only to GitHub and send the app version and standard HTTP headers.
 

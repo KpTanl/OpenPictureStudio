@@ -2581,6 +2581,7 @@
   "update.cancel.keep": "继续下载",
   "update.installed": "已更新到 {version}",
   "update.incomplete": "更新没有完成。再点“重启并更新”会打开完整的安装向导。",
+  "update.package_refused": "更新包没有装上，程序没有改动。再次更新时会下载完整安装包。",
   "update.changed": "下载好的安装包已经换成 {version}。要更新，请再点一次“重启并更新”。",
   "update.available": "新版本 {version}",
   "update.last_checked": "上次检查：{time}",

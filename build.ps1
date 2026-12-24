@@ -12,15 +12,20 @@
     Usage (from repo root):
         powershell -ExecutionPolicy Bypass -File build.ps1
 
+    -BaseManifest <file>  the install-manifest.txt published with the previous release. Also builds the small
+                          update package that only installs over that release.
+
     Output:
         dist\OpenPictureStudio\                                  portable program folder
         dist\installer\OpenPictureStudio-<ver>-setup.exe         installer
+        dist\installer\OpenPictureStudio-<ver>-update-from-<previous>.exe
+        dist\installer\OpenPictureStudio-<ver>-install-manifest.txt
 
     NOTE: kept ASCII-only on purpose. Windows PowerShell 5.1 decodes BOM-less
     scripts with the system ANSI codepage, so non-ASCII text here breaks parsing.
 #>
 
-param([switch]$SkipNativeBuild)
+param([switch]$SkipNativeBuild, [string]$BaseManifest)
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = $PSScriptRoot
@@ -58,6 +63,8 @@ function Assert-SourceCandidate {
 if ($LASTEXITCODE -ne 0) {
     throw "Build environment incomplete. Run: .venv\Scripts\python.exe -m pip install -r requirements-build.lock.txt"
 }
+
+if ($BaseManifest) { $BaseManifest = (Resolve-Path -LiteralPath $BaseManifest).Path }
 
 # --- 4. Locate Inno Setup ISCC.exe ----------------------------------------
 $IsccCandidates = @(
@@ -156,11 +163,28 @@ Assert-SourceCandidate
 $Setup = Join-Path $RepoRoot "dist\installer\OpenPictureStudio-$AppVersion-setup.exe"
 if (-not (Test-Path $Setup)) { throw "Installer not produced: $Setup" }
 
-$SizeMB = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
-$InstallerHash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$Setup.sha256", "$InstallerHash  $([IO.Path]::GetFileName($Setup))`n", [Text.UTF8Encoding]::new($false))
+# --- 9. Update package ------------------------------------------------------
+$Installers = @($Setup)
+if ($BaseManifest) {
+    Write-Step "Collecting files that differ from the previous release..."
+    $UpdateFrom = & $Python -B tools\update_package.py $ProgramDir $BaseManifest dist\update
+    if ($LASTEXITCODE -ne 0) { throw "Update package failed" }
+    if ($UpdateFrom) {
+        & $Iscc "/DAppVersion=$AppVersion" "/DRepoRoot=$RepoRoot" "/DUpdateFrom=$UpdateFrom" (Join-Path $RepoRoot "packaging\OpenPictureStudio.iss")
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed for the update package" }
+        $Installers += Join-Path $RepoRoot "dist\installer\OpenPictureStudio-$AppVersion-update-from-$UpdateFrom.exe"
+        Assert-SourceCandidate
+    } else {
+        Write-Host "No update package: the previous release is not older than $AppVersion"
+    }
+}
+Copy-Item -LiteralPath (Join-Path $ProgramDir "install-manifest.txt") (Join-Path $RepoRoot "dist\installer\OpenPictureStudio-$AppVersion-install-manifest.txt")
+
+foreach ($File in $Installers) {
+    $Digest = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$File.sha256", "$Digest  $([IO.Path]::GetFileName($File))`n", [Text.UTF8Encoding]::new($false))
+}
 Write-Step "Done"
-Write-Host "Installer: $Setup" -ForegroundColor Green
-Write-Host "Size:      $SizeMB MiB" -ForegroundColor Green
-Write-Host "SHA256:    $InstallerHash"
+& $Python -B tools\check_installers.py dist\installer "--version=$AppVersion"
+if ($LASTEXITCODE -ne 0) { throw "Installer check failed" }
 Write-Host "Installer build complete." -ForegroundColor Green

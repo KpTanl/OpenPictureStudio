@@ -59,12 +59,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 > **Note:** `build.ps1` uses `.venv\Scripts\python.exe`, requires a clean Git working tree with all release sources committed, and wipes `build/` and `dist/` at start. Make sure local Cargo dependency sources are cached (`cargo fetch --locked`) before license collection runs.
 
-- **Build outputs:** The staged application folder is written to `dist/OpenPictureStudio/`, and the installer EXE plus `.exe.sha256` checksum are written to `dist/installer/`.
+- **Build outputs:** The staged application folder is written to `dist/OpenPictureStudio/`, and the installer EXE, its `.exe.sha256` checksum, and the install manifest are written to `dist/installer/`.
 - **Reusing native module:** Pass `-SkipNativeBuild` if `ops_accel.pyd` in the repository root is already compiled from the matching source.
+- **Update package:** Pass `-BaseManifest <install manifest of the previous release>` to also build an update package that holds only the changed files. Unchanged sources give identical files in every build, which keeps the package small.
 
 ## CI and Automated Releases
 
-GitHub Actions runs Python (`ruff`, `compileall`, `pytest`) and Rust (`clippy`, `cargo test`) checks alongside native module builds in parallel. Pushing a release tag builds the Windows installer and matching `.sha256` checksum assets from the public workflow and creates a Draft Release awaiting confirmation.
+GitHub Actions runs Python (`ruff`, `compileall`, `pytest`) and Rust (`clippy`, `cargo test`) checks alongside native module builds in parallel. Pushing a release tag builds the Windows installer, the update package, the install manifest, and matching `.sha256` checksum files from the public workflow and creates a Draft Release awaiting confirmation.
 
 ## Related Documentation
 

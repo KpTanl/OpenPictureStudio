@@ -68,13 +68,13 @@ jobs:
                 artifact=$(gh api "$api/runs/$id/artifacts?per_page=100" \
                   --jq '[.artifacts[] | select((.expired | not) and (.name | startswith("native-module-"))) | .id] | max // empty') || artifact=""
                 [ -n "$artifact" ] || continue
-                if [ -z "$(git diff --name-only "$sha" "$GITHUB_SHA" -- native .github/actions .github/workflows/ci.yml requirements-build.lock.txt)" ]; then
+                if [ -z "$(git diff --name-only "$sha" "$GITHUB_SHA" -- native .github/actions/setup-build .github/workflows/ci.yml requirements-build.lock.txt)" ]; then
                   native_run=$id
                   native_artifact=$artifact
                   echo "::notice::Native module unchanged since $sha; taking it from run $id"
                 fi
                 changed=$(git diff --name-only -I'^APP_VERSION = ' "$sha" "$GITHUB_SHA" -- . \
-                  ':!*.md' ':!site' ':!packaging' ':!build.ps1' ':!.github/workflows/pages.yml')
+                  ':!*.md' ':!site' ':!packaging' ':!build.ps1' ':!.github/actions/build-installer' ':!.github/workflows/pages.yml')
                 if [ -z "$changed" ]; then
                   code=false
                   echo "::notice::Program code unchanged since $sha; only packaging runs"
@@ -252,16 +252,8 @@ jobs:
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - name: Install Inno Setup
         run: choco install innosetup --version=6.7.1 --allow-downgrade --force --no-progress -y
-      - name: Build installer
-        run: ./build.ps1 -SkipNativeBuild
-      - name: Verify installer checksum
-        run: |
-          $installers = @(Get-ChildItem dist/installer -Filter '*-setup.exe' -File)
-          if ($installers.Count -ne 1) { throw "Expected one installer" }
-          $installer = $installers[0]
-          $expected = ((Get-Content -LiteralPath "$($installer.FullName).sha256" -Raw) -split '\s+')[0]
-          $actual = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "Installer checksum mismatch" }
+      # 上一个正式版附了安装清单时，另做一个只含改动文件的更新包
+      - uses: ./.github/actions/build-installer
       - name: Upload installer
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -270,5 +262,6 @@ jobs:
           path: |
             dist/installer/*.exe
             dist/installer/*.sha256
+            dist/installer/*-install-manifest.txt
           if-no-files-found: error
           retention-days: 7

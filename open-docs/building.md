@@ -59,12 +59,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 > **注意**：`build.ps1` 固定调用仓库根目录 `.venv\Scripts\python.exe`，要求所有发行源码已提交且工作区干净，并在开始时清理 `build/` 与 `dist/` 目录。执行许可证收集前需确保本地 Cargo 依赖源码已就位（可执行 `cargo fetch --locked`）。
 
-- **产物输出**：完整程序目录位于 `dist/OpenPictureStudio/`，安装包及同名 `.exe.sha256` 位于 `dist/installer/`。
+- **产物输出**：完整程序目录位于 `dist/OpenPictureStudio/`，安装包、同名 `.exe.sha256` 和安装清单位于 `dist/installer/`。
 - **跳过原生重编**：确认原生扩展已匹配当前源码时，可附加 `-SkipNativeBuild` 复用根目录 `ops_accel.pyd`。
+- **更新包**：附加 `-BaseManifest <上一版的安装清单>` 时，另外生成只含改动文件的更新包。没有改动的源码每次打包得到相同的文件，更新包才能小。
 
 ## CI 与自动构建
 
-仓库通过 GitHub Actions 并行执行 Python（`ruff`、`compileall`、`pytest`）与 Rust（`clippy`、`cargo test`）检查及原生模块编译；推送版本标签时，自动构建 Windows 正式安装包与 `.sha256` 校验文件并创建草稿发行版（Draft Release）待确认发布，所有发行资产均由公开工作流直接产出。
+仓库通过 GitHub Actions 并行执行 Python（`ruff`、`compileall`、`pytest`）与 Rust（`clippy`、`cargo test`）检查及原生模块编译；推送版本标签时，自动构建 Windows 正式安装包、更新包、安装清单与 `.sha256` 校验文件并创建草稿发行版（Draft Release）待确认发布，所有发行资产均由公开工作流直接产出。
 
 ## 相关文档
 

@@ -11,7 +11,7 @@ from threading import Event
 from PySide6.QtCore import QObject, Signal
 
 from ...application import update_install
-from ...application.github_release import Installer, find_installer, newer
+from ...application.github_release import Installer, newer
 from ...utils.app_info import APP_VERSION
 from ...utils.installation import install_mode
 from .ui_thread_relay import UiThreadRelay
@@ -103,7 +103,7 @@ class UpdateInstallRunner(QObject):
             self.notice.emit(notice, APP_VERSION if installer is None else installer.version)
 
     def look_up(self, version):
-        self._start(lambda cancelled: find_installer(version, cancelled.is_set), self._found, status="looking")
+        self._start(lambda cancelled: update_install.find(version, cancelled.is_set), self._found, status="looking")
 
     def _found(self, installer):
         self._set(status="idle")

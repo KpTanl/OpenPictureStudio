@@ -2581,6 +2581,7 @@
   "update.cancel.keep": "Continuer",
   "update.installed": "Mise à jour vers la {version} effectuée",
   "update.incomplete": "La mise à jour n’a pas abouti. Cliquez de nouveau sur « Redémarrer et mettre à jour » pour ouvrir l’assistant d’installation complet.",
+  "update.package_refused": "Le paquet de mise à jour n’a pas pu être installé et le programme n’a pas changé. La prochaine mise à jour téléchargera le programme d’installation complet.",
   "update.changed": "L’installateur téléchargé est maintenant celui de la version {version}. Pour mettre à jour, cliquez de nouveau sur « Redémarrer et mettre à jour ».",
   "update.available": "Nouvelle version {version}",
   "update.last_checked": "Dernière recherche : {time}",

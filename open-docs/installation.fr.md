@@ -105,7 +105,11 @@ La version installée recherche une nouvelle version au démarrage, puis toutes 
 
 Vos paramètres, dossiers de données, modèles IA et projets sont conservés. Si le programme est installé pour tous les utilisateurs, Windows demande une autorisation d’administrateur.
 
-L’installateur provient des GitHub Releases de ce dépôt. Son SHA256 est vérifié avant l’installation et le fichier est supprimé s’il ne correspond pas. Si une mise à jour ne se termine pas, cliquez de nouveau sur **Redémarrer et mettre à jour** pour ouvrir l’assistant d’installation, où vous pouvez choisir le mode de mise à jour.
+À partir de la 0.18.5, le passage à la version suivante ne télécharge qu’un **paquet de mise à jour**. Il contient seulement les fichiers qui changent entre les deux versions et il est donc bien plus petit que l’installateur complet. Si vous avez sauté plusieurs versions, ou si le paquet n’a pas pu être installé, le programme télécharge l’installateur complet.
+
+Tous les fichiers proviennent des GitHub Releases de ce dépôt. Leur SHA256 est vérifié avant l’installation et un fichier est supprimé s’il ne correspond pas. Si l’installateur complet ne se termine pas, cliquez de nouveau sur **Redémarrer et mettre à jour** pour ouvrir l’assistant d’installation, où vous pouvez choisir le mode de mise à jour.
+
+> **Pour installer à la main, utilisez `setup.exe` :** sur la page de la version, un fichier dont le nom contient `update-from` est un paquet de mise à jour. Il ne s’installe que sur la version indiquée dans son nom. Si la version est différente, ou si un fichier du programme est absent ou modifié, il s’arrête, demande d’utiliser l’installateur complet et ne change rien.
 
 La recherche et le téléchargement se connectent uniquement à GitHub et n’envoient que la version de l’application et les en-têtes HTTP standards.
 

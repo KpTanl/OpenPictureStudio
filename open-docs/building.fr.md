@@ -59,12 +59,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 > **Remarque :** `build.ps1` utilise `.venv\Scripts\python.exe`, exige un dépôt Git propre avec toutes les sources validées, et supprime `build/` et `dist/` au démarrage. Assurez-vous que les sources Cargo locales sont en cache (`cargo fetch --locked`) avant la collecte des licences.
 
-- **Fichiers générés :** le dossier d’application complet est produit dans `dist/OpenPictureStudio/`, et l’installateur EXE avec son fichier `.exe.sha256` dans `dist/installer/`.
+- **Fichiers générés :** le dossier d’application complet est produit dans `dist/OpenPictureStudio/`, et l’installateur EXE, son fichier `.exe.sha256` et le manifeste d’installation dans `dist/installer/`.
 - **Réutiliser le module natif :** ajoutez `-SkipNativeBuild` lorsque `ops_accel.pyd` à la racine correspond déjà exactement aux sources.
+- **Paquet de mise à jour :** ajoutez `-BaseManifest <manifeste d’installation de la version précédente>` pour produire aussi un paquet qui ne contient que les fichiers modifiés. Des sources inchangées donnent des fichiers identiques à chaque build, ce qui garde le paquet petit.
 
 ## Intégration continue et builds automatisés
 
-GitHub Actions exécute en parallèle les vérifications Python (`ruff`, `compileall`, `pytest`) et Rust (`clippy`, `cargo test`) ainsi que la compilation du module natif. L’envoi d’une étiquette de version produit l’installateur Windows et son fichier `.sha256` via le workflow public, puis crée une version brouillon (Draft Release) en attente de publication.
+GitHub Actions exécute en parallèle les vérifications Python (`ruff`, `compileall`, `pytest`) et Rust (`clippy`, `cargo test`) ainsi que la compilation du module natif. L’envoi d’une étiquette de version produit l’installateur Windows, le paquet de mise à jour, le manifeste d’installation et les fichiers `.sha256` via le workflow public, puis crée une version brouillon (Draft Release) en attente de publication.
 
 ## Documentation associée
 

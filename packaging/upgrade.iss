@@ -22,6 +22,9 @@ type
 var
   OldFiles, NewFiles: TProgramFiles;
   OldLines, NewLines: TArrayOfString;
+#ifdef UpdateFrom
+  BaseLines: TArrayOfString;
+#endif
   OldVersion, RecoveryTarget, SetupHash, RegisteredVersion, PreflightVersion, Uninstaller, ConfirmedDowngrade, FirstMismatch: String;
   MaintenanceHandle: THandle;
   Repairing, Prepared, Completed, LegacyRegistrationOnly, RepairSelected, BaselineFromPackage, RebuildUninstallLog, ReopenProgram: Boolean;
@@ -596,8 +599,8 @@ begin
     CheckPlain(ExpandConstant('{app}\') + PendingName);
     if not LoadStringsFromFile(ExpandConstant('{app}\') + PendingName, Lines) then Fail('OpsRecoveryRead');
     if GetArrayLength(Lines) < 5 then Fail('OpsRecoveryDamaged');
-    if (Lines[0] <> 'OPS-PENDING' + #9 + '1')
-        or ((Lines[1] <> RecoveryTarget) and (Lines[1] <> RecoveryTarget + #9 + SetupHash))
+    { The full installer and the update package of one version share the manifest, so either can finish the job. }
+    if (Lines[0] <> 'OPS-PENDING' + #9 + '1') or (Pos(RecoveryTarget + #9, Lines[1] + #9) <> 1)
         or (Lines[2] <> 'mode' + #9 + Mode) or (CompareText(Lines[3], 'root' + #9 + NormalPath(ExpandConstant('{app}'))) <> 0)
         or (Lines[4] <> 'phase' + #9 + 'installing') then
       Fail('OpsRecoveryMismatch');
@@ -784,6 +787,27 @@ begin
   ModePage.Values[1] := True;
 end;
 
+#ifdef UpdateFrom
+{ An update package carries only what differs from {#UpdateFrom}, so everything else has to be in place already. }
+procedure CheckUpdateBase;
+begin
+  ExtractTemporaryFile('base-manifest.txt');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\base-manifest.txt'), BaseLines) then Fail('OpsManifestReadNew');
+  if not SameLines(OldLines, BaseLines) then FailWith('OpsUpdateBase', '{#UpdateFrom}');
+end;
+
+procedure CheckUpdateFiles;
+var I, Index: Integer;
+begin
+  if Mismatches > 0 then FailWith('OpsUpdateFile', FirstMismatch);
+  for I := 0 to GetArrayLength(NewFiles) - 1 do if Kept[I] = 0 then begin
+    Index := FindProgramFile(OldFiles, NewFiles[I].Name);
+    if Index >= 0 then
+      if CompareText(OldFiles[Index].Hash, NewFiles[I].Hash) = 0 then FailWith('OpsUpdateFile', NewFiles[I].Name);
+  end;
+end;
+#endif
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Version, Failure: String;
 begin
@@ -806,6 +830,9 @@ begin
     if Version <> '{#AppVersion}' then Fail('OpsVersionMismatch');
     ReadBaseline;
     ReopenProgram := SwitchGiven('/OPSUPDATE');
+#ifdef UpdateFrom
+    CheckUpdateBase;
+#endif
     RebuildUninstallLog := (Uninstaller <> '') and not UninstallLogUsable;
     if (RegisteredVersion = '') and not Repairing then RepairSelected := False;
     SetArrayLength(Kept, GetArrayLength(NewFiles));
@@ -821,9 +848,13 @@ begin
     if Failure <> '' then RaiseException(Failure);
     FirstRoundFiles := FilesSeen;
     Stage('checked ' + IntToStr(FilesSeen) + ' files, ' + IntToStr(Mismatches) + ' differ');
+#ifdef UpdateFrom
+    CheckUpdateFiles;
+#else
     if Mismatches > 0 then ConfirmRepair;
     { Full update writes every file again, so nothing counts as already in place. }
     if RepairSelected then ReleaseKept;
+#endif
     if (RegisteredVersion <> '') and (CompareVersions(RegisteredVersion, '{#AppVersion}') > 0) then begin
       if WizardSilent then Fail('OpsSilentDowngrade');
       if ConfirmedDowngrade <> RegisteredVersion then begin
@@ -930,7 +961,9 @@ begin
   ModePage := CreateInputOptionPage(wpSelectTasks, CustomMessage('OpsModeTitle'), CustomMessage('OpsModeDescription'), CustomMessage('OpsModePrompt'), True, False);
   ModePage.Add(CustomMessage('OpsModeStandard'));
   ModePage.Add(CustomMessage('OpsModeRepair'));
+#ifndef UpdateFrom
   RepairSelected := SwitchGiven('/REPAIR');
+#endif
   ModePage.Values[0] := not RepairSelected;
   ModePage.Values[1] := RepairSelected;
   CreateRunningPage(ModePage.ID);
@@ -940,7 +973,11 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
+#ifdef UpdateFrom
+  if PageID = ModePage.ID then Result := True;
+#else
   if PageID = ModePage.ID then Result := not ExistingInstallation;
+#endif
   if PageID = RunningPage.ID then Result := WizardSilent or not ProgramRunning;
 end;
 

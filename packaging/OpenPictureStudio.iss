@@ -2,6 +2,8 @@
 ; Invoked by build.ps1, which passes:
 ;   /DAppVersion=<x.y.z>   the version read from src/utils/app_info.py
 ;   /DRepoRoot=<abs path>  the repository root (so all paths below are root-relative)
+;   /DUpdateFrom=<x.y.z>   optional: build the update package that only installs over that version, from the
+;                          files tools/update_package.py collected in dist\update
 ;
 ; Manual run example:
 ;   "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" ^
@@ -58,7 +60,11 @@ RestartApplications=no
 
 SourceDir={#RepoRoot}
 OutputDir=dist\installer
+#ifdef UpdateFrom
+OutputBaseFilename={#AppName}-{#AppVersion}{#PackageSuffix}-update-from-{#UpdateFrom}
+#else
 OutputBaseFilename={#AppName}-{#AppVersion}{#PackageSuffix}-setup
+#endif
 SetupIconFile=resources\icons\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName} {#AppVersion}{#BuildSuffix}
@@ -85,6 +91,11 @@ Name: "{app}"; Flags: uninsalwaysuninstall
 
 [Files]
 ; The manifest stays first: extracting from a solid archive decompresses everything stored before the file.
+#ifdef UpdateFrom
+Source: "dist\update\install-manifest.txt"; Flags: dontcopy
+Source: "dist\update\base-manifest.txt"; Flags: dontcopy
+Source: "dist\update\files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
+#else
 Source: "dist\OpenPictureStudio\install-manifest.txt"; Flags: dontcopy
 ; Our own modules and resources change in every release and come next, for the same reason. The rest of the
 ; PyInstaller onedir output follows. Empty folders stay out of {app}: the manifest lists only files, so the next
@@ -92,6 +103,7 @@ Source: "dist\OpenPictureStudio\install-manifest.txt"; Flags: dontcopy
 Source: "dist\OpenPictureStudio\_internal\src\*"; DestDir: "{app}\_internal\src"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
 Source: "dist\OpenPictureStudio\_internal\resources\*"; DestDir: "{app}\_internal\resources"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
 Source: "dist\OpenPictureStudio\*"; DestDir: "{app}"; Excludes: "install-manifest.txt,\_internal\src,\_internal\resources"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
+#endif
 
 [InstallDelete]
 ; The uninstall shortcut is named in the installer's language, and Setup never removes a renamed entry.

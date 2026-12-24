@@ -68,8 +68,9 @@ a = Analysis(
     runtime_hooks=[],
     excludes=excludes,
     noarchive=False,
+    # 我们的代码单独放在 _internal 里：依赖没变时程序本体逐字节不变，更新包只带改过的文件
     # img2pdf 是 LGPL：以 .py 文件交付，用户可以替换
-    module_collection_mode={"img2pdf": "py", "PySide6": "py", "shiboken6": "py"},
+    module_collection_mode={"src": "pyc", "resources": "pyc", "img2pdf": "py", "PySide6": "py", "shiboken6": "py"},
 )
 
 
@@ -93,8 +94,16 @@ def _keep_native_file(entry):
     return True
 
 
+def _keep_data_file(entry):
+    """numba 的编译缓存每次打包都不同；resources 里的 .py 已经以 .pyc 收进来。"""
+    path = entry[0].replace("\\", "/")
+    if path.endswith((".nbi", ".nbc")):
+        return False
+    return not (path.startswith("resources/") and (path.endswith(".py") or "/__pycache__/" in path))
+
+
 a.binaries = [entry for entry in a.binaries if _keep_native_file(entry)]
-a.datas = [entry for entry in a.datas if _keep_native_file(entry)]
+a.datas = [entry for entry in a.datas if _keep_native_file(entry) and _keep_data_file(entry)]
 
 # 实际打包清单，供 tools/collect_licenses.py 归属组件；含本机路径，只留在构建目录
 _toc_path = os.path.join(SPECPATH, "build", "bundle_toc.json")

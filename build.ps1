@@ -115,6 +115,9 @@ if ($SkipNativeBuild) {
 
 # --- 6. PyInstaller --------------------------------------------------------
 Write-Step "Running PyInstaller (first run is slow)..."
+# Unchanged inputs must give unchanged files, so that an update package only carries what changed.
+$env:PYTHONHASHSEED = "0"
+$env:SOURCE_DATE_EPOCH = "1767225600"
 & $Python -m PyInstaller --noconfirm --clean OpenPictureStudio.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 

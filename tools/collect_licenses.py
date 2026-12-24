@@ -221,7 +221,8 @@ class Collector:
                 return "project"
             if relative.startswith("resources/icons/ui/"):
                 return "tabler-icons"
-            if relative.split("/")[0] in ("src", "resources", "main.py"):
+            # The spec delivers our modules as .pyc files, which PyInstaller compiles into its work directory.
+            if relative.split("/")[0] in ("src", "resources", "main.py") or "/localpycs/" in relative:
                 return "project"
             return None
         if path.startswith(self.base + os.sep):

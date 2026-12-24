@@ -86,11 +86,12 @@ Name: "{app}"; Flags: uninsalwaysuninstall
 [Files]
 ; The manifest stays first: extracting from a solid archive decompresses everything stored before the file.
 Source: "dist\OpenPictureStudio\install-manifest.txt"; Flags: dontcopy
-; Files that change in every release come next, for the same reason. The program and its own modules follow in the
-; whole PyInstaller onedir output, before the dependency folders. Empty folders stay out of {app}: the manifest
-; lists only files, so the next upgrade would reject them as unknown directories.
+; Our own modules and resources change in every release and come next, for the same reason. The rest of the
+; PyInstaller onedir output follows. Empty folders stay out of {app}: the manifest lists only files, so the next
+; upgrade would reject them as unknown directories.
+Source: "dist\OpenPictureStudio\_internal\src\*"; DestDir: "{app}\_internal\src"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
 Source: "dist\OpenPictureStudio\_internal\resources\*"; DestDir: "{app}\_internal\resources"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
-Source: "dist\OpenPictureStudio\*"; DestDir: "{app}"; Excludes: "install-manifest.txt,\_internal\resources"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
+Source: "dist\OpenPictureStudio\*"; DestDir: "{app}"; Excludes: "install-manifest.txt,\_internal\src,\_internal\resources"; Flags: ignoreversion recursesubdirs; Check: ShouldInstallFile
 
 [InstallDelete]
 ; The uninstall shortcut is named in the installer's language, and Setup never removes a renamed entry.

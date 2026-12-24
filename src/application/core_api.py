@@ -15,7 +15,7 @@ from functools import wraps
 from contextlib import contextmanager, nullcontext
 from threading import RLock
 from time import monotonic
-from typing import Callable, Optional
+from typing import Optional
 
 from ..core.contracts import RenderSource, SourceBinding, RevisionRef, WorkflowGraph
 from ..core.contracts.artifact import LINEAR_ARTIFACT
@@ -26,8 +26,6 @@ from .result_types import CoreOperationError, CoreResult, ErrorCode, SourceChang
 from ..core.contracts.result import memory_error_key
 from .project_requests import ProjectSaveSnapshot, record_project_stage
 from .services import (
-    CommitPolicy,
-    CommitResult,
     DisplayFrame,
     DetailDisplay,
     ExportRequest,
@@ -37,7 +35,6 @@ from .services import (
     PreviewResult,
     PreviewService,
     ProjectSession,
-    CommitService,
     hash_file,
 )
 from ..core.project import ProjectDocument, ProjectStore
@@ -64,11 +61,8 @@ class CoreAPI:
         self,
         engine: Optional[ImageEngineAdapter] = None,
         *,
-        artifact_dir: str | None = None,
         preview_service: PreviewService | None = None,
-        commit_service: CommitService | None = None,
         export_service: ExportService | None = None,
-        autosave_projects: bool = True,
         pixel_cache_max_bytes: int = 512 * 1024 * 1024,
         pixel_cache_max_items: int = 4,
         tool_runtime=None,
@@ -79,7 +73,6 @@ class CoreAPI:
         runtime_query=None,
     ):
         self._lock = RLock()
-        self._autosave_projects = autosave_projects
         self._preview_tokens = {}
         self._preview_generations = {}
         self._engine = engine or ImageEngineAdapter()
@@ -88,7 +81,7 @@ class CoreAPI:
                                        source_cache_items=pixel_cache_max_items))
         from .tool_runtime import ToolRuntime
         supplied = [getattr(service, "runtime", None) for service in
-                    (preview_service, commit_service, export_service) if service is not None]
+                    (preview_service, export_service) if service is not None]
         self.tools = tool_runtime or next((runtime for runtime in supplied if runtime is not None), None) or ToolRuntime(
             self._engine, execution_threads=self.image_sources.policy.operator_threads,
             compute_budget=self.image_sources.compute, model_service=model_service,
@@ -101,7 +94,6 @@ class CoreAPI:
             raise ValueError("应用服务必须共享同一工具运行环境")
         self._preview_service = preview_service or PreviewService(self._engine, runtime=self.tools,
             display_parallelism=self.image_sources.policy.operator_threads)
-        self._commit_service = commit_service or CommitService(self._engine, artifact_dir, runtime=self.tools)
         from .output_writer import OutputWriter
         self._export_service = export_service or ExportService(self._engine, runtime=self.tools, writer=output_writer or OutputWriter())
 
@@ -476,7 +468,7 @@ class CoreAPI:
             prepared.close()
             raise
 
-    def _publish_project(self, session_id, staged, reservation, *, revision_id=None, saved_version=None):
+    def _publish_project(self, session_id, staged, reservation):
         from pathlib import Path
         prepared, history, version = staged
         if prepared.target != reservation[0] or Path(prepared.target).resolve() != reservation[0]:
@@ -489,9 +481,7 @@ class CoreAPI:
         self._project_versions[session_id] = version
         self._history[session_id] = history
         session = self._sessions[session_id]
-        self._project_saved_versions[session_id] = session.state_version if saved_version is None else saved_version
-        if revision_id is not None:
-            self._pointer[session_id] = next(i for i, item in enumerate(history) if item.revision_id == revision_id)
+        self._project_saved_versions[session_id] = session.state_version
         session.current_revision = history[self._pointer[session_id]]
 
     @synchronized
@@ -653,28 +643,6 @@ class CoreAPI:
             if loaded is not None:
                 loaded.close()
             return CoreResult.from_exception(exc, code=ErrorCode.INVALID_INPUT, message_key="error.project.invalid")
-
-    def load_project(self, path: str, *, source_path: str | None = None,
-                     cancellation=None) -> CoreResult[ProjectDocument]:
-        from .output_writer import OperationCancellation
-        cancellation = cancellation or OperationCancellation()
-        result = self._load_project_snapshot(path, source_path, cancellation.is_cancelled)
-        if not result.success:
-            return result
-        loaded = result.data
-        try:
-            with self._export_service.writer.publication(None, cancellation.publication) as valid:
-                if not valid:
-                    return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                ProjectStore().publish_load(loaded)
-                cancellation.mark_published()
-            return CoreResult.ok(loaded.document)
-        except ProjectChangedError:
-            return CoreResult.fail(ErrorCode.PROJECT_CHANGED, "error.project.changed")
-        except Exception as exc:
-            return CoreResult.from_exception(exc, code=ErrorCode.INVALID_INPUT, message_key="error.project.invalid")
-        finally:
-            loaded.close()
 
     def open_project(self, path: str, *, source_path: str | None = None,
                      cancellation=None, request=None) -> CoreResult[ProjectSession]:
@@ -961,7 +929,7 @@ class CoreAPI:
         return CoreResult.ok(copy.deepcopy(self._workflows[session_id][revision.revision_id]))
 
     # ------------------------------------------------------------------
-    # Preview / Commit / Export
+    # Preview / Edit / Export
     # ------------------------------------------------------------------
     @synchronized
     def edit_workflow(self, session_id, workflow, *, label="adjust", edit_group: str | None = None,
@@ -1418,158 +1386,6 @@ class CoreAPI:
         stat = os.stat(path)
         return stat.st_size, stat.st_mtime_ns, stat.st_ino
 
-    def commit(self, session_id: str, workflow: WorkflowGraph, policy=CommitPolicy.PROJECT, *, label="",
-               expected_state=None, is_cancelled: Callable[[], bool] | None = None,
-               cancellation=None) -> CoreResult[CommitResult]:
-        with self._lock:
-            self._edit_groups.pop(session_id, None)
-            project_path = self._project_paths.get(session_id) if self._autosave_projects else None
-        try:
-            reservation_context = self._export_service.writer.reserve(project_path) if project_path else nullcontext(None)
-            with reservation_context as reservation:
-                return self._commit(session_id, workflow, policy, label=label, expected_state=expected_state,
-                                    is_cancelled=is_cancelled, cancellation=cancellation,
-                                    project_reservation=reservation)
-        except Exception as exc:
-            return CoreResult.from_exception(exc, code=ErrorCode.ARTIFACT_WRITE_FAILED,
-                                             message_key="error.commit.failed")
-
-    def _commit(self, session_id, workflow, policy, *, label, expected_state, is_cancelled,
-                cancellation, project_reservation):
-        from .output_writer import OperationCancellation
-        cancellation = cancellation or OperationCancellation()
-        ready = self.ensure_source_ready(session_id, expected_state=expected_state,
-            is_cancelled=lambda: cancellation.is_cancelled() or bool(is_cancelled and is_cancelled()))
-        if not ready.success:
-            return ready
-        checked = self.validate_workflow(workflow)
-        if not checked.success:
-            return checked
-        tool_snapshot = self.tools.snapshot()
-        with self._lock:
-            self._edit_groups.pop(session_id, None)
-            captured = self._operation_source(session_id, expected_state)
-        if not captured.success:
-            return captured
-        session, state = captured.data
-        workflow = copy.deepcopy(workflow)
-        current = self._check_project_execution(session_id, is_cancelled=cancellation.is_cancelled)
-        if not current.success:
-            return current
-        with self._lock:
-            project_path = self._project_paths.get(session_id)
-            project_hash = self._project_hashes.get(session_id)
-        if self._autosave_projects and project_path and (
-            project_reservation is None or str(project_reservation[0]) != project_path
-        ):
-            return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-
-        def session_current():
-            return (self._sessions.get(session_id) is session
-                    and session.state_version == state.state_version
-                    and self._project_paths.get(session_id) == project_path
-                    and self._project_hashes.get(session_id) == project_hash)
-
-        def cancelled():
-            if (project_reservation is not None
-                    and not self._export_service.writer.is_current(project_reservation)):
-                return True
-            with self._lock:
-                return (not session_current()
-                        or tool_snapshot.is_cancelled() or cancellation.is_cancelled()
-                        or bool(is_cancelled and is_cancelled()))
-
-        try:
-            source_stamp = self._source_stamp(state.active_source.path)
-        except OSError:
-            return CoreResult.fail(ErrorCode.SOURCE_NOT_FOUND, "error.source.not_found")
-        pixels = self._operation_pixels(state.active_source, cancelled)
-        if not pixels.success:
-            return pixels
-        try:
-            with pixels.data as lease:
-                with self.image_sources.compute.request_context(cancelled, priority=1):
-                    if cancelled():
-                        return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                    result = self._commit_service.commit(
-                        lease.value, state.active_source, workflow, policy=policy,
-                        parent=state.current_revision, label=label, is_cancelled=cancelled,
-                    )
-        except CancelledError:
-            return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-        except MemoryError as memory_error:
-            return CoreResult.fail(ErrorCode.DECODE_FAILED, memory_error_key(memory_error))
-        if not result.success:
-            return result
-        published = False
-        staged = None
-        try:
-            committed = result.data
-            parent = state.current_revision
-            if cancelled():
-                return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-            with self._lock:
-                if not session_current():
-                    return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                if self._autosave_projects and project_path:
-                    doc = self._project_document(session_id)
-                    doc.schema_version = max(2, doc.schema_version)
-                    doc.current_revision = committed.revision.revision_id
-                    doc.revisions.append(committed.revision.to_dict())
-                    doc.workflows[committed.revision.revision_id] = workflow.to_dict()
-                    doc.draft = workflow.to_dict()
-                    if parent:
-                        doc.redo_targets[parent.revision_id] = committed.revision.revision_id
-            if self._autosave_projects and project_path:
-                staged = self._prepare_project(project_path, doc, expected_hash=project_hash,
-                                               is_cancelled=cancelled)
-
-            @contextmanager
-            def publication():
-                with self._lock, self.tools.publication(tool_snapshot) as current, cancellation.publication() as active:
-                    yield (current and active and session_current()
-                           and not bool(is_cancelled and is_cancelled()))
-
-            with self._export_service.writer.publication(project_reservation, publication) as valid:
-                if not valid:
-                    return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                if self._source_stamp(state.active_source.path) != source_stamp:
-                    return CoreResult.fail(ErrorCode.SOURCE_CHANGED, "error.source.changed")
-                if staged is not None:
-                    self._publish_project(session_id, staged, project_reservation,
-                                          revision_id=committed.revision.revision_id,
-                                          saved_version=state.state_version + 1)
-                    committed.revision = staged[1][-1]
-                else:
-                    self._history[session_id].append(committed.revision)
-                self._workflows[session_id][committed.revision.revision_id] = copy.deepcopy(workflow)
-                if parent:
-                    self._redo_targets[session_id][parent.revision_id] = committed.revision.revision_id
-                self._pointer[session_id] = len(self._history[session_id]) - 1
-                session.current_revision = committed.revision
-                session.draft_workflow = copy.deepcopy(workflow)
-                session.state_version += 1
-                session.preview_state = {}
-                original_artifact = committed.artifact
-                committed.artifact = session.current_revision.artifact_refs[0]
-                cancellation.mark_published()
-                published = True
-            if staged is not None:
-                self._commit_service.discard(original_artifact)
-            return result
-        except CancelledError:
-            return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-        except ProjectChangedError:
-            return CoreResult.fail(ErrorCode.PROJECT_CHANGED, "error.project.changed")
-        except Exception as exc:
-            return CoreResult.from_exception(exc, code=ErrorCode.ARTIFACT_WRITE_FAILED,
-                                             message_key="error.commit.failed")
-        finally:
-            if staged is not None:
-                staged[0].close()
-            if not published:
-                self._commit_service.discard(result.data.artifact)
-
     def _export_target_allowed(self, session_id, target, allow_source_overwrite):
         from pathlib import Path
         session = self._sessions[session_id]
@@ -1887,130 +1703,75 @@ class CoreAPI:
     # ------------------------------------------------------------------
     # History
     # ------------------------------------------------------------------
+    @synchronized
     def undo(self, session_id: str) -> CoreResult[RevisionRef]:
-        with self._lock:
-            self._edit_groups.pop(session_id, None)
-            session = self._sessions.get(session_id)
-            if session is None:
-                return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
-            current = session.current_revision
-            if current is None or current.parent_id is None:
-                return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.history.no_undo")
-            version, parent = session.state_version, current.parent_id
-        return self._checkout(session_id, parent, expected_state=version, keep_redo_path=True)
+        self._edit_groups.pop(session_id, None)
+        session = self._sessions.get(session_id)
+        if session is None:
+            return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
+        current = session.current_revision
+        if current is None or current.parent_id is None:
+            return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.history.no_undo")
+        return self.checkout(session_id, current.parent_id, keep_redo_path=True)
 
+    @synchronized
     def redo(self, session_id: str) -> CoreResult[RevisionRef]:
-        with self._lock:
-            self._edit_groups.pop(session_id, None)
-            session = self._sessions.get(session_id)
-            if session is None:
-                return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
-            current = session.current_revision
-            target = self._redo_targets[session_id].get(current.revision_id) if current else None
-            if target is None:
-                return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.history.no_redo")
-            version = session.state_version
-        return self._checkout(session_id, target, expected_state=version)
+        self._edit_groups.pop(session_id, None)
+        session = self._sessions.get(session_id)
+        if session is None:
+            return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
+        current = session.current_revision
+        target = self._redo_targets[session_id].get(current.revision_id) if current else None
+        if target is None:
+            return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.history.no_redo")
+        return self.checkout(session_id, target)
 
+    @synchronized
     def checkout(self, session_id: str, revision_id: str, *, expected_state=None,
                  cancellation=None, keep_redo_path=False) -> CoreResult[RevisionRef]:
         """把当前修订移到指定修订。
 
         ``keep_redo_path`` 为真且目标是当前修订的祖先时，沿途各步记为重做目标，效果等同连续撤销。
         """
-        return self._checkout(session_id, revision_id, expected_state=expected_state,
-                              cancellation=cancellation, keep_redo_path=keep_redo_path)
-
-    def _checkout(self, session_id, revision_id, *, expected_state=None, cancellation=None, keep_redo_path=False):
-        with self._lock:
-            if session_id in self._relocation_owners:
-                return CoreResult.fail(ErrorCode.CANCELLED, "library.busy")
-        from .output_writer import OperationCancellation
-        cancellation = cancellation or OperationCancellation()
-        with self._lock:
-            self._edit_groups.pop(session_id, None)
-            session = self._sessions.get(session_id)
-            if session is None:
-                return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
-            if not self.source_access_guard(session.active_source.path):
-                return CoreResult.fail(ErrorCode.CANCELLED, "library.recovery_required")
-            if expected_state is not None and session.state_version != expected_state:
-                return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-            index = next((i for i, r in enumerate(self._history[session_id]) if r.revision_id == revision_id), None)
-            if index is None:
-                return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.revision.not_found",
-                                       details={"revision_id": revision_id})
-            version = session.state_version
-            workflow = copy.deepcopy(self._workflows[session_id][revision_id])
-            redo_path = {}
-            if keep_redo_path:
-                parents = {item.revision_id: item.parent_id for item in self._history[session_id]}
-                cursor = session.current_revision.revision_id
-                while cursor != revision_id:
-                    parent = parents.get(cursor)
-                    if parent is None:
-                        # 目标不在当前修订的祖先里
-                        redo_path = {}
-                        break
-                    redo_path[parent] = cursor
-                    cursor = parent
-            project_path = self._project_paths.get(session_id)
-            project_hash = self._project_hashes.get(session_id)
-            doc = self._project_document(session_id) if self._autosave_projects and project_path else None
-        if doc is not None:
-            doc.current_revision = revision_id
-            doc.draft = workflow.to_dict()
-            doc.redo_targets.update(redo_path)
-        staged = None
-        writer = self._export_service.writer
-        try:
-            with writer.reserve(project_path) if doc is not None else nullcontext(None) as reservation:
-                def current():
-                    return (self._sessions.get(session_id) is session and session.state_version == version
-                            and self._project_paths.get(session_id) == project_path
-                            and self._project_hashes.get(session_id) == project_hash)
-
-                def cancelled():
-                    if cancellation.is_cancelled() or (reservation is not None and not writer.is_current(reservation)):
-                        return True
-                    with self._lock:
-                        return not current()
-
-                if cancelled():
-                    return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                if doc is not None:
-                    staged = self._prepare_project(project_path, doc, expected_hash=project_hash,
-                                                   is_cancelled=cancelled)
-
-                @contextmanager
-                def publication():
-                    with self._lock, cancellation.publication() as active:
-                        yield active and current()
-
-                with writer.publication(reservation, publication) as valid:
-                    if not valid:
-                        return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                    if staged is not None:
-                        self._publish_project(session_id, staged, reservation, revision_id=revision_id,
-                                              saved_version=version + 1)
-                    self._pointer[session_id] = index
-                    session.current_revision = self._history[session_id][index]
-                    session.draft_workflow = workflow
-                    session.preview_state = {}
-                    self._redo_targets[session_id].update(redo_path)
-                    session.state_version += 1
-                    cancellation.mark_published()
-                    return CoreResult.ok(copy.deepcopy(session.current_revision))
-        except CancelledError:
+        if session_id in self._relocation_owners:
+            return CoreResult.fail(ErrorCode.CANCELLED, "library.busy")
+        self._edit_groups.pop(session_id, None)
+        session = self._sessions.get(session_id)
+        if session is None:
+            return CoreResult.fail(ErrorCode.SESSION_NOT_FOUND, "error.session.not_found")
+        if not self.source_access_guard(session.active_source.path):
+            return CoreResult.fail(ErrorCode.CANCELLED, "library.recovery_required")
+        if expected_state is not None and session.state_version != expected_state:
             return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-        except ProjectChangedError:
-            return CoreResult.fail(ErrorCode.PROJECT_CHANGED, "error.project.changed")
-        except Exception as exc:
-            return CoreResult.from_exception(exc, code=ErrorCode.ARTIFACT_WRITE_FAILED,
-                                             message_key="error.project.save_failed")
-        finally:
-            if staged is not None:
-                staged[0].close()
+        history = self._history[session_id]
+        index = next((i for i, r in enumerate(history) if r.revision_id == revision_id), None)
+        if index is None:
+            return CoreResult.fail(ErrorCode.REVISION_NOT_FOUND, "error.revision.not_found",
+                                   details={"revision_id": revision_id})
+        redo_path = {}
+        if keep_redo_path:
+            parents = {item.revision_id: item.parent_id for item in history}
+            cursor = session.current_revision.revision_id
+            while cursor != revision_id:
+                parent = parents.get(cursor)
+                if parent is None:
+                    # 目标不在当前修订的祖先里
+                    redo_path = {}
+                    break
+                redo_path[parent] = cursor
+                cursor = parent
+        with cancellation.publication() if cancellation is not None else nullcontext(True) as active:
+            if not active:
+                return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
+            self._pointer[session_id] = index
+            session.current_revision = history[index]
+            session.draft_workflow = copy.deepcopy(self._workflows[session_id][revision_id])
+            session.preview_state = {}
+            self._redo_targets[session_id].update(redo_path)
+            session.state_version += 1
+            if cancellation is not None:
+                cancellation.mark_published()
+            return CoreResult.ok(copy.deepcopy(session.current_revision))
 
     # ------------------------------------------------------------------
     # Internals

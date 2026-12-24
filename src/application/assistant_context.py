@@ -5,7 +5,7 @@ import json
 import re
 
 from .assistant_models import IMAGE_SOURCES, AssistantContext, AssistantModel
-from .assistant_tools import agent_functions, current_values, instructions as tool_instructions, lock_summary
+from .assistant_tools import agent_functions, current_values, lock_summary
 from .assistant_references import reference_context, reference_text
 from .photo_analysis import analysis_summary
 from .assistant_images import estimate_tokens, image_capability, image_token_estimate, preview_size
@@ -22,17 +22,10 @@ def safe_parameters(value):
     return value
 
 
-# 工具不可用的原因写给模型看；键由宿主或照片分析给出。
-UNAVAILABLE_REASONS = {
-    "disabled": "the tool is turned off in this app",
-    "resources": "its face model or component is not installed",
-    "no_face": "no face was detected in this photo",
-    "read_only": "the photo is read-only",
-}
-
-
 def available_tools(photo: AssistantContext | None, faces: bool | None) -> tuple[tuple[str, ...], dict]:
-    """本轮开放给 AI 的工具与其余工具不可用的原因。美颜需要工具就绪，且没有确认画面里没有人脸。"""
+    """本轮开放给 AI 的工具与其余工具不可用的原因。美颜需要工具就绪，且没有确认画面里没有人脸。
+
+    原因键：disabled 工具已关闭，resources 缺人脸模型或组件，no_face 照片里没有人脸。"""
     if photo is None:
         return ("color",), {}
     reason = photo.tools.get("beauty", "disabled")
@@ -76,12 +69,9 @@ class AssistantContextBuilder:
     def build(self, messages: list[dict], preferences: dict, model: AssistantModel,
               photo: AssistantContext | None, *, language: str, mode: str, summary: dict | None = None,
               image_attached: bool = False, image_count: int = 1, analysis: dict | None = None, faces: bool | None = None,
-              review: dict | None = None, reference: dict | None = None, variants=(), long_term_preferences=(),
+              reference: dict | None = None, variants=(), long_term_preferences=(),
               saved_styles=0, image_info=None, observations=(), locks=()) -> dict:
-        """review：循环调整的自查轮，含 round、max_rounds、goal（用户最初的要求）与 applied（上一轮写入的分组取值）。"""
         selection = preferences["context"]
-        if mode == "edit" and photo is None:
-            raise ValueError("AI_PHOTO_REQUIRED")
         if selection["image"] and (photo is None and not reference or not model.image_input):
             raise ValueError("AI_IMAGE_UNSUPPORTED" if photo else "AI_PHOTO_REQUIRED")
         instructions = (
@@ -100,7 +90,7 @@ class AssistantContextBuilder:
             "tone and comparable face rectangles, which include hair and background. Overlap does not establish semantic similarity. "
             "Sparse current parameters omit neutral curves and zero mixer components; omitted items are neutral. "
         )
-        available, unavailable = available_tools(photo, faces)
+        available, _unavailable = available_tools(photo, faces)
         if photo is not None and "beauty" in available:
             instructions += ("Beauty uses the detail-preserving algorithm: smoothing reduces mid-frequency variation; "
                              "brightening adds low-frequency luminance; sharpening affects only eyes, eyebrows and lips. "
@@ -110,7 +100,6 @@ class AssistantContextBuilder:
         if long_term_preferences:
             instructions += ("User-confirmed long-term photography preferences; the current request takes priority: "
                              + json.dumps([item["text"] for item in long_term_preferences], ensure_ascii=False) + ". ")
-        reasons = {tool: UNAVAILABLE_REASONS.get(reason, reason) for tool, reason in unavailable.items()}
         functions = agent_functions(mode, photo, available, enabled=model.tool_calling,
                                     reference=bool(reference and selection.get("analysis", True))) if mode in ("agent", "plan") else []
         if mode in ("agent", "plan"):
@@ -162,18 +151,6 @@ class AssistantContextBuilder:
                 instructions += "Planning is read-only. Inspect and explain a plan without changing the photo. "
             if not model.tool_calling:
                 instructions += "Tool calling is not enabled for this model. Answer conversationally and explain that editing requires a model configured for tool calling. "
-        elif mode == "edit":
-            instructions += tool_instructions(available, reasons, review=review is not None)
-            if review is not None:
-                instructions += (
-                    "This is self-review round " + str(review["round"]) + " of at most " + str(review["max_rounds"]) + ". "
-                    "Your previous adjustments have been applied and are included in the current editing state. "
-                    "The latest user turn shows the result"
-                    + (" as labeled before and current images" if image_attached else " without images")
-                    + ". Compare it with the user's goal. If the result already meets the goal, set done to true and "
-                    "return empty adjustments. A missing image or an inability to assess the goal is not success. "
-                    "Otherwise set done to false and return only the parameters to change "
-                    "from the current editing state. ")
         else:
             instructions += "Respond conversationally. Do not return an executable editing proposal. "
         items = []
@@ -187,7 +164,7 @@ class AssistantContextBuilder:
         if preferences.get("selected_style"):
             context_data["selected_style"] = preferences["selected_style"]
         if photo is not None:
-            if selection["color"] or mode in ("edit", "agent"):
+            if selection["color"] or mode == "agent":
                 context_data["current_adjustments"] = {tool: current_values(photo, tool) for tool in
                                                        ((*available, "filter") if mode in ("agent", "plan") else available)}
                 items.append({"kind": "color", "version": photo.state_version})
@@ -200,25 +177,13 @@ class AssistantContextBuilder:
                     {"tool": node.node_type, "version": node.version, "parameters": safe_parameters(node.params)}
                     for node in photo.workflow.nodes]
                 items.append({"kind": "workflow", "version": photo.state_version})
-            if analysis and selection.get("analysis", True) and mode in ("plan", "edit", "agent"):
+            if analysis and selection.get("analysis", True) and mode in ("plan", "agent"):
                 context_data["photo_analysis"] = analysis_summary(analysis)
                 items.append({"kind": "analysis", "version": photo.state_version})
-            if review is not None:
-                context_data["self_review"] = {"round": review["round"], "max_rounds": review["max_rounds"],
-                                               "user_goal": review["goal"],
-                                               "applied_adjustments": review["applied"],
-                                               "before_adjustments": review.get("before_adjustments", {}),
-                                               "previous_summary": review.get("previous_summary", ""),
-                                               "image_order": review.get("image_roles", [])}
-                if selection.get("analysis", True) and review.get("before_statistics"):
-                    context_data["self_review"]["before_statistics"] = analysis_summary(review["before_statistics"])
-                items.append({"kind": "review", "round": review["round"]})
             if image_attached:
-                items.append({"kind": "image", "source": "result" if review is not None else selection["image_source"],
+                items.append({"kind": "image", "source": selection["image_source"],
                               "longest_edge": IMAGE_SOURCES.get(selection["image_source"], IMAGE_SOURCES["current"])[0],
                               "count": image_count, "version": photo.state_version})
-                if review is None and image_count > 1 and mode == "edit":
-                    context_data["image_order"] = ["current", "current_face"][:image_count]
         requirements = selection.get("requirements", "").strip()
         if selection["requirements_enabled"] and requirements:
             context_data["requirements"] = requirements
@@ -241,25 +206,17 @@ class AssistantContextBuilder:
             covered = set(summary["covered"])
             items.append({"kind": "summary", "count": len(covered)})
         if selection["history"]:
-            latest_runs = {message["run_id"]: message["id"] for message in selected[:-1]
-                           if message.get("run_id") and message["role"] == "assistant"}
             for index, message in enumerate(selected[:-1]):
                 if message["id"] in covered:
-                    continue
-                if review and message.get("run_id") == review.get("run_id"):
-                    continue
-                if mode == "edit" and message.get("run_id") and (
-                        message["role"] == "user" or latest_runs.get(message["run_id"]) != message["id"]):
                     continue
                 if message["role"] == "assistant" and message["status"] != "completed":
                     continue
                 following = selected[index + 1]
                 if message["role"] == "user" and following["role"] == "assistant" and following["status"] != "completed":
                     continue
-                compact = mode == "edit" and bool(message.get("run_id"))
-                information = history_image_evidence(message) if mode != "edit" else []
-                history.append({"role": message["role"], "content": message["text"] if compact else message.get("raw") or message["text"],
-                                "protocol_items": [] if compact else copy.deepcopy(message.get("protocol_items", ())),
+                information = history_image_evidence(message)
+                history.append({"role": message["role"], "content": message.get("raw") or message["text"],
+                                "protocol_items": copy.deepcopy(message.get("protocol_items", ())),
                                 "model_id": message.get("configuration", {}).get("model", {}).get("id", ""),
                                 "model_name": message.get("configuration", {}).get("model", {}).get("model", ""),
                                 "connection": copy.deepcopy(message.get("configuration", {}).get("connection", {})),
@@ -313,6 +270,6 @@ class AssistantContextBuilder:
                 "window": model.context_window,
                 "reserved_tokens": reserve, "omitted_messages": omitted,
                 "photo": photo.identity() if photo else None, "data": context_data,
-                "tools": available, "functions": functions, "review": review is not None,
+                "tools": available, "functions": functions,
                 "reference_context": reference_data, "reference_tokens": reference_tokens,
                 "history_ids": [item["id"] for item in history]}

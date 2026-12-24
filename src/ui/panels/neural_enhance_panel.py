@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from resources.styles.theme_variables import SPACING_SM, px
 from .base_tool_panel import BaseToolPanel
-from .manual_preview import ManualPreviewState
+from .manual_preview import ManualPreviewMixin, ManualPreviewState
 from ...application.enhancement_panel_state import EnhancementPanelQuery
 from ...core.tools.enhancement import ENHANCE_PARAMETERS, ENHANCE_START_STRENGTHS
 from ..widgets.apple_menu import AppleDropDown
@@ -26,7 +26,7 @@ def _gigabytes(size: int) -> str:
     return f"{size / 1024 ** 3:.1f}"
 
 
-class AIEnhancePanel(BaseToolPanel):
+class AIEnhancePanel(ManualPreviewMixin, BaseToolPanel):
     """画质增强：先打开要做的处理并选模型，再点底部的“渲染预览”。
 
     面板只表达用户的选择并显示状态快照：哪项处理在做、各目标尺寸能否执行、模型是否就绪都取自
@@ -344,26 +344,6 @@ class AIEnhancePanel(BaseToolPanel):
         else:
             self.set_preview_state("processing")
             self.preview_panel_image()
-
-    def _emit_panel_preview(self, image):
-        super()._emit_panel_preview(image)
-        self.set_preview_state("updated")
-
-    def _cancel_processing(self):
-        if self.external_preview:
-            # 任务停下后由宿主报告 stopped，在此之前显示“正在取消”
-            self.set_preview_state("cancelling")
-            self.cancel_requested.emit()
-        else:
-            self.cancel_preview()
-            self.set_preview_state("cancelled")
-
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
 
     def reset(self):
         self._apply_params(self._default_model_params())

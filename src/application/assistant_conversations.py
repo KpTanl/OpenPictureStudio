@@ -1071,7 +1071,7 @@ class AssistantConversationService:
                 result["error"] = _error_code(exc, "AI_STORE_FAILED", "apply")
                 self._finish_run(run, "failed")
             self.emit("applied", {"conversation_id": run.conversation_id, "message_id": job["message"],
-                                  "photo": run.photo, "image": result["image"],
+                                  "photo": run.photo,
                                   "error": {"code": result["error"]} if result.get("error") else None})
             future = job.get("write_future")
             if future is not None and not future.done():
@@ -1110,8 +1110,8 @@ class AssistantConversationService:
         context = preferences["context"]
         mode = preferences["mode"]
         request = {"image_source": context["image_source"] if context["image"] else None,
-                   "analysis": photo is not None and mode in ("plan", "edit", "agent") and context.get("analysis", True),
-                   "faces": photo is not None and mode in ("edit", "agent", "plan") and not photo.tools.get("beauty", "disabled")}
+                   "analysis": photo is not None and mode in ("plan", "agent") and context.get("analysis", True),
+                   "faces": photo is not None and mode in ("agent", "plan") and not photo.tools.get("beauty", "disabled")}
         run = self.runs.get(job.get("run_id"))
         request["baseline"] = bool(run and run.looping and run.sends_image)
         request.update(run_id=run.id if run else "", goal_version=run.goal_version if run else 0)
@@ -1179,7 +1179,7 @@ class AssistantConversationService:
         message.update(status=status, error=error)
         if not (message.get("action") or {}).get("after_revision"):
             message["action"] = None
-        if not record["draft"] and status == "failed" and not job.get("review"):
+        if not record["draft"] and status == "failed":
             record["draft"] = record["messages"][job["user"]]["text"]
         try:
             self._record_request("agent.result", job, success=False, error=error["code"])

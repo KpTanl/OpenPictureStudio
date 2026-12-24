@@ -67,10 +67,6 @@ def is_onnxruntime_available() -> bool:
     return onnxruntime is not None
 
 
-def is_numpy_available() -> bool:
-    return np is not None
-
-
 def is_ai_model_available(model_path: Optional[str]) -> bool:
     """True only if ONNX runtime is importable and the model file exists."""
     if not model_path or not is_onnxruntime_available():

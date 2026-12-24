@@ -128,19 +128,21 @@ class AgentService:
             recorded = self._record("agent.commit.request", candidate_id=candidate_id)
             if not recorded.success:
                 return recorded
-            result = self._core.commit(sid, workflow, label=label, expected_state=base["state_version"],
-                                       is_cancelled=is_cancelled)
+            if is_cancelled is not None and is_cancelled():
+                result = CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
+            else:
+                result = self._core.edit_workflow(sid, workflow, label=label, expected_version=base["state_version"])
             with self._lock:
                 if result.success:
                     self._candidates.pop(candidate_id, None)
                     self._previewed.discard(candidate_id)
             recorded = self._record("agent.commit.result", candidate_id=candidate_id, success=result.success,
-                                    revision_id=result.data.revision.revision_id if result.success else None,
+                                    revision_id=result.data.current_revision.revision_id if result.success else None,
                                     error=None if result.success else result.error.code)
             if not recorded.success:
                 recorded.error.details["operation_applied"] = result.success
                 if result.success:
-                    recorded.error.details["revision_id"] = result.data.revision.revision_id
+                    recorded.error.details["revision_id"] = result.data.current_revision.revision_id
                 return recorded
             return result
         finally:

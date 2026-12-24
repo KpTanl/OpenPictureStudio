@@ -398,13 +398,6 @@ class FilterPanel(BaseToolPanel):
             return
         super()._publish_params(params, record_stash)
 
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
-
     def reset(self) -> None:
         self._apply_params(self._default_params())
 

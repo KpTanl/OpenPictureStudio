@@ -106,20 +106,7 @@ class BeautyDetector:
         faces = []
         for landmarks in result.face_landmarks:
             points = tuple((float(point.x), float(point.y)) for point in landmarks)
-            array = np.asarray(points, np.float32)
-            status = "ready"
-            if len(points) < 468 or not np.isfinite(array).all():
-                status = "insufficient_landmarks"
-            else:
-                pixels = array * size
-                _, distance = eye_geometry(pixels)
-                area = abs(cv2.contourArea(pixels[list(OVAL)].astype(np.float32)))
-                if distance < 8:
-                    status = "face_too_small"
-                elif (area < distance * distance * 0.1 or np.any(array.max(axis=0) <= 0)
-                      or np.any(array.min(axis=0) >= 1)):
-                    status = "insufficient_landmarks"
-            faces.append(FaceLandmarks(points, status))
+            faces.append(self._qualify(points, size))
         faces.sort(key=lambda face: (sum(p[0] for p in face.points) / max(1, len(face.points)),
                                      sum(p[1] for p in face.points) / max(1, len(face.points)),
                                      float(np.ptp(np.asarray(face.points), axis=0).prod()) if face.points else 0))

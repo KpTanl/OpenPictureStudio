@@ -1030,7 +1030,7 @@ class SettingsDialog(BaseDialog):
         lines.append(" · ".join(details))
         features = [name for name, passed in (
             ("source", bool(capabilities.get("source_inputs"))), ("geometry", capabilities.get("geometry")),
-            ("color", capabilities.get("color")), ("face", bool(capabilities.get("face_analysis")))) if passed]
+            ("color", capabilities.get("color"))) if passed]
         if any(route["ready"] and route["reference"].tool_id == "beauty" for route in capabilities.get("tools", ())):
             features.append("beauty")
         if capabilities.get("denoise"):

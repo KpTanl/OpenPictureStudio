@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QWidget
 from .base_tool_panel import BaseToolPanel
 from .canvas_result import ResultViewControl
 from .managed_model_panels import ManagedModelPanelMixin
-from ...application.tool_feature_readiness import READY
 from ...core.tools.id_photo import (BG_PRESETS, ID_PHOTO_RESOURCE_FEATURES, LAYOUT_SHEET,
                                     LAYOUT_SINGLE, MANAGED_ID_PHOTO_PARAMETERS, SHEET_SIZE, SIZE_PRESETS,
                                     id_photo_required_resources, normalized_rect, photo_bounds, refit_crop_rect,
@@ -83,7 +82,6 @@ class _IDPhotoControls(BaseToolPanel):
     TOOL_TITLE_DEFAULT = "ID Photo Maker"
 
     def __init__(self, image_path: str, parent: Optional[QWidget] = None, edit_state_store=None, **services):
-        self._original_image: Optional[Image.Image] = None
         self.overlay = IDPhotoOverlay()
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
         # 这一步的输入画面：宿主在调整状态下交付，自动对齐与没有框时的默认范围都按它算
@@ -476,13 +474,6 @@ class _IDPhotoControls(BaseToolPanel):
     # ------------------------------------------------------------------
     # 独立使用时的渲染
     # ------------------------------------------------------------------
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
-
     def _do_update_preview(self):
         self.preview_panel_image()
 
@@ -497,6 +488,7 @@ class IDPhotoPanel(ManagedModelPanelMixin, _IDPhotoControls):
     MODEL_CAPABILITY = "segmentation"
     RESOURCE_FEATURES = ID_PHOTO_RESOURCE_FEATURES
     MODEL_FEATURE = "ai"
+    BLOCKED_GROUP_KEY = "id_photo.bg_group"
     RESOURCE_REQUIREMENTS = staticmethod(id_photo_required_resources)
 
     # 下面几项在继承顺序上会被混入类的同名方法盖住，在这里接回面板自己的实现
@@ -516,12 +508,3 @@ class IDPhotoPanel(ManagedModelPanelMixin, _IDPhotoControls):
     def _model_status_changed(self):
         super()._model_status_changed()
         self._project_result()
-
-    def _blocked_reason(self) -> str:
-        if not self._model_needed():
-            return ""
-        state = self._readiness.states(self._params).get(self.MODEL_FEATURE, "model_missing")
-        if state == READY:
-            return ""
-        return self._tr("preview.blocked", group=self._tr("id_photo.bg_group"),
-                        reason=self._tr("tool_manager.state." + state))

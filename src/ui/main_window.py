@@ -116,7 +116,7 @@ class _StudioInitWorker(QRunnable):
         started = monotonic()
         try:
             from ..application.core_api import CoreAPI
-            core = CoreAPI(autosave_projects=False, output_writer=self.output_writer,
+            core = CoreAPI(output_writer=self.output_writer,
                            image_source_service=self.image_sources, inference_backend=self.inference,
                            runtime_query=self.runtime_query)
         except Exception as error:

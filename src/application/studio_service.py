@@ -24,7 +24,7 @@ def comparison_workflow(workflow):
 
 class StudioRenderService:
     def __init__(self, core=None, *, output_writer=None):
-        self.core = core or CoreAPI(autosave_projects=False, output_writer=output_writer)
+        self.core = core or CoreAPI(output_writer=output_writer)
 
     def render(self, session, **options):
         result = self._render(session, display=False, **options)

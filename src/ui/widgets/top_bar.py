@@ -262,9 +262,6 @@ class TopBar(QWidget):
         self._info_toggle.setChecked(checked)
         self._info_toggle.setEnabled(enabled)
 
-    def update_text(self) -> str:
-        return self._update_texts[0]
-
     def set_update(self, text: str, short: str = "", hint: str = "", closable: bool = True) -> None:
         """更新按钮的文字、放不下时的短文字与悬停提示，以及带不带 ×；空字符串收起提醒。"""
         self._update_texts = (text, short or text)

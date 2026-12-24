@@ -5,7 +5,6 @@ This module wraps the existing ``photo_engine`` as a stable capability
 It also provides the service objects that the Core API orchestrates:
 
     PreviewService  -> cancellable, low-resolution, no revision
-    CommitService   -> full quality, creates a revision + persisted artifact
     ExportService   -> reads a rendered result and performs external writes
 
 The module is intentionally Qt-free.
@@ -17,16 +16,14 @@ import hashlib
 import logging
 import os
 import time
-import uuid
 from concurrent.futures import CancelledError
-from contextlib import contextmanager, nullcontext, ExitStack
+from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from PIL import Image
 
-from ..core.contracts import ArtifactRef, RenderSource, SourceBinding, RevisionRef, WorkflowGraph
+from ..core.contracts import RenderSource, SourceBinding, RevisionRef, WorkflowGraph
 from ..core.contracts.artifact import LINEAR_ARTIFACT
 from ..core.contracts.image_display import PreviewDisplaySpec
 from ..core.contracts.execution import CPU_BACKEND_IDENTITY
@@ -43,7 +40,6 @@ from ..core.photo_engine import (
     _pil_from,
 )
 from ..core.workflow import WorkflowExecutor
-from ..core.artifact_store import ArtifactStore
 from ..utils.app_info import APP_VERSION
 from .result_types import CoreError, CoreResult, ErrorCode
 from ..core.contracts.result import memory_error_key
@@ -60,12 +56,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # DTOs
 # ---------------------------------------------------------------------------
-class CommitPolicy(str, Enum):
-    QUICK_EDIT = "quick_edit"
-    PROJECT = "project"
-    GENERATIVE = "generative"
-
-
 @dataclass
 class ProjectSession:
     """Runtime editing context. Rebuildable; never the persistent source of truth."""
@@ -216,13 +206,6 @@ class PreviewResult:
         detail = self.take_detail()
         if detail is not None:
             detail.close()
-
-
-@dataclass
-class CommitResult:
-    revision: RevisionRef
-    workflow_hash: str = ""
-    artifact: ArtifactRef | None = None
 
 
 @dataclass(frozen=True)
@@ -534,114 +517,6 @@ class PreviewService:
                 handle.close()
             if not retained and detail is not None:
                 detail.close()
-
-
-class CommitService:
-    """Full-quality rendering that persists an artifact and creates a revision."""
-
-    def __init__(
-        self,
-        engine: ImageEngineAdapter | None = None,
-        artifact_dir: str | None = None,
-        *, runtime=None,
-    ):
-        self._engine = engine or ImageEngineAdapter()
-        from .storage_workspaces import ManagedWorkspace
-        self._temporary_artifacts = ManagedWorkspace("artifacts") if artifact_dir is None else None
-        artifact_dir = self._temporary_artifacts.name if self._temporary_artifacts else artifact_dir
-        self._artifact_dir = artifact_dir
-        from .tool_runtime import ToolRuntime
-        self.runtime = runtime or ToolRuntime(self._engine)
-        self._artifact_store = ArtifactStore(artifact_dir) if artifact_dir else None
-
-    def commit(
-        self,
-        engine_source: EngineRenderSource,
-        source: RenderSource,
-        workflow: WorkflowGraph,
-        *,
-        policy: CommitPolicy = CommitPolicy.PROJECT,
-        parent: RevisionRef | None = None,
-        label: str = "",
-        is_cancelled: Callable[[], bool] | None = None,
-    ) -> CoreResult[CommitResult]:
-        from ..core.workflow.validator import validate
-        snapshot = self.runtime.snapshot()
-        validation = validate(workflow, snapshot.registry)
-        if not validation.success:
-            err = validation.error
-            assert err is not None
-            return CoreResult.fail(err.code, err.message_key, details=err.details)
-
-        stored = None
-        retained = False
-        cancelled = lambda: snapshot.is_cancelled() or bool(is_cancelled and is_cancelled())
-        try:
-            executed = self.runtime.execute_output(snapshot, engine_source, workflow, is_cancelled=cancelled, boundary="commit")
-            if not executed.success:
-                return executed  # type: ignore[return-value]
-            rendered = executed.data
-            import tempfile
-            from ..core.render_codec import write_linear, read_linear
-
-            estimated = 2 * (rendered.pixels.nbytes + (rendered.alpha.nbytes if rendered.alpha is not None else 0)) + 2 * 1024 ** 2
-            budget = self._temporary_artifacts.reserve(estimated) if self._temporary_artifacts else nullcontext()
-            with budget, tempfile.TemporaryDirectory(dir=self._artifact_dir, prefix="render-") as staging:
-                path = os.path.join(staging, "render.tiff")
-                with self.runtime.execution.operation("commit.encode", cancelled,
-                        memory_bytes=rendered.pixels.nbytes * 3):
-                    write_linear(rendered, path)
-                    read_linear(path)
-                if snapshot.is_cancelled() or (is_cancelled is not None and is_cancelled()):
-                    return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-                stored = self._artifact_store.put_file(path, media_type="image/tiff",
-                                                       kind=LINEAR_ARTIFACT, producer_node="render")
-
-            artifact = ArtifactRef(
-                hash=stored.hash,
-                kind=LINEAR_ARTIFACT,
-                media_type="image/tiff",
-                producer_node="render",
-                engine_version=self._engine.ENGINE_VERSION,
-                source_hash=source.file_hash,
-                color_context="linear_srgb",
-                path=stored.path,
-            )
-            revision = RevisionRef(
-                revision_id=uuid.uuid4().hex[:16],
-                parent_id=parent.revision_id if parent else None,
-                workflow_hash=workflow.workflow_hash(),
-                artifact_refs=(artifact,),
-                label=label or policy.value,
-            )
-            if snapshot.is_cancelled() or (is_cancelled is not None and is_cancelled()):
-                return CoreResult.fail(ErrorCode.CANCELLED, "error.cancelled")
-            retained = True
-            return CoreResult.ok(
-                CommitResult(
-                    revision=revision,
-                    workflow_hash=revision.workflow_hash,
-                    artifact=artifact,
-                )
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("CommitService.commit failed")
-            return CoreResult.from_exception(
-                exc,
-                code=ErrorCode.ARTIFACT_WRITE_FAILED,
-                message_key=str(exc) if str(exc).startswith("storage.") else "error.commit.failed",
-            )
-        finally:
-            if stored is not None and not retained:
-                self.discard(stored)
-
-    def discard(self, artifact):
-        if artifact is not None:
-            try:
-                self._artifact_store.discard_unpublished(artifact)
-            except OSError:
-                logger.exception("未能清理未发布的提交产物")
-
 
 
 class ExportService:

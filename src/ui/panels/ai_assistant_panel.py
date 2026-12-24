@@ -65,7 +65,7 @@ class AssistantWorker(QRunnable):
 class AIAssistantPanel(QWidget, ThemedI18nMixin):
     """AI 助手。调整模式下 AI 给出的调整立即写成历史里的一步，与手动编辑落在同一组工具参数上。"""
     render_requested = Signal()
-    committed = Signal(object)   # AI 写入了一步（带它渲染好的画面）或撤销、重做了 AI 的调整（None）
+    committed = Signal()   # AI 写入了一步，或撤销、重做了 AI 的调整
     commit_busy = Signal(bool)
     settings_requested = Signal()
     expanded_requested = Signal(bool)
@@ -403,9 +403,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         elif kind in ("variant_applied", "variant_apply_failed", "style_written", "style_write_failed"):
             if kind in ("variant_applied", "style_written"):
                 if value["conversation_id"] == self._identity and value["photo"].object_key == self._host.assistant_binding()[0]:
-                    self.committed.emit(value["image"])
-                elif value["image"] is not None:
-                    value["image"].close()
+                    self.committed.emit()
             if value["conversation_id"] == self._identity:
                 self._committing = False
                 self.commit_busy.emit(False)
@@ -429,9 +427,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
                     # 同步由宿主收到 committed 后完成
                     if (value["conversation_id"] == self._identity
                             and value["photo"].object_key == self._host.assistant_binding()[0]):
-                        self.committed.emit(value["image"])
-                    elif value["image"] is not None:
-                        value["image"].close()
+                        self.committed.emit()
                 else:
                     self.render_requested.emit()
                 self._committing = False
@@ -768,7 +764,7 @@ class AIAssistantPanel(QWidget, ThemedI18nMixin):
         if result.get("outcome"):
             self._runner.command("action", identity=job["conversation_id"], message_id=job["message_id"],
                                  fields={"outcome": result["outcome"]})
-            self.committed.emit(None)
+            self.committed.emit()
             if job.get("withdraw_message"):
                 self._runner.command("withdraw", identity=job["conversation_id"], message_id=job["withdraw_message"])
         self.commit_busy.emit(False)

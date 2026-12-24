@@ -2,7 +2,6 @@
 
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
@@ -10,7 +9,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QColorD
 
 from resources.styles.theme_variables import SPACING_SM, px
 from .base_tool_panel import BaseToolPanel
-from .manual_preview import ManualPreviewState
+from .manual_preview import ManualPreviewMixin, ManualPreviewState
 from ...core.tools.effects import BG_PARAMETERS
 from ..widgets.chip import ChipGroup
 from ..widgets.collapsible_card import CollapsibleCard
@@ -24,7 +23,7 @@ _MODES = ("ai", "color")
 _BACKGROUNDS = ("transparent", "white", "black")
 
 
-class BGRemovePanelBase(BaseToolPanel):
+class BGRemovePanelBase(ManualPreviewMixin, BaseToolPanel):
     """背景移除：选好方式、边缘与背景，再点底部的“渲染预览”。
 
     与画质增强一样是手动预览：改参数只记入本次编辑，不自动渲染；预览任务归宿主，面板发出
@@ -48,10 +47,6 @@ class BGRemovePanelBase(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
-        self._generation = 0
-        self._displayed_generation = -1
-
         self._color_target = (255, 255, 255)
         self._preview = ManualPreviewState()
         # 点了“渲染预览”、参数发布之后要接着请求渲染
@@ -68,7 +63,7 @@ class BGRemovePanelBase(BaseToolPanel):
         return BG_PARAMETERS.defaults(BG_PARAMETERS.version)
 
     def _load_source(self, path):
-        self.load_panel_source(path, None)
+        self.load_panel_source(path)
 
     def _restore_initial_params(self) -> None:
         defaults = self._default_params()
@@ -237,19 +232,6 @@ class BGRemovePanelBase(BaseToolPanel):
                 self.set_preview_state("processing")
                 self.preview_panel_image()
 
-    def _cancel_processing(self) -> None:
-        if self.external_preview:
-            # 任务停下后由宿主报告 stopped，在此之前显示“正在取消”
-            self.set_preview_state("cancelling")
-            self.cancel_requested.emit()
-        else:
-            self.cancel_preview()
-            self.set_preview_state("cancelled")
-
-    def _emit_panel_preview(self, image):
-        super()._emit_panel_preview(image)
-        self.set_preview_state("updated")
-
     def _processing_error(self, error):
         super()._processing_error(error)
         if not self.external_preview:
@@ -279,13 +261,6 @@ class BGRemovePanelBase(BaseToolPanel):
         self._project_color()
         self._bg_chips.set_current(self._params.get("bg_type", "transparent"))
         self._project_footer()
-
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
 
     def reset(self) -> None:
         self._apply_params(self._default_params())

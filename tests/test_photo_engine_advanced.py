@@ -189,8 +189,8 @@ def test_render_pipeline_with_color_mixer_and_mask():
 def test_brightness_and_sharpness_effects():
     """验证 brightness 与 sharpness 在 Pro 引擎下有效改变像素且不被 is_color_neutral 忽略。"""
     from PIL import Image
-    from src.core.photo_engine import apply_chain_v2
     from src.core.tools.color import is_color_neutral
+    from tests.support import apply_chain_v2
 
     assert not is_color_neutral({"brightness": 2.0})
     assert not is_color_neutral({"sharpness": 1.5})

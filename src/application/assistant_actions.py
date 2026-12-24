@@ -13,9 +13,7 @@ from .assistant_models import context_matches
 from .assistant_observation import frame_descriptor, geometry_identity
 
 
-# 历史里 AI 写入的步骤：单次调整，或循环调整的第 N 轮（后接轮次）。标签随项目保存，界面据此写说明。
-AI_LABEL = "ai.adjust"
-AI_ROUND_LABEL = "ai.round."
+# 历史里 AI 写入的步骤。标签随项目保存，界面据此写说明。
 AI_TOOL_LABEL = "ai.tool."
 logger = logging.getLogger(__name__)
 
@@ -33,7 +31,7 @@ class AssistantActionService:
 
     def apply(self, context, workflow, adjustments, *, label, conversation_id, message_id, request_id, model,
               is_cancelled, review=None, purpose=None, locks=()):
-        """把 AI 的一次调整写成历史里的一步，与手动编辑落在同一组工具参数上：建候选、渲染校验后提交。
+        """把 AI 的一次调整写成历史里的一步，与手动编辑落在同一组工具参数上：建候选、渲染校验后记下参数，画面由画布接着计算。
 
         context 是 AI 据以给出调整的编辑状态，提交时核对它仍是当前状态。review 不为 None 时（循环调整还要自查），
         顺带给出这一步结果的画面、局部图与照片分析；review 指定 image、analysis 与归一化 regions。
@@ -51,42 +49,36 @@ class AssistantActionService:
         if not proposed.success:
             raise ValueError(proposed.error.code)
         candidate = proposed.data["candidate_id"]
-        rendered = self.agent.preview(candidate, is_cancelled=is_cancelled)
+        rendered = self.agent.preview(candidate, max_dimension=ANALYSIS_EDGE, is_cancelled=is_cancelled)
         if not rendered.success or is_cancelled():
             self.agent.discard(candidate)
             if rendered.success:
                 rendered.data.close()
             raise ValueError("AI_CANCELLED" if is_cancelled() or not rendered.success and rendered.error.code == "CANCELLED"
                              else rendered.error.code)
-        committed = self.agent.commit(candidate, confirmed=True, is_cancelled=is_cancelled, label=label)
-        if not committed.success and not committed.error.details.get("operation_applied"):
-            self.agent.discard(candidate)
-            rendered.data.close()
-            raise ValueError("AI_CANCELLED" if committed.error.code == "CANCELLED" else committed.error.code)
-        result = {"revision_id": committed.data.revision.revision_id if committed.success
-                  else committed.error.details.get("revision_id", ""),
-                  "error": None if committed.success else committed.error.code,
-                  "image": rendered.data.image, "changes": adjustment_changes(context, adjustments),
-                  "before_workflow_hash": context.workflow.workflow_hash(), "after_workflow_hash": workflow.workflow_hash()}
-        state = self.core.get_session(context.session_id)
-        current = (state.success and state.data.current_revision.revision_id == result["revision_id"]
-                   and state.data.draft_workflow.workflow_hash() == workflow.workflow_hash())
-        if not current:
-            result["error"] = result["error"] or "AI_PHOTO_CHANGED"
-            rendered.data.close()
-            result["image"] = None
-        result["context"] = replace(with_adjustments(context, adjustments), workflow=workflow, revision_id=result["revision_id"],
-            state_version=state.data.state_version if current else context.state_version + 1)
-        if review is not None:
-            result["review"] = {"images": [], "analysis": None}
-            if current and not is_cancelled() and (review["image"] or review["analysis"]):
-                try:
-                    measured = self.core.preview(context.session_id, workflow, update_draft=False,
-                                                 max_dimension=ANALYSIS_EDGE, is_cancelled=is_cancelled)
-                    if not measured.success:
-                        raise ValueError(measured.error.code)
-                    regions = review.get("regions", ())
-                    with measured.data.image as image:
+        with rendered.data.image as image:
+            committed = self.agent.commit(candidate, confirmed=True, is_cancelled=is_cancelled, label=label)
+            if not committed.success and not committed.error.details.get("operation_applied"):
+                self.agent.discard(candidate)
+                raise ValueError("AI_CANCELLED" if committed.error.code == "CANCELLED" else committed.error.code)
+            result = {"revision_id": committed.data.current_revision.revision_id if committed.success
+                      else committed.error.details.get("revision_id", ""),
+                      "error": None if committed.success else committed.error.code,
+                      "changes": adjustment_changes(context, adjustments),
+                      "before_workflow_hash": context.workflow.workflow_hash(), "after_workflow_hash": workflow.workflow_hash()}
+            state = self.core.get_session(context.session_id)
+            current = (state.success and state.data.current_revision.revision_id == result["revision_id"]
+                       and state.data.draft_workflow.workflow_hash() == workflow.workflow_hash())
+            if not current:
+                result["error"] = result["error"] or "AI_PHOTO_CHANGED"
+            result["context"] = replace(with_adjustments(context, adjustments), workflow=workflow,
+                revision_id=result["revision_id"],
+                state_version=state.data.state_version if current else context.state_version + 1)
+            if review is not None:
+                result["review"] = {"images": [], "analysis": None}
+                if current and not is_cancelled() and (review["image"] or review["analysis"]):
+                    try:
+                        regions = review.get("regions", ())
                         sources = self.core.image_sources
                         with sources.resources.working_memory(ANALYSIS_WORKING_BYTES, is_cancelled), \
                                 sources.compute.borrow(is_cancelled, threads=1):
@@ -95,11 +87,11 @@ class AssistantActionService:
                                 "analysis": analyzed_photo(image, regions,
                                     identity=safe_parameters(result["context"].identity())) if review["analysis"] else None}
                             result["review"]["frames"] = [frame_descriptor(result["context"], workflow, "current",
-                                measured.data.full_size or image.size, geometry_identity(workflow, self.core.tools.descriptors()),
+                                rendered.data.full_size or image.size, geometry_identity(workflow, self.core.tools.descriptors()),
                                 run_id=review.get("run_id", ""), goal_version=review.get("goal_version", 0), regions=regions)]
-                except (ValueError, OSError, MemoryError, CancelledError):
-                    if not is_cancelled():
-                        result["error"] = result["error"] or "AI_IMAGE_UNAVAILABLE"
+                    except (ValueError, OSError, MemoryError, CancelledError):
+                        if not is_cancelled():
+                            result["error"] = result["error"] or "AI_IMAGE_UNAVAILABLE"
         return result
 
     def write(self, context, workflow, adjustments, *, label, is_cancelled, locks=()):
@@ -113,7 +105,7 @@ class AssistantActionService:
         if not written.success:
             raise ValueError("AI_PHOTO_CHANGED" if written.error.code == "CANCELLED" else written.error.code)
         state = written.data
-        return {"revision_id": state.current_revision.revision_id, "error": None, "image": None,
+        return {"revision_id": state.current_revision.revision_id, "error": None,
                 "changes": adjustment_changes(context, adjustments),
                 "before_workflow_hash": context.workflow.workflow_hash(), "after_workflow_hash": workflow.workflow_hash(),
                 "context": replace(with_adjustments(context, adjustments), workflow=workflow,

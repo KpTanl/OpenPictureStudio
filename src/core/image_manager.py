@@ -134,63 +134,22 @@ class ImageManager:
         return [p for p in self.image_list if self.matches_filter(p)]
 
     def next_image(self) -> str | None:
-        filtered = self.get_filtered_images()
-        if not filtered:
-            return None
-
-        if not self.current_path or self.current_path not in filtered:
-            self.current_path = filtered[0]
-            try:
-                self.current_index = self.image_list.index(self.current_path)
-            except ValueError:
-                self.current_index = 0
-            return self.current_path
-
-        idx = filtered.index(self.current_path)
-        if idx + 1 < len(filtered):
-            self.current_path = filtered[idx + 1]
-            try:
-                self.current_index = self.image_list.index(self.current_path)
-            except ValueError:
-                self.current_index = 0
-            return self.current_path
-        return None
+        return self._step(1)
 
     def prev_image(self) -> str | None:
+        return self._step(-1)
+
+    def _step(self, offset: int) -> str | None:
+        """在筛选后的图片里移动一张；当前图片不在其中时到第一张，到头时返回 None。"""
         filtered = self.get_filtered_images()
         if not filtered:
             return None
-
         if not self.current_path or self.current_path not in filtered:
             self.current_path = filtered[0]
-            try:
-                self.current_index = self.image_list.index(self.current_path)
-            except ValueError:
-                self.current_index = 0
-            return self.current_path
-
-        idx = filtered.index(self.current_path)
-        if idx > 0:
-            self.current_path = filtered[idx - 1]
-            try:
-                self.current_index = self.image_list.index(self.current_path)
-            except ValueError:
-                self.current_index = 0
-            return self.current_path
-        return None
-
-    def has_next(self) -> bool:
-        filtered = self.get_filtered_images()
-        if not filtered or not self.current_path:
-            return False
-        if self.current_path not in filtered:
-            return len(filtered) > 0
-        return filtered.index(self.current_path) + 1 < len(filtered)
-
-    def has_prev(self) -> bool:
-        filtered = self.get_filtered_images()
-        if not filtered or not self.current_path:
-            return False
-        if self.current_path not in filtered:
-            return False
-        return filtered.index(self.current_path) > 0
+        else:
+            index = filtered.index(self.current_path) + offset
+            if not 0 <= index < len(filtered):
+                return None
+            self.current_path = filtered[index]
+        self.current_index = self.image_list.index(self.current_path) if self.current_path in self.image_list else 0
+        return self.current_path

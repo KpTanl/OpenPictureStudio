@@ -41,7 +41,7 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
       - preview_ready(QImage) 实时推送到主 viewer
       - request_status(str) 联动状态栏
       - params_changed(dict) 联动暂存
-      - 统一的 build_ui, apply, reset, cleanup, update_preview 生命周期
+      - 统一的 build_ui, reset, cleanup, update_preview 生命周期
       - 防抖预览机制与图片切换钩子
     """
 
@@ -280,38 +280,20 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._source_bundle = None
         if bundle is not None:
             bundle.close()
-        self._original_image = None
 
-    def load_panel_source(self, path, on_loaded=None):
+    def load_panel_source(self, path, on_loaded=None, on_error=None):
         if not path:
             return
         def loaded(bundle):
-            self._original_image = bundle.original
             if on_loaded is not None:
                 on_loaded()
             self.update_preview()
-        self.load_source_async(path, loaded, self._processing_error)
+        self.load_source_async(path, loaded, on_error or self._processing_error)
 
     def _processing_error(self, error):
         logger.error("工具 %s 处理失败：%s", self.TOOL_ID, error)
         key = error.error.message_key if isinstance(error, CoreOperationError) else str(error)
         self.request_status.emit(self._tr(key, self._tr("error.workflow.execution_failed")))
-
-    def render_panel_image(self, *, preview=False):
-        if self.parameters_pending:
-            raise CoreOperationError(CoreError(ErrorCode.INVALID_INPUT, "tool.preparing"))
-        if self.source_bundle is None or not self._image_source_service.matches_file(self.source_bundle.identity):
-            raise ValueError("error.image.load")
-        self._ensure_render_service()
-        params = copy.deepcopy(self._params)
-        if self.tool_adapter is not None:
-            params = self.tool_adapter.ui_to_workflow(params)
-        from ..services.background_operation import run_background
-        service, identity, tool_id = self._render_service, self.source_bundle.identity, self.TOOL_ID
-        sources = self._image_source_service
-        return run_background(self, lambda cancellation: service.render(
-            identity, tool_id, params, source_service=sources, preview=preview,
-            is_cancelled=cancellation.is_cancelled))
 
     def preview_panel_image(self):
         if self.source_bundle is None or self.external_preview or self.parameters_pending:
@@ -532,8 +514,6 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self.cancel_preview()
         self.cancel_background()
         self._release_source()
-        if hasattr(self, "_generation"):
-            self._generation += 1
         self._image_path = path
         self._needs_reload = False
         self._switching_image = True
@@ -560,10 +540,6 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         """构建面板控件。"""
         raise NotImplementedError
 
-    def apply(self) -> Optional[Image.Image]:
-        """执行完整全图渲染并返回 PIL Image（或 None）。"""
-        raise NotImplementedError
-
     def reset(self) -> None:
         """重置参数为默认值。"""
         raise NotImplementedError
@@ -573,8 +549,6 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         """触发防抖预览更新。"""
         if not self.external_preview and not self.parameters_pending:
             self.cancel_preview()
-            if hasattr(self, "_generation"):
-                self._generation += 1
             self._preview_timer.start()
 
     def restore_params(self, params: Dict[str, Any]) -> None:

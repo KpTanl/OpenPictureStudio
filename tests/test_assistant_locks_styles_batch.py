@@ -458,7 +458,7 @@ def _batch_workspace(tmp_path):
     from src.application.edit_sessions import EditSessionService
     from src.core.draft_store import DraftStore
 
-    core = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI()
     core.tools.lut_assets.directory = tmp_path / "luts"
     generation, stable_since = core.tools.generation, time.monotonic()
     while time.monotonic() - stable_since < 0.3:

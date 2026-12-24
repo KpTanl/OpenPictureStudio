@@ -4,7 +4,7 @@
   - 工作空间：线性 sRGB / Rec.709 基色、scene-referred、float32、允许 >1.0，出口前不裁切
   - RenderSource 数据结构（含宽色域/HDR 预留字段）
   - load_render_source 入口（与现有 raw_loader.load_image 并存）
-  - 入口 A（PIL→线性→PIL，float 仅引擎内部）/ 入口 B（RenderSource 端到端）
+  - render_source 入口：RenderSource 端到端
   - fast guided filter（积分图 box blur + 降采样近似，不引 scipy/opencv）
 
 RAW 比色默认走 E1：libraw `output_color=XYZ` 给出它自己的 camera→XYZ(D65)，
@@ -359,20 +359,6 @@ class RenderSource:
     def read_region(self, bounds, cancelled=lambda: False):
         from .image_patches import read_region
         return read_region(self, bounds, cancelled)
-
-
-@dataclass
-class RenderMeta:
-    """入口 A（PIL 管线）随解码带出的色彩管线 sidecar。
-
-    UI/线程全程 PIL，RAW 的 DCP 注入在解码层（load_render_pil）完成；此结构
-    把 RAW 经 DCP 后的门控/状态透传给 apply_chain_v2，使 base curve 门控
-    对 RAW 正确，并供 UI 显式展示 color_pipeline/note。
-    """
-    color_pipeline: str = "srgb-direct"     # 'dcp:<name>' | 'libraw' | 'srgb-direct'
-    note: str = ""                           # 非空 = UI 诊断提示（仅显式 DCP 导入失败；libraw 默认空）
-    dcp_has_tone_curve: bool = False
-    source_format: str = "srgb8"             # 'raw' | 'srgb8' | 'srgb16'
 
 
 @dataclass
@@ -753,35 +739,8 @@ def load_render_source(path: str, *, for_preview: bool = False, threads: int = 1
     )
 
 
-def load_render_pil(
-    path: str, *, engine: str = "pro", for_preview: bool = False
-) -> tuple[Image.Image, RenderMeta]:
-    """解码为 display PIL + 色彩管线 sidecar。
-
-    - RAW 文件：load_render_source（经 DCP 层）→ 线性 sRGB → _pil_from（OETF + 单次量化）→ PIL；
-      meta 带出 color_pipeline/note/dcp_has_tone_curve。
-    - 非 RAW：使用 raw_loader.load_image 加载。
-    """
-    from .raw_loader import is_raw_file, load_image
-
-    if is_raw_file(path):
-        src = load_render_source(path, for_preview=for_preview)
-        return _pil_from(src), RenderMeta(
-            color_pipeline=src.color_pipeline,
-            note=src.note,
-            dcp_has_tone_curve=src.dcp_has_tone_curve,
-            source_format=src.source_format,
-        )
-
-    img = load_image(path, for_preview=for_preview)
-    return img, RenderMeta(
-        color_pipeline="srgb-direct",
-        source_format="srgb8",
-    )
-
-
 # ---------------------------------------------------------------------------
-# 入口 A / B + RenderPipeline
+# RenderPipeline 与渲染入口
 # ---------------------------------------------------------------------------
 
 def _src_from_pil(
@@ -1404,8 +1363,6 @@ PRO_CALIB = ProCalib()
 # 数值完全相同 ⇒ 下游算术逐位一致（pro Phase 2/3 sign-off 不回归）。
 _ZONE_PEAK = np.float32(PRO_CALIB.zone_peak)   # ±100 滑块峰值亮度偏移（classic 同值）
 _GAIN_KNEE = np.float32(PRO_CALIB.gain_knee)   # 暗部乘法↔加法混合膝点（classic 同值）
-_Z_SHADOWS = (np.float32(0.0), np.float32(128.0 / 255.0))
-_Z_HIGHLIGHTS = (np.float32(128.0 / 255.0), np.float32(1.0))
 _Z_BLACKS = (np.float32(0.0), np.float32(80.0 / 255.0))
 _Z_WHITES = (np.float32(175.0 / 255.0), np.float32(1.0))
 _Z_LOCALTONE_PIVOT = np.float32(128.0 / 255.0)
@@ -2084,32 +2041,9 @@ class RenderPipeline:
         return replace(src, pixels=x)
 
 
-
-def apply_chain_v2(
-    image: Image.Image,
-    params: dict,
-    copy_if_unchanged: bool = True,
-    *,
-    meta: RenderMeta | None = None,
-    threads=None,
-) -> Image.Image:
-    """入口 A：PIL 进 PIL 出，float 仅引擎内部，UI 零改动。"""
-    src = _src_from_pil(image)
-    if meta is not None:
-        src = replace(
-            src,
-            color_pipeline=meta.color_pipeline,
-            note=meta.note,
-            dcp_has_tone_curve=meta.dcp_has_tone_curve,
-            source_format=meta.source_format,
-        )
-    out = RenderPipeline().render(src, params, threads=threads)
-    return _pil_from(out)
-
-
 def render_source(src: RenderSource, params: dict, *, threads=None,
                   cancelled=lambda: False, sampling=None) -> RenderSource:
-    """入口 B：RenderSource 端到端（RAW 必走，Phase 2 起经 DCP 层）。"""
+    """RenderSource 端到端渲染。"""
     return RenderPipeline().render(src, params, threads=threads, cancelled=cancelled, sampling=sampling)
 
 
@@ -2178,8 +2112,8 @@ def encode_render_source(src: RenderSource, target, *, ext: str, quality: int = 
 #   - **量值系数（recovery_per_stop / jpg_conservative）当前为恒等锚**：
 #     0 headroom ⇒ 输出 == 传入 base（A/B 安全、不需 LR）。Phase 4 主观标定
 #     在 AutoCalib 内对 LR 调大这些系数（铁律：新旧常数隔离、classic 作锚）。
-# 调色面板的自动调整经 adapt_auto_params_for_ui（入口 A）接入本层；RAW 高光
-# 回收在入口 A 上结构性不生效，原因见该函数说明。
+# 调色面板的自动调整经 adapt_auto_params_for_ui 接入本层；RAW 高光回收在那里
+# 结构性不生效，原因见该函数说明。
 # ---------------------------------------------------------------------------
 
 
@@ -2285,16 +2219,16 @@ def adapt_auto_params_for_ui(
     *,
     calib: AutoCalib = AUTO_CALIB,
 ) -> dict:
-    """入口 A（display PIL）侧 pro Auto 后处理桥。
+    """display PIL 侧 pro Auto 后处理桥。
 
     把对话框可拿到的 display PIL proxy + 解码 sidecar 的真实 source_format
     组装成 RenderSource，转调 adapt_auto_params_pro。**纯函数、不改 base**
     （返回副本）。恒等锚（calib 默认 recovery_per_stop=0 / jpg_conservative=1）
     下任意输入返回 base 等价副本 ⇒ A/B 安全、无需 LR。
 
-    ⚠️ 入口 A 边界：proxy 是 display sRGB（已 clamp [0,1]），
+    ⚠️ 边界：proxy 是 display sRGB（已 clamp [0,1]），
     故 RAW 分支的 scene-linear headroom 恒为 0 → RAW 高光回收在此**结构性
-    no-op**，须待入口 B 端到端 16-bit（Phase 5）。srgb 源的感知保守钳不受
+    no-op**，须待端到端 16-bit（Phase 5）。srgb 源的感知保守钳不受
     此限、在此即生效（jpg_conservative<1 标定后）。
     """
     arr = np.asarray(proxy.convert("RGB"), dtype=np.float32) / np.float32(255.0)

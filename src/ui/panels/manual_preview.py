@@ -1,4 +1,4 @@
-"""手动预览的面板共用的凭据与状态。
+"""手动预览的面板共用的凭据、状态与取消。
 
 预览任务归宿主：面板发出请求，宿主在任务排队、完成、中断时报告状态，并带回发起时的凭据。
 参数或图片一变凭据就换，过期的报告不处理。
@@ -33,3 +33,20 @@ class ManualPreviewState:
                 return False
         self.state = state
         return True
+
+
+class ManualPreviewMixin:
+    """放在面板基类之前：预览完成与取消时怎么改状态。面板自己做宿主时（批量窗口）直接置位。"""
+
+    def _emit_panel_preview(self, image):
+        super()._emit_panel_preview(image)
+        self.set_preview_state("updated")
+
+    def _cancel_processing(self) -> None:
+        if self.external_preview:
+            # 任务停下后由宿主报告 stopped，在此之前显示“正在取消”
+            self.set_preview_state("cancelling")
+            self.cancel_requested.emit()
+        else:
+            self.cancel_preview()
+            self.set_preview_state("cancelled")

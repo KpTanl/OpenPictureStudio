@@ -104,7 +104,6 @@ def test_settings_dialog_projects_gpu_status_and_denoise_feature(qapp):
             "source_inputs": (("pixels", 3, 8, "little", "srgb"),),
             "geometry": True,
             "color": True,
-            "face_analysis": (),
             "tools": (),
             "driver": "555.12",
         }

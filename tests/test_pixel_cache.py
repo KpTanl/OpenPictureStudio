@@ -38,7 +38,6 @@ def test_oversized_or_disabled_cache_still_renders_and_exports(tmp_path, limits)
     core = CoreAPI(
         engine=engine,
         image_source_service=sources,
-        artifact_dir=str(tmp_path / "artifacts"),
     )
     session = open_session(core, tmp_path / "source.png")
     assert core.preview(session.session_id, graph(0.2)).success
@@ -67,7 +66,6 @@ def test_eviction_preserves_history_and_reloads_identical_pixels(tmp_path):
     core = CoreAPI(
         engine=engine,
         image_source_service=sources,
-        artifact_dir=str(tmp_path / "artifacts"),
     )
     first = open_session(core, tmp_path / "first.png")
     sid = first.session_id
@@ -101,8 +99,7 @@ def test_reload_rejects_changed_source_without_changing_session(
     sources = ImageSourceService(engine=engine, policy=ImageResourcePolicy(
         source_cache_items=1, proxy_cache_bytes=0,
     ))
-    core = CoreAPI(engine=engine, image_source_service=sources,
-                   artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI(engine=engine, image_source_service=sources)
     path = tmp_path / "source.png"
     first = open_session(core, path)
     core.edit_workflow(first.session_id, graph(0.2)).unwrap()
@@ -156,7 +153,6 @@ def test_inflight_preview_survives_eviction_and_session_close(
     core = CoreAPI(
         pixel_cache_max_items=1,
         preview_service=Preview(),
-        artifact_dir=str(tmp_path / "artifacts"),
     )
     first = open_session(core, tmp_path / "source.png")
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -179,7 +175,7 @@ def test_inflight_preview_survives_eviction_and_session_close(
 
 
 def test_shared_sessions_preserve_source_until_last_close(tmp_path):
-    core = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI()
     first = open_session(core, tmp_path / "source.png")
     second = core.create_session(first.active_source).unwrap()
     assert core.close_session(first.session_id).success
@@ -191,14 +187,15 @@ def test_shared_sessions_preserve_source_until_last_close(tmp_path):
     assert core.image_sources.resources.usage()["bytes"] == 0
 
 
-def test_evicted_project_can_commit_export_and_reopen(tmp_path):
-    core = CoreAPI(pixel_cache_max_items=1, artifact_dir=str(tmp_path / "artifacts"))
+def test_evicted_project_can_edit_export_and_reopen(tmp_path):
+    core = CoreAPI(pixel_cache_max_items=1)
     first = open_session(core, tmp_path / "source.png")
     project = tmp_path / "project.opsproj"
     core.save_project(first.session_id, str(project)).unwrap()
     open_session(core, tmp_path / "other.png")
-    committed = core.commit(first.session_id, graph(0.4)).unwrap()
+    edited = core.edit_workflow(first.session_id, graph(0.4)).unwrap()
+    core.save_project(first.session_id, str(project)).unwrap()
     core.export(first.session_id, ExportRequest(str(tmp_path / "result.png"))).unwrap()
     reopened = CoreAPI(pixel_cache_max_items=0).open_project(str(project)).unwrap()
-    assert reopened.current_revision.revision_id == committed.revision.revision_id
+    assert reopened.current_revision.revision_id == edited.current_revision.revision_id
     assert reopened.draft_workflow == graph(0.4)

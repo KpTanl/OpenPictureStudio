@@ -27,14 +27,6 @@ def _channels(pixels, alpha):
     return pixels if alpha is None else np.concatenate((pixels, alpha[..., None]), axis=2)
 
 
-def write_linear(source, path):
-    source = source.materialize()
-    validate_source(source)
-    tifffile.imwrite(path, _channels(source.pixels, source.alpha), photometric="rgb",
-                     extrasamples=["unassalpha"] if source.alpha is not None else None,
-                     metadata={"ops_render": 1, "colorspace": "linear_srgb", "white_point": "D65"})
-
-
 def read_linear(path):
     import json
     from .photo_engine import RenderSource

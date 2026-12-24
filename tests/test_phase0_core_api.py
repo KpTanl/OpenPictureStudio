@@ -11,7 +11,6 @@ from PIL import Image
 
 from src.application import (
     CoreAPI,
-    CommitPolicy,
     CoreError,
     CoreResult,
     ErrorCode,
@@ -98,8 +97,8 @@ class TestCoreAPI:
         res = api.open_source("/definitely/not/here.png")
         assert not res.success and res.error.code == ErrorCode.SOURCE_NOT_FOUND.value
 
-    def test_preview_commit_export_flow(self, sample_image, tmp_path):
-        api = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    def test_preview_edit_export_flow(self, sample_image, tmp_path):
+        api = CoreAPI()
 
         opened = api.open_source(sample_image)
         assert opened.success, opened.error
@@ -110,29 +109,28 @@ class TestCoreAPI:
         session = api.create_session(source).unwrap()
         wf = WorkflowGraph.single_node("color_adjust", {"exposure": 0.5})
 
-        preview = api.preview(session.session_id, wf, compute_histogram=True)
+        preview = api.preview(session.session_id, wf, update_draft=False, compute_histogram=True)
         assert preview.success, preview.error
         assert preview.data.image.size == (64, 48)
         assert preview.data.histogram is not None
 
-        committed = api.commit(session.session_id, wf, CommitPolicy.PROJECT)
-        assert committed.success, committed.error
-        assert committed.data.artifact.hash
-        assert os.path.isfile(committed.data.artifact.path)
+        edited = api.edit_workflow(session.session_id, wf)
+        assert edited.success, edited.error
+        first = edited.data.current_revision
 
         session_after = api.get_session(session.session_id).unwrap()
-        assert session_after.current_revision.revision_id == committed.data.revision.revision_id
+        assert session_after.current_revision.revision_id == first.revision_id
 
         undo = api.undo(session.session_id)
         assert undo.success and undo.data.parent_id is None
         assert api.redo(session.session_id).success
 
-        # Two commits -> undo/redo walks the pointer.
+        # Two edits -> undo/redo walks the pointer.
         wf2 = WorkflowGraph.single_node("color_adjust", {"exposure": 0.2})
-        assert api.commit(session.session_id, wf2).success
-        assert api.undo(session.session_id).data.revision_id == committed.data.revision.revision_id
+        assert api.edit_workflow(session.session_id, wf2).success
+        assert api.undo(session.session_id).data.revision_id == first.revision_id
         assert api.redo(session.session_id).success
-        assert api.checkout(session.session_id, committed.data.revision.revision_id).success
+        assert api.checkout(session.session_id, first.revision_id).success
 
         target = str(tmp_path / "out.png")
         exported = api.export(session.session_id, ExportRequest(target))

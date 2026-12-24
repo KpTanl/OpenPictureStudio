@@ -28,7 +28,7 @@ def test_revision_snapshot(tmp_path):
 
 def test_core_api_project_missing_source_is_structured(tmp_path):
     p=tmp_path/'missing.opsproj'; ProjectStore().save(str(p), valid_document(str(tmp_path/'gone.jpg')))
-    result=CoreAPI().load_project(str(p)); assert not result.success and result.error.code == 'SOURCE_NOT_FOUND'
+    result=CoreAPI().open_project(str(p)); assert not result.success and result.error.code == 'SOURCE_NOT_FOUND'
 
 
 def test_project_reopens_history_and_detects_source_changes(tmp_path):
@@ -40,21 +40,21 @@ def test_project_reopens_history_and_detects_source_changes(tmp_path):
     Image.new("RGB", (16, 12), (70, 120, 180)).save(source)
     core = CoreAPI()
     sid = core.create_session(core.open_source(str(source)).data).data.session_id
-    first = core.commit(sid, WorkflowGraph.single_node("color_adjust", {"exposure": 0.2}))
-    assert first.success
+    first = core.edit_workflow(sid, WorkflowGraph.single_node("color_adjust", {"exposure": 0.2})).unwrap().current_revision
     project = tmp_path / "photo.opsproj"
     assert core.save_project(sid, str(project)).success
-    second = core.commit(sid, WorkflowGraph.single_node("color_adjust", {"exposure": 0.6}))
-    assert second.success
+    second = core.edit_workflow(sid, WorkflowGraph.single_node("color_adjust", {"exposure": 0.6})).unwrap().current_revision
+    assert core.save_project(sid, str(project)).success
     assert core.undo(sid).success
+    assert core.save_project(sid, str(project)).success
     core.close_session(sid)
     fresh = CoreAPI()
     opened = fresh.open_project(str(project))
     assert opened.success, opened.error
     session = opened.data
-    assert session.current_revision.revision_id == first.data.revision.revision_id
-    assert fresh.redo(session.session_id).data.revision_id == second.data.revision.revision_id
-    assert fresh.checkout(session.session_id, first.data.revision.revision_id).success
+    assert session.current_revision.revision_id == first.revision_id
+    assert fresh.redo(session.session_id).data.revision_id == second.revision_id
+    assert fresh.checkout(session.session_id, first.revision_id).success
     assert fresh.export(session.session_id, ExportRequest(str(tmp_path / "export.png"))).success
     moved = tmp_path / "moved.png"
     source.rename(moved)
@@ -90,7 +90,8 @@ def test_failed_project_replace_preserves_disk_and_session(tmp_path):
     target = tmp_path / "save.opsproj"
     assert core.save_project(session.session_id, str(target)).success
     original = target.read_bytes()
-    revision = session.current_revision
+    edited = core.edit_workflow(session.session_id,
+                                WorkflowGraph.single_node("color_adjust", {"exposure": 0.3})).unwrap()
     real_replace = os.replace
     failures = []
 
@@ -101,9 +102,9 @@ def test_failed_project_replace_preserves_disk_and_session(tmp_path):
         return real_replace(src, dst)
 
     with patch("src.core.project.project_store.os.replace", side_effect=fail_target):
-        result = core.commit(session.session_id, WorkflowGraph.single_node("color_adjust", {"exposure": 0.3}))
+        result = core.save_project(session.session_id, str(target))
     assert not result.success
     assert failures == [str(target)]
-    assert core.get_session(session.session_id).data.current_revision == revision
+    assert core.get_session(session.session_id).data == edited
     assert target.read_bytes() == original
     assert CoreAPI().open_project(str(target)).success

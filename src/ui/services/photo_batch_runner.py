@@ -9,6 +9,7 @@ from threading import Event
 from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
 
 from ...application.output_writer import OperationCancellation
+from ...application.photo_analysis import ANALYSIS_EDGE
 from ...application.result_types import CoreResult, ErrorCode
 
 logger = logging.getLogger(__name__)
@@ -205,7 +206,7 @@ class PhotoBatchRunner(QObject):
                                    audit_context={"batch": batch.id, "source_hash": item.source.file_hash})
             if result.success:
                 candidate = result.data["candidate_id"]
-                result = agent.preview(candidate, is_cancelled=cancelled)
+                result = agent.preview(candidate, max_dimension=ANALYSIS_EDGE, is_cancelled=cancelled)
                 if result.success:
                     result.data.close()
                     self.service.calibration_preflight(batch.id, cancelled)
@@ -239,7 +240,7 @@ class PhotoBatchRunner(QObject):
         index = job["index"]
         item = batch.items[index]
         try:
-            revision = (result.data.revision.revision_id if result.success
+            revision = (result.data.current_revision.revision_id if result.success
                         else result.error.details.get("revision_id") if result.error.details.get("operation_applied") else None)
             if revision:
                 self.service.complete_item(batch.id, index, revision)

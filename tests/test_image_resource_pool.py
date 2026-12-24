@@ -143,7 +143,7 @@ def test_oversized_source_reports_memory_budget_to_the_caller(tmp_path):
     Image.new("RGB", (100, 100), "white").save(path)
     engine = ImageEngineAdapter()
     sources = ImageSourceService(engine=engine, policy=ImageResourcePolicy(memory_bytes=100 * 100 * 64 - 1))
-    core = CoreAPI(engine=engine, image_source_service=sources, artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI(engine=engine, image_source_service=sources)
     try:
         result = core.open_source(str(path))
         assert not result.success
@@ -158,7 +158,7 @@ def test_source_within_budget_opens(tmp_path):
     Image.new("RGB", (100, 100), "white").save(path)
     engine = ImageEngineAdapter()
     sources = ImageSourceService(engine=engine, policy=ImageResourcePolicy(memory_bytes=100 * 100 * 64 * 4))
-    core = CoreAPI(engine=engine, image_source_service=sources, artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI(engine=engine, image_source_service=sources)
     try:
         assert core.open_source(str(path)).success
     finally:

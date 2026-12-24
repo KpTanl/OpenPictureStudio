@@ -22,12 +22,12 @@ from src.core.photo_engine import (
     _REC709_LUMA,
     _ZONE_PEAK,
     _zone_offset,
-    apply_chain_v2,
     fast_guided_filter,
     linear_to_srgb,
     _src_from_pil,
 )
 from src.core.tools.color import is_color_neutral
+from tests.support import apply_chain_v2
 
 
 def _img(seed=7):

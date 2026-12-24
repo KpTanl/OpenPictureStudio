@@ -66,14 +66,8 @@ class InferenceBackend:
         self._reason = ""
         self.gpu = None
         self.image_compute_preference = "auto"
-        self._device_runtime = None
-        self.device_runtime_changed = lambda: None
 
     def device_runtime_paths(self):
-        with self._lock:
-            selected = self._device_runtime
-        if selected is not None:
-            return selected
         import onnxruntime
         directory = Path(onnxruntime.__file__).resolve().parent / "capi"
         return directory / "onnxruntime.dll", directory / "DirectML.dll"
@@ -85,18 +79,6 @@ class InferenceBackend:
     def device_runtime_identity(self):
         return (self._preference, self.image_compute_preference,
                 tuple(self.gpu._path(str(path)) for path in self.device_runtime_paths()))
-
-    def configure_device_runtime(self, runtime_path, directml_path):
-        paths = tuple(Path(path).resolve() for path in (runtime_path, directml_path))
-        if not all(path.is_file() for path in paths):
-            raise ValueError("GPU 推理运行库不存在")
-        with self._lock:
-            if self._device_runtime == paths:
-                return
-            self._device_runtime = paths
-        self.device_runtime_changed()
-        if self.gpu is not None:
-            self.gpu.reset_models()
 
     def set_preference(self, preference):
         if preference not in (AUTO, CPU):
@@ -154,38 +136,21 @@ class InferenceBackend:
                 reason = "inference.reason.gpu_unavailable"
         return self._cpu_session(path, threads, reason)
 
-    def create_cpu_session(self, path, threads):
-        return self._cpu_session(path, threads, "")
-
     def device_models_enabled(self, *, planning=False):
         execution = current_execution.get()
         return (self.gpu is not None and self._preference != CPU and self.image_compute_preference != CPU
                 and self.gpu.settings.engine != CPU and (execution is None or execution.engine == "gpu"
                     or planning and not execution.force_cpu))
 
-    def create_face_session(self, path, *, bundle=None, detection_spec=None, locator_path=None,
-                            runtime_path=None, directml_path=None, cancelled=lambda: False):
-        from .gpu_faces import GpuFaceSession
-        from ..core.contracts.gpu import GpuExecutionError
-        if not self.device_models_enabled():
-            raise GpuExecutionError("model_engine", "GPU face analysis is unavailable for this engine")
-        defaults = self.device_runtime_paths()
-        return GpuFaceSession(self, path, bundle=bundle, detection_spec=detection_spec,
-            locator_path=locator_path,runtime_path=runtime_path or defaults[0],directml_path=directml_path or defaults[1],cancelled=cancelled)
-
-    def create_device_session(self, path, spec, *, runtime_path=None, directml_path=None, cancelled=lambda: False):
+    def create_device_session(self, path, spec, *, cancelled=lambda: False):
         from ..core.contracts.gpu import DeviceModelSpec, DeviceTensorModelSpec, GpuExecutionError
         if not isinstance(spec, (DeviceModelSpec, DeviceTensorModelSpec)) or not self.device_models_enabled():
             raise GpuExecutionError("model_capability", "GPU model adapter is unavailable")
         execution = current_execution.get()
         if execution is not None and execution.engine != "gpu":
             raise GpuExecutionError("model_engine", "CPU chain requires a CPU model session")
-        if runtime_path is None or directml_path is None:
-            defaults = self.device_runtime_paths()
-            runtime_path = runtime_path or defaults[0]
-            directml_path = directml_path or defaults[1]
-        result = self.gpu.create_device_model(Path(path).resolve(), spec,
-            Path(runtime_path).resolve(), Path(directml_path).resolve(), cancelled)
+        runtime_path, directml_path = self.device_runtime_paths()
+        result = self.gpu.create_device_model(Path(path).resolve(), spec, runtime_path, directml_path, cancelled)
         result.enabled = self.device_models_enabled
         return result
 

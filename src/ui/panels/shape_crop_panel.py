@@ -2,7 +2,6 @@
 
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtWidgets import QWidget, QLabel
 
@@ -40,7 +39,6 @@ class ShapeCropPanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
         self.overlay = ShapeCropOverlay()
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
 
@@ -144,13 +142,6 @@ class ShapeCropPanel(BaseToolPanel):
 
     def _on_radius_changed(self, value: int) -> None:
         self._apply_params({**self._params, "corner_radius": float(value)})
-
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
 
     def reset(self):
         self._apply_params(self._default_params())

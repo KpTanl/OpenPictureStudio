@@ -4,11 +4,11 @@ import base64
 import ctypes
 import sys
 from ctypes import wintypes
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import QSettings
 
 from ..utils.app_info import APP_NAME
-from .chat_completion import ModelSettings
 
 
 class _DataBlob(ctypes.Structure):
@@ -39,7 +39,17 @@ def _protect(data: bytes, *, decrypt: bool = False) -> bytes:
         kernel32.LocalFree(output.data)
 
 
+@dataclass(frozen=True)
+class ModelSettings:
+    endpoint: str = ""
+    model: str = ""
+    api_key: str = field(default="", repr=False)
+
+
 class AssistantSettingsStore:
+    """早期版本里单一模型的设置：只读，用来转成现在的连接和模型。"""
+
+
     def __init__(self):
         self.settings = QSettings(APP_NAME, "AIAssistant")
         self.error = None
@@ -57,18 +67,3 @@ class AssistantSettingsStore:
             str(self.settings.value("endpoint", "")),
             str(self.settings.value("model", "")), key,
         )
-
-    def save(self, configuration: ModelSettings) -> None:
-        encrypted = ""
-        if configuration.api_key:
-            encrypted = base64.b64encode(_protect(configuration.api_key.encode("utf-8"))).decode("ascii")
-        self.settings.setValue("endpoint", configuration.endpoint)
-        self.settings.setValue("model", configuration.model)
-        if encrypted:
-            self.settings.setValue("api_key_protected", encrypted)
-        else:
-            self.settings.remove("api_key_protected")
-        self.settings.sync()
-        if self.settings.status() != QSettings.Status.NoError:
-            raise ValueError("AI_KEY_SAVE_FAILED")
-        self.error = None

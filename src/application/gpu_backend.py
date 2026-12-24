@@ -203,7 +203,6 @@ class GpuBackend:
         # 每个执行段上一次的准入估算峰值；某段要的显存变多时这一帧少留闲置缓冲，见 _idle_limit
         self._stage_peaks, self._growing = {}, False
         self._device_models = WeakSet()
-        self._face_qualifications = {}
         self._profile = None
         self._session_lost = False
         self._geometry_ready = False
@@ -279,21 +278,6 @@ class GpuBackend:
         from .gpu_geometry import GpuGeometry
         return GpuGeometry(self).resize(source, size, (source.gpu_image.resident.identity, size, box), cancelled, box)
 
-    def face_capable(self, identity):
-        required = {"single", "small", "multiple", "edge", "alpha", "crop", "rotation", "no_face"}
-        with self._condition:
-            return identity[-1] == self._status.identity and required <= self._face_qualifications.get(identity,set())
-
-    def record_face_qualification(self, identity, case, passed):
-        with self._condition:
-            if identity[-1] != self._status.identity:
-                raise GpuExecutionError("device_changed", "Face qualification belongs to another device")
-            if passed:
-                self._face_qualifications.setdefault(identity,set()).add(case)
-            else:
-                self._face_qualifications.pop(identity,None)
-                self.routes.invalidate(identity)
-
     def capabilities(self):
         with self._condition:
             info = self._device.info() if self._device is not None else {}
@@ -303,23 +287,9 @@ class GpuBackend:
                 "denoise_mismatch": self._denoise_mismatch,
                 "pixel_ops": tuple(sorted(identity[0] for identity in self._pixel_ready)),
                 "pixel_mismatch": self._pixel_mismatch,
-                "color":self._color_ready,"face_analysis":tuple(identity for identity in self._face_qualifications
-                    if self.face_capable(identity)), "tools": self.routes.pending(), "driver": info.get("driver", ""),
+                "color":self._color_ready, "tools": self.routes.pending(), "driver": info.get("driver", ""),
                 "kernels": {key: info.get(key) for key in ("shader_compiler", "compiler_reason", "kernel_compilation_ms",
                     "kernel_first_submission_ms", "fxc_compilation_ms")}}
-
-    def reset_models(self):
-        with self._condition:
-            if self._closed:
-                return
-            self._generation += 1
-            self._face_qualifications.clear()
-            self.routes.invalidate()
-            self._cache.clear()
-            self._failed.clear()
-            self._status = GpuStatus(generation=self._generation)
-            self._condition.notify_all()
-        self._submit(self._restart)
 
     def configure(self, settings):
         with self._condition:
@@ -368,7 +338,6 @@ class GpuBackend:
             self._blocks_ready = False
             self._denoise_ready = False
             self._pixel_ready = frozenset()
-            self._face_qualifications.clear()
             self._cache.clear()
             self._luts.clear()
             self._stage_peaks.clear()

@@ -233,7 +233,6 @@ class ToolRuntime:
         from .execution_coordinator import ExecutionCoordinator
         self.execution = ExecutionCoordinator(self._compute, self._executors, resource_budget)
         self.inference.gpu = self.execution.gpu
-        self.inference.device_runtime_changed = self._device_runtime_changed
         self._resource_budget = self.execution.resources
         from .mask_assets import MaskAssetStore
         from .lut_assets import LutAssetStore
@@ -266,21 +265,6 @@ class ToolRuntime:
             from .tool_modules import MODULES
             for tool_id, module in MODULES.items():
                 self.effect_reference(tool_id, module.parameters.defaults(module.parameters.version))
-
-    def register_tool(self, definition, *, resources=None):
-        if definition.descriptor.tool_id in ("tool", "source", "export"):
-            raise ValueError("工具标识与结构节点冲突")
-        with self._lock:
-            if self._closed:
-                raise CancelledError()
-            catalog = self._catalog.copy()
-            catalog.register(definition)
-            self._catalog = catalog
-            self._bindings[definition.descriptor.tool_id] = definition.descriptor.reference
-            self._resources.update(resources or {})
-            self._resource_definitions = (*self._resource_definitions, definition)
-            self._generation += 1
-        return definition.descriptor.reference
 
     def register_image_plugin(self, directory, *, trusted_hash, auxiliaries=None):
         from .image_plugins import ImagePluginPackage
@@ -1248,11 +1232,6 @@ class ToolRuntime:
             self._generation += 1
             self._snapshot_catalog = None
         self.execution.gpu.configure(settings)
-
-    def _device_runtime_changed(self):
-        with self._lock:
-            self._generation += 1
-            self._snapshot_catalog = None
 
     @property
     def generation(self):

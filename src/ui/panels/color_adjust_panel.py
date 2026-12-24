@@ -5,7 +5,6 @@ from contextlib import ExitStack
 from uuid import uuid4
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
@@ -92,8 +91,6 @@ class ColorAdjustPanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
-
         self._params = self._default_params()
         self._reset_params = self._default_params()
 
@@ -714,13 +711,6 @@ class ColorAdjustPanel(BaseToolPanel):
         self._apply_params({**self._params, "highlights": -40, "shadows": 50, "clarity_amt": 25, "dehaze_amt": 15})
 
     # ---- 生命周期与抽象接口实现 ----
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
-
     def reset(self) -> None:
         """重置调整，观感与处理版本取会话基线。"""
         self.end_edit_group()

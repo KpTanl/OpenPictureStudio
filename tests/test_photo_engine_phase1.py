@@ -10,11 +10,11 @@ from PIL import Image
 from src.core.photo_engine import (
     RenderPipeline,
     _gamut_compress,
-    apply_chain_v2,
     linear_to_srgb,
     _src_from_pil,
 )
 from src.core.tools.color import is_color_neutral
+from tests.support import apply_chain_v2
 
 
 def _img(seed=7):

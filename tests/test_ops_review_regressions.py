@@ -1,12 +1,16 @@
 import copy
+import hashlib
 import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
+import numpy as np
+import tifffile
 from PIL import Image
 
 from src.application.agent_service import AgentService
@@ -16,8 +20,8 @@ from src.application.plugin_service import PluginService
 from src.application.result_types import CoreResult
 from src.application.services import ExportRequest, ImageEngineAdapter, PreviewResult, validate_workflow
 from src.core.artifact_store import ArtifactStore
-from src.core.contracts import WorkflowGraph, WorkflowNode
-from src.core.project import ProjectStore
+from src.core.contracts import ArtifactRef, WorkflowGraph, WorkflowNode
+from src.core.contracts.artifact import LINEAR_ARTIFACT
 from src.core.project.revision_store import RevisionStore
 from tests.support import wait_until
 
@@ -25,7 +29,7 @@ from tests.support import wait_until
 def session_at(root, **kwargs):
     path = root / "source.png"
     Image.new("RGB", (12, 10), (60, 100, 180)).save(path)
-    core = CoreAPI(artifact_dir=str(root / "artifacts"), **kwargs)
+    core = CoreAPI(**kwargs)
     session = core.create_session(core.open_source(str(path)).unwrap()).unwrap()
     return core, session.session_id, path
 
@@ -127,14 +131,13 @@ def test_invalid_parameters_rejected_before_engine(tmp_path):
         result = core.preview(sid, WorkflowGraph.single_node("color_adjust", params))
         assert result.error.code == "PARAMETER_INVALID"
     assert not validate_workflow(WorkflowGraph(nodes=(WorkflowNode("n", "source", version=True),))).success
-    assert core.commit(sid, graph(0.3), is_cancelled=lambda: True).error.code == "CANCELLED"
-    assert not list((tmp_path / "artifacts").glob("*.png"))
 
 
 def test_committed_project_survives_journal_cleanup_failure(tmp_path):
     core, sid, _ = session_at(tmp_path)
     project = tmp_path / "saved.opsproj"
     assert core.save_project(sid, str(project)).success
+    edited = core.edit_workflow(sid, graph(0.6)).unwrap()
     real_unlink = Path.unlink
 
     def fail_pending(path, *args, **kwargs):
@@ -143,18 +146,17 @@ def test_committed_project_survives_journal_cleanup_failure(tmp_path):
         return real_unlink(path, *args, **kwargs)
 
     with patch.object(Path, "unlink", fail_pending):
-        committed = core.commit(sid, graph(0.6))
-    assert committed.success, committed.error
-    assert core.get_session(sid).unwrap().current_revision == committed.data.revision
+        saved = core.save_project(sid, str(project))
+    assert saved.success, saved.error
     reopened = CoreAPI().open_project(str(project)).unwrap()
-    assert reopened.current_revision.revision_id == committed.data.revision.revision_id
+    assert reopened.current_revision.revision_id == edited.current_revision.revision_id
     assert reopened.document_id == core.get_session(sid).unwrap().document_id
 
 
 def test_project_rejects_cyclic_history_invalid_draft_and_redo(tmp_path):
     core, sid, _ = session_at(tmp_path)
-    assert core.commit(sid, graph(0.1)).success
-    assert core.commit(sid, graph(0.2)).success
+    assert core.edit_workflow(sid, graph(0.1)).success
+    assert core.edit_workflow(sid, graph(0.2)).success
     project = tmp_path / "history.opsproj"
     assert core.save_project(sid, str(project)).success
     original = json.loads(project.read_text(encoding="utf-8"))
@@ -256,18 +258,19 @@ def test_export_failure_and_protected_targets(tmp_path):
 
 def test_failed_undo_restores_redo_target(tmp_path):
     core, sid, _ = session_at(tmp_path)
-    first = core.commit(sid, graph(0.1)).unwrap().revision
-    second = core.commit(sid, graph(0.2)).unwrap().revision
+    first = core.edit_workflow(sid, graph(0.1)).unwrap().current_revision
+    second = core.edit_workflow(sid, graph(0.2)).unwrap().current_revision
     assert core.checkout(sid, first.revision_id).success
-    third = core.commit(sid, graph(0.3)).unwrap().revision
+    third = core.edit_workflow(sid, graph(0.3)).unwrap().current_revision
     assert core.checkout(sid, second.revision_id).success
     project = tmp_path / "saved.opsproj"
     assert core.save_project(sid, str(project)).success
     before = project.read_bytes()
     before_state = core.get_session(sid).unwrap()
-    with patch.object(ProjectStore, "publish", side_effect=OSError("模拟项目发布失败")):
-        failed = core.undo(sid)
-        assert not failed.success and failed.error.code == "ARTIFACT_WRITE_FAILED"
+    guard, core.source_access_guard = core.source_access_guard, lambda path: False
+    failed = core.undo(sid)
+    assert not failed.success and failed.error.code == "CANCELLED"
+    core.source_access_guard = guard
     assert project.read_bytes() == before
     assert core.get_session(sid).unwrap() == before_state
     assert core.get_session(sid).unwrap().current_revision.revision_id == second.revision_id
@@ -408,19 +411,41 @@ def test_panel_rejects_old_image_preview(tmp_path, panel_factory, monkeypatch):
     assert len(images) == 2
 
 
+def attach_saved_render(project):
+    """把项目改成旧版本保存的样子：当前修订带一幅整幅线性 TIFF。"""
+    payload = BytesIO()
+    tifffile.imwrite(payload, np.full((10, 12, 3), 0.25, dtype=np.float32), photometric="rgb",
+                     metadata={"ops_render": 1, "colorspace": "linear_srgb", "white_point": "D65"})
+    digest = hashlib.sha256(payload.getvalue()).hexdigest()
+    folder = project.with_suffix(".opsdata") / "artifacts"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{digest}.tiff").write_bytes(payload.getvalue())
+    document = json.loads(project.read_text(encoding="utf-8"))
+    document["schema_version"] = max(2, document["schema_version"])
+    revision = next(item for item in document["revisions"] if item["revision_id"] == document["current_revision"])
+    revision["artifact_refs"] = [ArtifactRef(hash=digest, kind=LINEAR_ARTIFACT, media_type="image/tiff",
+                                             color_context="linear_srgb", path=f"artifacts/{digest}.tiff").to_dict()]
+    project.write_text(json.dumps(document), encoding="utf-8")
+
+
 def test_project_save_as_detaches_artifacts_from_old_project(tmp_path):
     core, sid, _ = session_at(tmp_path)
-    core.commit(sid, graph(0.2)).unwrap()
+    core.edit_workflow(sid, graph(0.2)).unwrap()
     first = tmp_path / "first.opsproj"
     second = tmp_path / "second.opsproj"
     assert core.save_project(sid, str(first)).success
+    attach_saved_render(first)
+    core = CoreAPI()
+    sid = core.open_project(str(first)).unwrap().session_id
     original_artifact = Path(core.get_session(sid).unwrap().current_revision.artifact_refs[0].path)
     assert core.save_project(sid, str(second)).success
     original_artifact.unlink()
     current = core.get_session(sid).unwrap().current_revision.artifact_refs[0]
     assert Path(current.path).is_relative_to(second.with_suffix(".opsdata"))
     assert core.export(sid, ExportRequest(str(tmp_path / "export.png"))).success
-    assert core.commit(sid, graph(0.4)).success
+    with Image.open(tmp_path / "export.png") as image:
+        assert image.convert("RGB").getpixel((0, 0)) == (137, 137, 137)
+    assert core.edit_workflow(sid, graph(0.4)).success and core.save_project(sid, str(second)).success
     assert CoreAPI().open_project(str(second)).success
 
 
@@ -430,12 +455,14 @@ def test_stale_project_session_cannot_overwrite_new_revision(tmp_path):
     core.save_project(sid, str(project)).unwrap()
     second = CoreAPI()
     second_sid = second.open_project(str(project)).unwrap().session_id
-    core.commit(sid, graph(0.3)).unwrap()
+    core.edit_workflow(sid, graph(0.3)).unwrap()
+    core.save_project(sid, str(project)).unwrap()
     saved = project.read_bytes()
-    rejected = second.commit(second_sid, graph(0.9))
+    edited = second.edit_workflow(second_sid, graph(0.9)).unwrap()
+    rejected = second.save_project(second_sid, str(project))
     assert rejected.error.code == "PROJECT_CHANGED"
     assert project.read_bytes() == saved
-    assert second.get_session(second_sid).unwrap().current_revision.parent_id is None
+    assert second.get_session(second_sid).unwrap() == edited
 
 
 def test_close_session_preserves_shared_source_until_last_close(tmp_path):
@@ -453,7 +480,7 @@ def test_export_honors_explicit_format_and_no_clobber(tmp_path):
     core, sid, _ = session_at(tmp_path)
     for index in range(2):
         if index:
-            core.commit(sid, graph(0.2)).unwrap()
+            core.edit_workflow(sid, graph(0.2)).unwrap()
         target = tmp_path / f"format-{index}.bin"
         result = core.export(sid, ExportRequest(str(target), ext="png"))
         assert result.success, result.error

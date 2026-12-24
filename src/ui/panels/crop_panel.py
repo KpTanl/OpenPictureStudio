@@ -2,7 +2,6 @@
 
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtWidgets import QWidget, QLabel, QFormLayout
 
@@ -53,7 +52,6 @@ class CropPanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
         self.overlay = CropOverlay()
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
 
@@ -163,13 +161,6 @@ class CropPanel(BaseToolPanel):
         bh = box[3] - box[1]
         # 裁掉了一部分时写成“裁切前 → 裁切后”
         self._size_label.setText(f"{w} × {h}" if (bw, bh) == (w, h) else f"{w} × {h} → {bw} × {bh}")
-
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
 
     def reset(self) -> None:
         self._apply_params(self._default_params())

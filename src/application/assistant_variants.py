@@ -264,7 +264,7 @@ class AssistantVariants:
             except (OSError, sqlite3.Error):
                 error = "AI_STORE_FAILED"
             service.emit("variant_applied", {"conversation_id": identity, "message_id": message["id"],
-                "photo": result["context"], "image": result["image"], "error": {"code": error} if error else None})
+                "photo": result["context"], "error": {"code": error} if error else None})
         except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
             group = self._stored(identity, group)
             # 被锁定挡下时照片没变，这一组照常可选

@@ -13,7 +13,6 @@ from PIL import Image
 
 from src.core.photo_engine import (
     RenderSource,
-    apply_chain_v2,
     box_filter,
     fast_guided_filter,
     guided_filter,
@@ -24,6 +23,7 @@ from src.core.photo_engine import (
     _pil_from,
     _src_from_pil,
 )
+from tests.support import apply_chain_v2
 
 
 # --------------------------------------------------------------- sRGB 编解码

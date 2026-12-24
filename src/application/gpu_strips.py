@@ -22,6 +22,7 @@ from ..core.contracts.workflow import WorkflowGraph
 from ..core.photo_engine import transfer_lut
 from ..core.tools.geometry import crop_box, rotated_size
 from .gpu_geometry import CONTRACTS, GpuGeometry, shape_primitives, _tool
+from .gpu_source_input import readable_input
 
 logger = logging.getLogger(__name__)
 
@@ -133,16 +134,7 @@ def prepare(backend, source_input, metadata, context, cancelled):
 
     def load(abandoned):
         with ExitStack() as preparation:
-            incoming = encoded
-            if incoming.blocks is not None and not backend._blocks_ready:
-                from ..core.source_input import materialize_input
-                preparation.enter_context(backend.compute.suspend(abandoned))
-                preparation.enter_context(backend.resources.working_memory(spec.nbytes, abandoned))
-                with backend.compute.borrow(abandoned, priority=context.priority) as allocation:
-                    try:
-                        incoming = materialize_input(incoming, threads=allocation.threads, cancelled=abandoned)
-                    except ValueError as error:
-                        raise GpuExecutionError("source_blocks", str(error)) from error
+            incoming = readable_input(backend, encoded, context, preparation, abandoned)
             preparation.enter_context(backend.borrow(abandoned, priority=getattr(abandoned, "priority", context.priority)))
             try:
                 if backend.snapshot().identity != context.backend_identity:

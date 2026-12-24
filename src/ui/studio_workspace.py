@@ -97,8 +97,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_TOOLS = frozenset(_STAGE_SPECS)
-
 # 右侧栏顶部分段开关的三页
 _TAB_ADJUST, _TAB_HISTORY, _TAB_ASSISTANT = range(3)
 
@@ -3362,7 +3360,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                 tools={"beauty": self._assistant_beauty_state()})
 
     def _assistant_beauty_state(self) -> str:
-        """美颜能不能交给 AI 调：空字符串表示可以，否则是原因键（见 assistant_context.UNAVAILABLE_REASONS）。
+        """美颜能不能交给 AI 调：空字符串表示可以，否则是原因键（见 assistant_context.available_tools）。
 
         就绪与美颜面板同取工具资源投影；界面每次刷新都会调用，这里不做导入检测库、哈希模型文件一类的环境探测。"""
         if not self.core.tools.check_enabled("beauty").success:
@@ -3480,15 +3478,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         if not busy:
             self._update_actions_state()
 
-    def _on_agent_committed(self, image):
-        # AI 写入了一步或撤销、重做了 AI 的调整：与手动编辑一样同步会话、滑块与草稿。
-        # 写入时带着这一步渲染好的画面，先显示它，等这次渲染换上
-        if image is not None:
-            rgba = image.convert("RGBA")
-            self._last_rendered_qimage = QImage(rgba.tobytes(), rgba.width, rgba.height,
-                                                rgba.width * 4, QImage.Format.Format_RGBA8888).copy()
-            if not self._comparing:
-                self._show_canvas_image(self._last_rendered_qimage)
+    def _on_agent_committed(self):
+        # AI 写入了一步或撤销、重做了 AI 的调整：与手动编辑一样同步会话、滑块与草稿
         self.session.refresh()
         self._sync_panels_from_session()
         self._persist_draft()

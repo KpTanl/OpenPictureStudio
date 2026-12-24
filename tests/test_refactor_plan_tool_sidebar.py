@@ -315,7 +315,6 @@ class TestCoreStateAndWorkflowFixes:
         panel.notify_params_changed({**panel._params, "temperature": 30})
         assert apply_in_editor(win, ApplyTarget.OVERWRITE, monkeypatch) == paths[1]
         assert win.manager.image_list == paths and win.manager.current_index == 1
-        assert win.manager.has_prev() and win.manager.has_next()
         assert win.manager.prev_image() == paths[0]
         assert win.manager.next_image() == paths[1]
         assert win.manager.next_image() == paths[2]

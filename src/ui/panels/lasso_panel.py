@@ -3,7 +3,6 @@
 import copy
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel
 
@@ -39,7 +38,6 @@ class LassoPanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
         self.overlay = LassoOverlay()
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
 
@@ -157,13 +155,6 @@ class LassoPanel(BaseToolPanel):
     def _on_keep_activated(self, index: int) -> None:
         self._commit_params({**self._params, "keep_inside": index == 0})
         self._project_selection()
-
-    def apply(self):
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            self._processing_error(error)
-            return None
 
     def reset(self):
         self._apply_params(self._default_params())

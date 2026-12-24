@@ -120,7 +120,7 @@ def _run_and_verify(core, gpu, sid, graph, out_png, *, expect_strips, monkeypatc
 
 @pytest.fixture
 def gpu_core():
-    core = CoreAPI(autosave_projects=False)
+    core = CoreAPI()
     try:
         wait_for_model_discovery(core.models)
         gpu = core.tools.execution.gpu

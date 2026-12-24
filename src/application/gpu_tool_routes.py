@@ -8,8 +8,7 @@ from concurrent.futures import CancelledError
 
 from ..core.contracts.gpu import DeviceModelSpec, GpuExecutionError
 from ..core.contracts.execution import current_execution
-from ..core.beauty_detection import DETECTION_SPECS
-from ..core.contracts.beauty import detail_beauty_algorithm, DETAIL_BEAUTY_PROFILES
+from ..core.contracts.beauty import detail_beauty_algorithm
 from .shared_stages import SharedStageStore
 
 logger = logging.getLogger(__name__)
@@ -23,8 +22,7 @@ class _Route:
         self.layouts = layouts
         self.runtime = inference.device_runtime_identity() if resources and not neutral and reference.tool_id != "beauty" else ()
         # held：这次借用里拿过的共用会话（键 → 角色），借用结束时清空
-        self.held, self.face, self.users = {}, None, 0
-        self.retiring = False
+        self.held, self.users = {}, 0
         self.lock = RLock()
         self.passed = set()
 
@@ -56,16 +54,6 @@ class _Route:
         if self.reference.tool_id == "denoise" and not self.resources:
             return self.neutral or self.reference.implementation_version == "3" and self.owner.backend._denoise_ready
         return self.neutral or self.reference.tool_id == "beauty" or self.required <= self.passed
-
-    def face_session(self, cancelled):
-        with self.lock:
-            if self.face is None:
-                algorithm = detail_beauty_algorithm(self.reference.implementation_version)
-                version = DETAIL_BEAUTY_PROFILES[algorithm][2]
-                spec = DETECTION_SPECS[version if "face_locator" in self.resources else min(version, 2)]
-                self.face = self.inference.create_face_session(self.resources["face_model"], detection_spec=spec,
-                    locator_path=self.resources.get("face_locator"), cancelled=cancelled)
-            return self.face
 
     def model(self, role, cancelled, spec=None):
         if spec is None:
@@ -116,12 +104,6 @@ class _Route:
         prepared = snapshot if snapshot is not None else context.get("prepared_input")
         snapshot = upload_face_snapshot(self.owner.backend, source, prepared, cancelled)
         return GpuBeauty(self.owner.backend, cancelled).execute(source, params, snapshot, node_id=context.get("node_id", ""))
-
-    def close(self):
-        with self.lock:
-            face, self.face = self.face, None
-        if face is not None:
-            face.close()
 
 
 class GpuToolRoutes:
@@ -269,7 +251,7 @@ class GpuToolRoutes:
                 route = self.routes[key]
                 if len(self.routes) <= 64:
                     break
-                if key != identity and not route.users and not route.retiring and route.face is None:
+                if key != identity and not route.users:
                     self.routes.pop(key)
         if created and added.runtime:
             self._review(added, params)
@@ -350,7 +332,7 @@ class GpuToolRoutes:
                        if key not in busy and self._short(key) not in keep)
 
     def estimate(self, requirements, graph, steps):
-        """(图像要用的显存峰值, 耗时系数, 要新建的模型会话共占多少, 这一步用的模型里最大的一个, 这一步要留着的路线和会话)。
+        """(图像要用的显存峰值, 耗时系数, 要新建的模型会话共占多少, 这一步用的模型里最大的一个, 这一步要留着的会话)。
         模型会话按实测占用算（GpuBackend.model_footprint）；已经建好的在进程占用里，不重复算。"""
         peak, cost, models, largest, keep = 0, 0, 0, 0, set()
         with self.lock:
@@ -361,7 +343,6 @@ class GpuToolRoutes:
             route = routes.get(identity)
             if route is None or route.neutral:
                 continue
-            keep.add(identity)
             params = graph.node(item.node_id).params["settings"]
             for role, model_size in route.needs(params):
                 short = self._file(route, role), model_size
@@ -398,23 +379,11 @@ class GpuToolRoutes:
                 cost += 40*len(route.models)
         return peak, cost, models, largest, keep
 
-    def invalidate(self, face_identity=None):
-        with self.lock:
-            for route in self.routes.values():
-                if face_identity is None or route.face is not None and route.face.identity == face_identity:
-                    route.passed.clear()
-
     @contextmanager
     def borrow(self, identity, cancelled=lambda: False):
         with self.condition:
             route = self.routes.get(identity)
             if route is None:
-                raise GpuExecutionError("device_changed", "GPU tool route belongs to a retired device")
-            while route.retiring:
-                if cancelled():
-                    raise CancelledError()
-                self.condition.wait(.05)
-            if self.routes.get(identity) is not route:
                 raise GpuExecutionError("device_changed", "GPU tool route belongs to a retired device")
             route.users += 1
             self.routes.move_to_end(identity)
@@ -427,45 +396,20 @@ class GpuToolRoutes:
                     route.held.clear()
                 self.condition.notify_all()
 
-    def _close_idle(self, route):
-        with self.condition:
-            if route.users or route.retiring:
-                return
-            route.retiring = True
-        try:
-            route.close()
-        finally:
-            with self.condition:
-                route.retiring = False
-                self.condition.notify_all()
-
     def trim_models(self):
-        with self.condition:
-            idle = [route for route in self.routes.values() if not route.users and route.face is not None]
+        with self.lock:
             keys = tuple(self.sessions)
         self._close(keys)
-        for route in idle:
-            self._close_idle(route)
 
     def make_room(self, enough, keep=()):
-        """从最久没用的放起，放掉闲着的模型会话，直到 enough() 为真；keep 里的路线和会话（见 estimate）不放。"""
+        """从最久没用的放起，放掉闲着的模型会话，直到 enough() 为真；keep 里的会话（见 estimate）不放。"""
         while not enough():
             with self.condition:
                 busy = self._busy()
                 key = next((key for key in self.sessions if key not in busy and self._short(key) not in keep), None)
-                route = None if key is not None else next((item for identity, item in self.routes.items()
-                    if identity not in keep and not item.users and not item.retiring and item.face is not None), None)
-            if key is not None:
-                self._close((key,))
-            elif route is not None:
-                self._close_idle(route)
-            else:
+            if key is None:
                 return
-
-    @contextmanager
-    def face_session(self, identity, cancelled=lambda: False):
-        with self.borrow(identity, cancelled) as route:
-            yield route.face_session(cancelled)
+            self._close((key,))
 
     def execute(self, reference, source, params, context, cancelled):
         execution = current_execution.get()
@@ -632,10 +576,8 @@ class GpuToolRoutes:
             self.metadata.clear()
             self.accepting.clear()
             self.condition.notify_all()
-            while any(route.users or route.retiring for route in routes):
+            while any(route.users for route in routes):
                 self.condition.wait(.05)
             sessions, self.sessions = tuple(self.sessions.values()), OrderedDict()
-        for route in routes:
-            route.close()
         for session in sessions:
             session.close()

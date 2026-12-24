@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +23,12 @@ def wait_until(predicate, description, *, timeout=10):
             details = description() if callable(description) else description
             raise AssertionError(f"等待超时：{details}")
         time.sleep(0.005)
+
+
+def apply_chain_v2(image, params, **source):
+    """PIL 进、PIL 出地跑一遍调色；source 改写送进引擎的来源信息（如 color_pipeline）。"""
+    from src.core.photo_engine import RenderPipeline, _pil_from, _src_from_pil
+    return _pil_from(RenderPipeline().render(replace(_src_from_pil(image), **source), params))
 
 
 def add_assistant_model(runner, events, model_id="fixture"):

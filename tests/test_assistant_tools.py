@@ -1,6 +1,7 @@
 """AI 可调工具、回复解析、上下文与照片素材：不经界面与网络。"""
 
 import json
+from contextlib import nullcontext
 from io import BytesIO
 
 import numpy as np
@@ -14,7 +15,7 @@ from src.application.assistant_context import AssistantContextBuilder, available
 from src.application.assistant_models import IMAGE_SOURCES, AssistantContext, AssistantModel, context_defaults
 from src.application.assistant_runs import _state
 from src.application.assistant_tools import (BEAUTY, TOOLS, ToolArgumentError, agent_arguments, changed_only,
-                                             current_values, flat_values, grouped, parse_proposal, proposal_schema)
+                                             current_values, flat_values, grouped)
 from src.application.photo_analysis import encode_jpeg, photo_statistics
 from src.application.result_types import CoreResult
 from src.core.tools.color import COLOR_UI_PARAMETERS, curve_channels, is_neutral_curve, mixer_values
@@ -38,39 +39,6 @@ def test_beauty_exposes_ten_parameters_without_eye_distance():
     assert TOOLS["color"].ranges and "eye_distance" not in BEAUTY.ranges
 
 
-@pytest.mark.parametrize("text, expected", [
-    ('{"summary":"s","adjustments":{"color":{"shadows":20},"beauty":{"skin_smooth":30}}}',
-     {"color": {"shadows": 20}, "beauty": {"skin_smooth": 30}}),
-    ('{"summary":"s","adjustments":{"shadows":20.4}}', {"color": {"shadows": 20}}),       # 旧的平铺调色结构
-    ('好的：\n```json\n{"summary":"s","adjustments":{"color":{"shadows":5}}}\n```\n以上。', {"color": {"shadows": 5}}),
-    ('{"summary":"s","adjustments":{"color":{"shadows":null}}}', {}),
-])
-def test_proposals_are_parsed_by_tool(text, expected):
-    assert parse_proposal(text, ("color", "beauty"))["adjustments"] == expected
-
-
-@pytest.mark.parametrize("text", [
-    "只是一段说明，没有调整。",
-    '{"summary":"s","adjustments":{"beauty":{"skin_smooth":30}}}',                 # 美颜没有开放
-    '{"summary":"s","adjustments":{"color":{"shadows":500}}}',                      # 超出范围
-    '{"summary":"s","adjustments":{"beauty":{"eye_distance":10}}}',                 # 眼距不开放
-    '{"summary":"s","adjustments":{"color":{"shadows":true}}}',
-    '{"summary":"s","adjustments":{},"extra":1}',
-])
-def test_invalid_proposals_are_rejected(text):
-    with pytest.raises(ValueError, match="AI_RESPONSE_INVALID"):
-        parse_proposal(text, ("color",))
-
-
-def test_review_replies_carry_done():
-    result = parse_proposal('{"summary":"ok","done":true,"adjustments":{"color":{"shadows":20}}}', ("color",))
-    assert result["done"] is True
-    schema = proposal_schema(("color", "beauty"), review=True)
-    assert schema["required"] == ["summary", "adjustments", "done"]
-    assert schema["properties"]["adjustments"]["required"] == ["color", "beauty"]
-    assert "done" not in proposal_schema(("color",))["properties"]
-
-
 def test_unchanged_values_are_dropped():
     photo = _photo(skin_smooth=30)
     assert changed_only(photo, {"color": {"shadows": 10, "contrast_amt": 5}, "beauty": {"skin_smooth": 30}}) == {
@@ -85,34 +53,30 @@ def test_beauty_needs_the_host_and_a_face():
     assert available_tools(_photo("resources"), True) == (("color",), {"beauty": "resources"})
 
 
-def _build(photo, *, mode="edit", analysis=None, faces=None, review=None, image=False, model=None):
+def _build(photo, *, mode="agent", analysis=None, faces=None, image=False, model=None):
     preferences = {"context": {**context_defaults(), "image": image}, "context_start": ""}
     messages = [{"id": "u", "role": "user", "text": "阴影太暗了", "status": "completed"}]
     return AssistantContextBuilder().build(messages, preferences, model or AssistantModel(connection_id="c", model="m"),
                                            photo, language="zh-CN", mode=mode, analysis=analysis, faces=faces,
-                                           review=review, image_attached=image)
+                                           image_attached=image)
 
 
-def test_context_lists_tools_analysis_and_review():
+def test_context_lists_tools_and_analysis():
     stats = {"luminance_percentiles": {"p50": 0.4}}
-    context = _build(_photo(""), analysis=stats, faces=True,
-                     review={"round": 2, "max_rounds": 5, "goal": "阴影太暗了", "applied": {"color": {"shadows": 30}}})
-    assert context["tools"] == ("color", "beauty") and context["review"]
+    context = _build(_photo(""), analysis=stats, faces=True)
+    assert context["tools"] == ("color", "beauty")
     assert context["data"]["photo_analysis"] == stats
     assert context["data"]["current_adjustments"]["beauty"]["skin_smooth"] == 0
-    assert context["data"]["self_review"]["applied_adjustments"] == {"color": {"shadows": 30}}
-    assert "self-review round 2 of at most 5" in context["instructions"]
-    assert "have been applied" in context["instructions"] and "candidate" not in context["instructions"]
-    assert [item["kind"] for item in context["manifest"]] == ["color", "analysis", "review"]
+    assert [item["kind"] for item in context["manifest"]] == ["color", "analysis"]
     # 关掉照片分析时不发送；对话模式不带分析与调整说明
     photo = _photo("")
     preferences = {"context": {**context_defaults(), "analysis": False, "image": False}, "context_start": ""}
     built = AssistantContextBuilder().build([{"id": "u", "role": "user", "text": "hi", "status": "completed"}],
                                             preferences, AssistantModel(connection_id="c", model="m"), photo,
-                                            language="zh-CN", mode="edit", analysis=stats)
+                                            language="zh-CN", mode="agent", analysis=stats)
     assert "photo_analysis" not in built["data"]
     chat = _build(photo, mode="chat", analysis=stats)
-    assert "photo_analysis" not in chat["data"] and "Return only a JSON" not in chat["instructions"]
+    assert "photo_analysis" not in chat["data"] and chat["functions"] == []
 
 
 def test_image_manifest_states_the_long_edge():
@@ -310,10 +274,10 @@ def test_written_changes_list_each_channel_and_component():
             return CoreResult.ok({"candidate_id": "c"})
 
         def preview(self, candidate, **kwargs):
-            return CoreResult.ok(SimpleNamespace(image=None))
+            return CoreResult.ok(SimpleNamespace(image=nullcontext()))
 
         def commit(self, candidate, **kwargs):
-            return CoreResult.ok(SimpleNamespace(revision=SimpleNamespace(revision_id="rev-2")))
+            return CoreResult.ok(SimpleNamespace(current_revision=SimpleNamespace(revision_id="rev-2")))
 
         def discard(self, candidate):
             pass

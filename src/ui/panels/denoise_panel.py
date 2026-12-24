@@ -2,17 +2,15 @@
 
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget, QLabel, QFormLayout
 
 from .base_tool_panel import BaseToolPanel
-from ...application.result_types import CoreOperationError
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_button import ApplePrimaryButton
 from ..widgets.collapsible_card import CollapsibleCard
-from ...core.tools.denoise import DENOISE_PARAMETERS, DenoiseBackendUnavailable
+from ...core.tools.denoise import DENOISE_PARAMETERS
 
 logger = logging.getLogger(__name__)
 
@@ -50,29 +48,11 @@ class DenoisePanel(BaseToolPanel):
         return DENOISE_PARAMETERS.defaults(2)
 
     def _load_source(self, path: str) -> None:
-        if not path:
-            return
-        self.load_source_async(
-            path,
-            lambda bundle: self.update_preview(),
-            self._on_source_error,
-        )
+        self.load_panel_source(path, on_error=self._on_source_error)
 
     def _on_source_error(self, error: BaseException) -> None:
         logger.warning("Denoise source load failed: %s", error)
         self.request_status.emit(self._tr("denoise.source_load_failed", "Unable to load image"))
-
-    def _on_processing_error(self, error: BaseException) -> None:
-        logger.warning("Denoise processing failed: %s", error)
-        if isinstance(error, CoreOperationError):
-            key, fallback = error.error.message_key, self._tr("denoise.processing_failed")
-        elif isinstance(error, FileNotFoundError):
-            key, fallback = "denoise.model_missing", "AI denoise model is unavailable"
-        elif isinstance(error, DenoiseBackendUnavailable):
-            key, fallback = "denoise.backend_unavailable", "OpenCV and NumPy are required for denoise"
-        else:
-            key, fallback = "denoise.processing_failed", "Denoise failed"
-        self.request_status.emit(self._tr(key, fallback))
 
     def _restore_initial_params(self) -> None:
         defaults = self._default_params()
@@ -139,18 +119,6 @@ class DenoisePanel(BaseToolPanel):
 
     def _do_update_preview(self) -> None:
         self.preview_panel_image()
-
-    def apply(self) -> Optional[Image.Image]:
-        bundle = self.source_bundle
-        if bundle is None or not self._image_source_service.matches_file(bundle.identity):
-            self.request_status.emit(self._tr("denoise.source_unavailable", "The image is not ready yet. Try again shortly."))
-            return None
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            logger.exception("DenoisePanel.apply failed")
-            self._on_processing_error(error)
-            return None
 
     def reset(self) -> None:
         self._apply_params(self._default_params())

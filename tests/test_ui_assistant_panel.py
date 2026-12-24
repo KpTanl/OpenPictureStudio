@@ -173,7 +173,7 @@ class _Agent:
         photo.revisions.append(revision)
         photo.workflows[revision] = self.workflows[candidate]
         photo.move_to(revision)
-        return CoreResult.ok(SimpleNamespace(revision=SimpleNamespace(revision_id=revision)))
+        return CoreResult.ok(SimpleNamespace(current_revision=SimpleNamespace(revision_id=revision)))
 
     def discard(self, candidate):
         self.discarded.append(candidate)
@@ -247,7 +247,7 @@ def assistant(tmp_path, monkeypatch, language, qapp):
     panel = AIAssistantPanel(host, core, agent, pool, runner=runner)
     signals = SimpleNamespace(renders=[], commits=[], busy=[])
     panel.render_requested.connect(lambda: signals.renders.append(True))
-    panel.committed.connect(signals.commits.append)
+    panel.committed.connect(lambda: signals.commits.append(photo.current))
     panel.commit_busy.connect(signals.busy.append)
     panel.resize(420, 760)
     panel.show()
@@ -398,7 +398,7 @@ def test_an_adjustment_is_written_to_history_right_away(assistant):
     assert host.stopped == 1 and host.candidates == [{"color": {"shadows": 32, "highlights": -52}}]
     assert agent.proposed == [("session", "candidate-1", "fixture-model", 7)] and agent.previewed == ["candidate-1"]
     assert agent.committed == [("candidate-1", True)] and agent.labels == ["ai.tool.1"]
-    assert signals.busy == [True, False] and len(signals.commits) == 1 and signals.commits[0] is not None
+    assert signals.busy == [True, False] and signals.commits == [1]
     # 落在与手动编辑相同的调色参数上；模型从工具结果读到实际改动与新修订
     assert (photo.color["shadows"], photo.color["highlights"]) == (32, -52) and photo.revisions == ["rev-1", "rev-2"]
     output = _tool_outputs(network.payloads[-1])[-1]
@@ -414,7 +414,7 @@ def test_an_adjustment_is_written_to_history_right_away(assistant):
     # 撤销这次调整回到 AI 之前，之后可以重做
     panel._message_action(message["id"], "undo_adjustment")
     wait_until(lambda: photo.current == 0 and not panel.is_busy(), "撤销这次调整")
-    assert photo.color["shadows"] == 0 and signals.commits[-1] is None
+    assert photo.color["shadows"] == 0 and signals.commits == [1, 0]
     panel._message_action(message["id"], "redo_adjustment")
     wait_until(lambda: photo.current == 1 and not panel.is_busy(), "重做")
     assert photo.color["shadows"] == 32 and not agent.discarded

@@ -18,6 +18,8 @@ class ManagedModelPanelMixin:
     RESOURCE_FEATURES = ()
     # 模型选择所服务的那项功能
     MODEL_FEATURE = ""
+    # 模型不能用时，说明里写哪一组设置渲染不了
+    BLOCKED_GROUP_KEY = ""
     # 可在模型下拉里搭配选用的模型：(模型标识, 这一项的文案键, 参数字段)
     MODEL_PAIRING = None
 
@@ -105,6 +107,16 @@ class ManagedModelPanelMixin:
         """当前参数下是否用得到所选的模型；用不到时不提示它的缺口。"""
         return True
 
+    def _blocked_reason(self) -> str:
+        """现在渲染不了的原因；可以渲染时为空。"""
+        if not self._model_needed():
+            return ""
+        state = self._readiness.states(self._params).get(self.MODEL_FEATURE, "model_missing")
+        if state == READY:
+            return ""
+        return self._tr("preview.blocked", group=self._tr(self.BLOCKED_GROUP_KEY),
+                        reason=self._tr("tool_manager.state." + state))
+
     def _model_status_changed(self):
         states = self._readiness.states(self._params)
         ready = all(states.get(requirement.feature_id) == READY
@@ -140,6 +152,7 @@ class BGRemovePanel(ManagedModelPanelMixin, BGRemovePanelBase):
     PARAMETER_CONTRACT = MANAGED_BG_PARAMETERS
     RESOURCE_FEATURES = BACKGROUND_RESOURCE_FEATURES
     MODEL_FEATURE = "ai"
+    BLOCKED_GROUP_KEY = "bg_remove.mode.ai"
     RESOURCE_REQUIREMENTS = staticmethod(background_required_resources)
 
     def _place_model_selector(self):
@@ -155,15 +168,6 @@ class BGRemovePanel(ManagedModelPanelMixin, BGRemovePanelBase):
     def _model_status_changed(self):
         super()._model_status_changed()
         self._project_footer()
-
-    def _blocked_reason(self):
-        if not self._model_needed():
-            return ""
-        state = self._readiness.states(self._params).get(self.MODEL_FEATURE, "model_missing")
-        if state == READY:
-            return ""
-        return self._tr("preview.blocked", group=self._tr("bg_remove.mode.ai"),
-                        reason=self._tr("tool_manager.state." + state))
 
     @staticmethod
     def _default_params():

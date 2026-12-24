@@ -236,7 +236,7 @@ class AssistantStyleTasks:
             raise ValueError("AI_PHOTO_CHANGED")
         workflow = WorkflowGraph.from_dict(sample["result_workflow"])
         if workflow.workflow_hash() == photo.workflow.workflow_hash():
-            self.service.emit("style_written", {"conversation_id": identity, "photo": photo, "image": None, "error": None})
+            self.service.emit("style_written", {"conversation_id": identity, "photo": photo, "error": None})
             return
         from .assistant_tools import TOOLS, LockedError, locked_changes, workflow_states
         blocked = locked_changes(workflow_states(photo.workflow), workflow_states(workflow), self.service.locks(photo.object_key))
@@ -291,7 +291,7 @@ class AssistantStyleTasks:
                 "raw": "", "status": "completed", "mode": "agent", "created": time.time(), "attachments": [],
                 "notice": notice, "style": {key: style[key] for key in ("id", "name", "version")},
                 "usage": {}, "configuration": {}, "error": None, "reasoning_summary": "", **details}
-            result = {"context": photo, "image": None}
+            result = {"context": photo}
             if prepared["adjustments"]:
                 result = await service.variant_provider("write", photo, workflow=prepared["workflow"],
                     adjustments=prepared["adjustments"], label=label,
@@ -312,7 +312,7 @@ class AssistantStyleTasks:
                 service._save(record)
             except (OSError, sqlite3.Error):
                 error = "AI_STORE_FAILED"
-            service.emit("style_written", {"conversation_id": identity, "photo": result["context"], "image": result["image"],
+            service.emit("style_written", {"conversation_id": identity, "photo": result["context"],
                                            "message": copy.deepcopy(message), "error": {"code": error} if error else None})
         except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as exc:
             service.emit("style_write_failed", {"conversation_id": identity,

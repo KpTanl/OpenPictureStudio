@@ -137,6 +137,3 @@ def validate(graph: WorkflowGraph, registry: NodeRegistry):
         issue = inspected.data["issues"][0]
         return CoreResult.fail(issue["code"], issue["message_key"], details=issue["details"])
     return CoreResult.ok(inspected.data["order"])
-
-
-validate_for_execution = validate

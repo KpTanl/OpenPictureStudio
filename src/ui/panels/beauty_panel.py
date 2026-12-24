@@ -2,7 +2,6 @@
 
 import logging
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QVBoxLayout
@@ -70,13 +69,7 @@ class BeautyPanelBase(BaseToolPanel):
         self._load_source(image_path)
 
     def _load_source(self, path: str) -> None:
-        if not path:
-            return
-        self.load_source_async(
-            path,
-            lambda bundle: self.update_preview(),
-            self._on_source_error,
-        )
+        self.load_panel_source(path, on_error=self._on_source_error)
 
     def _on_source_error(self, error: BaseException) -> None:
         logger.error("BeautyPanel: source load failed: %s", error)
@@ -174,18 +167,6 @@ class BeautyPanelBase(BaseToolPanel):
 
     def _do_update_preview(self) -> None:
         self.preview_panel_image()
-
-    def apply(self) -> Optional[Image.Image]:
-        bundle = self.source_bundle
-        if bundle is None or not self._image_source_service.matches_file(bundle.identity):
-            self.request_status.emit(self._tr("beauty.source_unavailable", "图片尚未就绪，请稍后重试"))
-            return None
-        try:
-            return self.render_panel_image()
-        except Exception as error:
-            logger.exception("BeautyPanel.apply failed")
-            self._show_processing_error(error, "beauty.apply.failed")
-            return None
 
     def reset(self) -> None:
         self._cancel_auto()

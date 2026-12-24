@@ -10,7 +10,7 @@ from src.core.contracts import WorkflowGraph
 def session_at(root, **kwargs):
     path = root / "source.png"
     Image.new("RGB", (12, 10), (60, 100, 180)).save(path)
-    core = CoreAPI(artifact_dir=str(root / "artifacts"), **kwargs)
+    core = CoreAPI(**kwargs)
     session = core.create_session(core.open_source(str(path)).unwrap()).unwrap()
     return core, session.session_id
 
@@ -127,11 +127,13 @@ def test_checkout_redo_path_is_saved_with_the_project(tmp_path):
     core, sid = session_at(tmp_path)
     project = tmp_path / "photo.opsproj"
     assert core.save_project(sid, str(project)).success
-    first, second, third = (core.commit(sid, graph(value)).unwrap().revision.revision_id for value in (0.1, 0.2, 0.3))
+    first, second, third = (edit(core, sid, value) for value in (0.1, 0.2, 0.3))
+    assert core.save_project(sid, str(project)).success
     assert core.checkout(sid, first, keep_redo_path=True).success
+    assert core.save_project(sid, str(project)).success
     core.close_session(sid)
 
-    fresh = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    fresh = CoreAPI()
     opened = fresh.open_project(str(project)).unwrap()
     assert opened.current_revision.revision_id == first
     assert [fresh.redo(opened.session_id).unwrap().revision_id for _ in range(2)] == [second, third]

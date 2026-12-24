@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 from PySide6.QtCore import Qt
 
+from src.application.panel_render_service import PanelRenderService
 from src.ui.services.ui_thread_relay import UiThreadRelay
 from src.core.tools.enhancement import ENHANCE_PARAMETERS, execution_plan
 from src.ui.panels.registry import PANEL_TYPES, TOOL_ENTRIES
@@ -32,6 +33,12 @@ def prepare_panel(panel_factory, tool_id, path):
     return panel
 
 
+def render_full(panel):
+    params = panel._params if panel.tool_adapter is None else panel.tool_adapter.ui_to_workflow(panel._params)
+    return PanelRenderService().render(panel.source_bundle.identity, panel.TOOL_ID, params,
+                                       source_service=panel._image_source_service)
+
+
 @pytest.mark.parametrize("tool_id", sorted(PANEL_TYPES))
 def test_panel_constructs_and_resets(panel_factory, sample_image, tool_id):
     panel = panel_factory(tool_id, sample_image)
@@ -42,10 +49,9 @@ def test_panel_constructs_and_resets(panel_factory, sample_image, tool_id):
 @pytest.mark.parametrize(
     "tool_id", ["color_adjust", "beauty", "denoise", "ai_enhance", "bg_remove", "id_photo", "crop", "shape_crop"],
 )
-def test_panel_apply_returns_image(panel_factory, sample_image, tool_id):
+def test_panel_parameters_render_the_full_image(panel_factory, sample_image, tool_id):
     panel = prepare_panel(panel_factory, tool_id, sample_image)
-    result = panel.apply()
-    assert isinstance(result, Image.Image), f"{tool_id}.apply() returned {result!r}"
+    result = render_full(panel)
     try:
         assert result.width > 0 and result.height > 0
         if tool_id not in ("id_photo", "shape_crop"):
@@ -71,10 +77,10 @@ def test_ai_enhance_config_uses_valid_kwargs(panel_factory, sample_image):
     assert not ENHANCE_PARAMETERS.normalize({**params, "target": "bogus"}, 3).success
 
 
-def test_ai_enhance_apply_produces_result(panel_factory, sample_image):
+def test_ai_enhance_renders_at_original_size(panel_factory, sample_image):
     panel = prepare_panel(panel_factory, "ai_enhance", sample_image)
-    result = panel.apply()
-    assert isinstance(result, Image.Image) and result.size == (160, 120)
+    result = render_full(panel)
+    assert result.size == (160, 120)
     result.close()
 
 

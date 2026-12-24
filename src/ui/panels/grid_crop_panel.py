@@ -3,7 +3,6 @@
 import logging
 from contextlib import contextmanager
 from typing import Optional
-from PIL import Image
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QFormLayout, QFileDialog, QLineEdit
 
@@ -48,7 +47,6 @@ class GridCropPanel(BaseToolPanel):
         edit_state_store=None,
         **services,
     ):
-        self._original_image: Optional[Image.Image] = None
         self.export_snapshot_provider = None
         self.overlay = GridCropOverlay()
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
@@ -252,11 +250,6 @@ class GridCropPanel(BaseToolPanel):
             key = e.error.message_key if isinstance(e, CoreOperationError) else str(e)
             show_error(self, self._tr("grid_crop.export_error.title", "Export Error"),
                        self._tr(key, self._tr("error.export.failed")))
-
-    def apply(self) -> Optional[Image.Image]:
-        # 九宫格属于导出型工具，直接触发目录选择并批量保存切片，返回 None 防止覆盖当前主图
-        self.export_tiles()
-        return None
 
     def reset(self):
         self._apply_params(self._default_params())

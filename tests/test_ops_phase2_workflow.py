@@ -32,13 +32,14 @@ def test_edges_drive_pixels_and_cancellation_precedes_execution(tmp_path):
     preview = core.preview(session.session_id, graph)
     assert preview.success, preview.error
     assert preview.data.image.size == (5, 4)
-    committed = core.commit(session.session_id, graph)
-    assert committed.success, committed.error
-    from src.core.photo_engine import _pil_from
-    from src.core.render_codec import read_linear
-    artifact = read_linear(committed.data.artifact.path)
-    assert artifact.orig_size == (5, 4)
-    assert _pil_from(artifact).tobytes() == preview.data.image.tobytes()
+    from src.application.services import ExportRequest
+    assert core.edit_workflow(session.session_id, graph).success
+    target = tmp_path / "exported.png"
+    exported = core.export(session.session_id, ExportRequest(str(target)))
+    assert exported.success, exported.error
+    with Image.open(target) as image:
+        assert image.size == (5, 4)
+        assert image.convert(preview.data.image.mode).tobytes() == preview.data.image.tobytes()
     original = core.get_session(session.session_id).data.draft_workflow
     assert core.preview(session.session_id, WorkflowGraph(), is_cancelled=lambda: True).error.code == "CANCELLED"
     assert core.get_session(session.session_id).data.draft_workflow == original

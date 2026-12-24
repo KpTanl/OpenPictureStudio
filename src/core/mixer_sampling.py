@@ -232,15 +232,6 @@ class MixerSampling:
             np.multiply(self.field.coverage, mask, out=self.field.coverage)
             np.clip(self.field.coverage, 0, 1, out=self.field.coverage)
 
-    def transform_coverage(self, operation):
-        if not self.active:
-            return
-        with self.memory(self.field.coverage.nbytes * 4):
-            coverage = np.asarray(operation(self.field.coverage), dtype=np.float32)
-            if coverage.shape != self.field.coverage.shape:
-                raise ValueError("来源覆盖尺寸无效")
-            np.clip(coverage, 0, 1, out=self.field.coverage)
-
     def pad(self, output_size, padding):
         if not self.active or not any(padding):
             return

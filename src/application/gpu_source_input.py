@@ -20,6 +20,20 @@ def source_peak(spec, size):
                horizontal + output * 2) + 65536
 
 
+def readable_input(backend, encoded, context, preparation, cancelled):
+    """显卡读不了分块压缩的原图时先在内存里解开；占用的内存与让出的线程记在 preparation 上。"""
+    if encoded.blocks is None or backend._blocks_ready:
+        return encoded
+    from ..core.source_input import materialize_input
+    preparation.enter_context(backend.compute.suspend(cancelled))
+    preparation.enter_context(backend.resources.working_memory(encoded.spec.nbytes, cancelled))
+    with backend.compute.borrow(cancelled, priority=context.priority) as allocation:
+        try:
+            return materialize_input(encoded, threads=allocation.threads, cancelled=cancelled)
+        except ValueError as error:
+            raise GpuExecutionError("source_blocks", str(error)) from error
+
+
 def prepare(backend, source_input, metadata, context, cancelled):
     encoded = source_input.value
     spec = encoded.spec
@@ -30,16 +44,7 @@ def prepare(backend, source_input, metadata, context, cancelled):
     family = backend.family(metadata.source_path, context.workflow_identity, display_target.get())
     def prepare_input(abandoned):
         with ExitStack() as preparation:
-            incoming = encoded
-            if incoming.blocks is not None and not backend._blocks_ready:
-                from ..core.source_input import materialize_input
-                preparation.enter_context(backend.compute.suspend(abandoned))
-                preparation.enter_context(backend.resources.working_memory(spec.nbytes, abandoned))
-                with backend.compute.borrow(abandoned, priority=context.priority) as allocation:
-                    try:
-                        incoming = materialize_input(incoming, threads=allocation.threads, cancelled=abandoned)
-                    except ValueError as error:
-                        raise GpuExecutionError("source_blocks", str(error)) from error
+            incoming = readable_input(backend, encoded, context, preparation, abandoned)
             preparation.enter_context(backend.borrow(abandoned, priority=getattr(abandoned, "priority", context.priority)))
             hold = None
             try:

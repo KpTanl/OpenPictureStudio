@@ -60,7 +60,7 @@ def _settled(core):
 
 
 def _workspace(tmp_path):
-    core = _settled(CoreAPI(artifact_dir=str(tmp_path / "artifacts")))
+    core = _settled(CoreAPI())
     drafts = DraftStore()
     return core, drafts, EditSessionService(core, drafts, supported_tools=("color_adjust",))
 
@@ -131,7 +131,7 @@ def test_existing_session_reopens_through_junction(tmp_path):
     if created.returncode:
         pytest.skip("无法建立联接目录")
     listed = os.path.normpath(str(link / "a.jpg"))
-    core = CoreAPI(artifact_dir=str(tmp_path / "artifacts"))
+    core = CoreAPI()
     bound = core.bind_source(listed).unwrap()
     session_id = core.create_bound_session(bound).unwrap().session_id
 
@@ -401,7 +401,7 @@ def test_rating_changes_do_not_restart_delivery_evaluation(tmp_path):
 
 def test_grid_preview_uses_proxy_and_prepared_hash(tmp_path, monkeypatch):
     source = _photo(tmp_path / "large.jpg", size=(2400, 1600))
-    core = _settled(CoreAPI(artifact_dir=str(tmp_path / "artifacts")))
+    core = _settled(CoreAPI())
     snapshot = core.prepare_export_snapshot(core.capture_export_workflow(source, WorkflowGraph()))
     borrowed, hashed = [], []
     original_borrow, original_identity = core.image_sources.borrow_linear, core.image_sources.identity

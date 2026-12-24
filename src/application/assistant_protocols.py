@@ -4,7 +4,6 @@ import copy
 import json
 
 from .assistant_models import AssistantConnection, AssistantModel
-from .assistant_tools import proposal_schema
 from .assistant_references import reference_text
 from .assistant_images import (REQUEST_IMAGE_BYTES, REQUEST_IMAGE_LIMIT, ImageObservationError,
                                estimate_tokens, image_part, image_token_estimate, jpeg_information, public_image_parts)
@@ -153,18 +152,6 @@ def build_payload(connection: AssistantConnection, model: AssistantModel, contex
         payload["tools"] = ([{"type": "function", **item} for item in context["functions"]] if responses else
                             [{"type": "function", "function": item} for item in context["functions"]])
         payload["tool_choice"] = "auto"
-    if mode == "edit" and model.structured_output != "none":
-        if model.structured_output == "json_schema":
-            schema = {"name": "photo_adjustments", "strict": True,
-                      "schema": proposal_schema(tuple(context.get("tools", ("color",))), review=context.get("review", False))}
-            payload["text"] = {"format": {"type": "json_schema", **schema}} if responses else None
-            if not responses:
-                payload.pop("text")
-                payload["response_format"] = {"type": "json_schema", "json_schema": schema}
-        elif responses:
-            payload["text"] = {"format": {"type": "json_object"}}
-        else:
-            payload["response_format"] = {"type": "json_object"}
     return payload
 
 

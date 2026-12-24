@@ -50,7 +50,6 @@ from ..core.tools.filter import FILTER_PARAMETERS
 from ..core.contracts.result import memory_error_key
 from ..application.studio_preview_queue import StudioPreviewContext, StudioPreviewQueue, StudioPreviewRequest
 from ..application.studio_detail import needs_detail
-from ..application.local_mask_service import MaskGesture, upgrade_color_masks
 from ..application.color_initialization import can_migrate_legacy_look, migrate_legacy_look
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts import WorkflowGraph
@@ -77,6 +76,7 @@ from .services import ApplyService
 from .services.export_task import ExportTask
 from .services.filter_controller import FILTER_APPLY
 from .services.project_task_runner import ProjectTaskRunner
+from .services.studio_mask_controller import StudioMaskController
 from .services.studio_preview_runner import StudioHistogramRunner, StudioPreviewWorker, SamplingDelivery, SamplingResources
 from .services.studio_original_runner import StudioOriginalRunner
 from .services.studio_detail_runner import DetailResources, StudioDetailRunner
@@ -231,20 +231,11 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._tool_panels: dict[str, BaseToolPanel] = {}
         self._panel_sessions: dict[str, EditSession] = {}
         self._grid_settings: dict[str, dict] = {}
-        self._mask_ui_states = {}
         self._stage_views = {}
         self._preview_target = PreviewTarget()
         self._preview_target_session = None
         self._pending_stage_view = False
-        self._mask_gesture = None
-        self._mask_candidate = None
-        self._mask_commit_stamp = None
-        self._mask_generation = None
-        self._mask_tool_bar = None
-        self._mask_timer = QTimer(self)
-        self._mask_timer.setInterval(100)
-        self._mask_timer.setSingleShot(True)
-        self._mask_timer.timeout.connect(self._flush_mask_preview)
+        self.masks = StudioMaskController(self)
 
         self._render_generation = 0
         self._render_gpu_before = None
@@ -1017,7 +1008,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._loading_preview = None
 
         # 刷新或装载右侧当前激活工具
-        if self.sidebar_tabs.currentIndex() == _TAB_ADJUST:
+        if self.adjusting:
             self._activate_tool_panel(self._active_tool_id, force_reload=image_changed)
         else:
             self._schedule_pipeline_render()
@@ -1194,7 +1185,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             if tool_id == "beauty":
                 self._configure_beauty_panel(panel)
             if tool_id == "color_adjust":
-                panel.restore_mask_ui(self._mask_ui_states.get(self._mask_state_key(), (False, None, False)))
+                self.masks.restore_ui(panel)
         finally:
             self._restoring = False
         if hasattr(panel, "result_view"):
@@ -1210,305 +1201,26 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def _connect_color_panel(self, panel) -> None:
         panel.sampling_requested.connect(lambda active, pnl=panel: self._on_sampling_requested(pnl, active))
         panel.sampling_picked.connect(lambda x, y, pnl=panel: self._on_sampling_picked(pnl, x, y))
-        panel.mask_mode_changed.connect(lambda _mode, pnl=panel: self._on_mask_mode(pnl))
-        panel.mask_ui_changed.connect(lambda pnl=panel: self._save_mask_ui(pnl))
-        panel.mask_create_requested.connect(lambda kind, pnl=panel: self._on_mask_create(pnl, kind))
-        panel.mask_upgrade_requested.connect(lambda pnl=panel: self._upgrade_masks(pnl))
+        self.masks.connect_panel(panel)
         panel.look_migrate_requested.connect(self._migrate_legacy_look)
-        panel.mask_gesture_started.connect(lambda mask, pnl=panel: self._begin_mask_gesture(pnl, mask))
-        panel.mask_gesture_changed.connect(lambda mask, pnl=panel: self._change_mask_gesture(pnl, mask))
-        panel.mask_gesture_finished.connect(lambda mask, pnl=panel: self._finish_mask_gesture(pnl, mask))
-        panel.mask_gesture_cancelled.connect(self._cancel_mask_gesture)
-        panel.mask_tool_started.connect(lambda kind, op, pnl=panel: self._show_mask_tool(pnl, kind, op))
-        panel.mask_tool_finished.connect(self._hide_mask_tool)
-        panel.mask_generation_cancel_requested.connect(self._cancel_mask_generation)
+
+    @property
+    def adjusting(self) -> bool:
+        """右侧栏停在“调整”页。"""
+        return self.sidebar_tabs.currentIndex() == _TAB_ADJUST
 
     def _bind_overlay(self, panel) -> None:
         """画布工具在调整时把框或轮廓挂到画布上；看结果、不在“调整”页或没有覆盖层的工具则取下。"""
         overlay = getattr(panel, "overlay", None)
-        if self.sidebar_tabs.currentIndex() != _TAB_ADJUST or self._result_view or self._comparing:
+        if not self.adjusting or self._result_view or self._comparing:
             overlay = None
         self.viewer.set_overlay(overlay)
-
-    def _mask_panel(self):
-        panel = self._tool_panels.get("color_adjust")
-        if (panel is not None and self.session is not None and self._active_tool_id == "color_adjust"
-                and self.sidebar_tabs.currentIndex() == _TAB_ADJUST and panel.mask_mode
-                and not self.session.read_only and self._panel_sessions.get("color_adjust") is self.session):
-            return panel
-        return None
-
-    def _mask_node_id(self):
-        if self.session is None:
-            return "color"
-        node = self.session.stage_node("color_adjust")
-        return node.node_id if node is not None else "color"
-
-    def _mask_state_key(self):
-        return self._current_path, self._mask_node_id()
-
-    def _save_mask_ui(self, panel):
-        if self.session is not None and self._panel_sessions.get("color_adjust") is self.session:
-            self._mask_ui_states[self._mask_state_key()] = panel.mask_ui_state()
-
-    def _on_mask_mode(self, panel):
-        if self._restoring or self._panel_sessions.get("color_adjust") is not self.session:
-            return
-        self._save_mask_ui(panel)
-        self.stop_preview()
-        self._bind_overlay(panel)
-        self._schedule_pipeline_render()
-
-    def _on_mask_create(self, panel, kind):
-        if panel is not self._mask_panel():
-            return
-        if panel.parameters.get("process_version") != 4:
-            self._upgrade_masks(panel)
-            return
-        requested_kind = kind if isinstance(kind, str) else kind["kind"]
-        if requested_kind in ("subject", "background", "skin", "eyes", "lips"):
-            self._generate_mask_component(panel, kind)
-            return
-        panel.begin_mask_creation(kind)
-
-    def _generate_mask_component(self, panel, request):
-        """在后台识别一块区域；识别期间面板里显示进度与取消，照片仍可查看。"""
-        from ..application.mask_generation import MaskGenerationTask
-        from .adapters.studio_adapter import to_workflow
-        from .services.background_operation import start_background
-        if self._commit_busy or self._image_loading or self._comparing or self.session is None:
-            return
-        spec = panel.mask_creation_spec(request)
-        if spec is None:
-            return
-        panel.end_edit_group()
-        panel.mask_overlay.cancel_interaction()
-        self._cancel_mask_gesture(resume=False)
-        self._cancel_mask_generation()
-        try:
-            node_id = self._mask_node_id()
-            workflow = to_workflow(self.session.detached(), preview_target=PreviewTarget.after_node(node_id))
-            task = MaskGenerationTask.create(self.core, self.session.core_id, node_id,
-                panel.mask_reference_size, spec["kind"], spec["name"], spec["operation"], panel.mask_model_token(spec["kind"]),
-                workflow=workflow, expected_version=self.session.state_version)
-        except CoreOperationError as error:
-            if error.error.code != ErrorCode.CANCELLED:
-                self._toast(self._tr(error.error.message_key))
-            return
-        except (ValueError, OSError) as error:
-            self._toast(self._tr(str(error)))
-            return
-        self._mask_generation = task
-        panel.set_mask_busy(("background" if spec["fill"] else spec["kind"],
-                             spec["parent"]["id"] if spec["parent"] is not None else None))
-        start_background(task, lambda value, error: self._finish_mask_generation(panel, task, spec, value, error),
-                         cancellation=task.cancellation)
-
-    def _finish_mask_generation(self, panel, task, spec, value, error):
-        if self._mask_generation is not task:
-            return
-        self._mask_generation = None
-        if self._tool_panels.get("color_adjust") is panel:
-            panel.set_mask_busy(None)
-        if task.cancellation.is_cancelled() or panel is not self._mask_panel():
-            return
-        if error is not None:
-            if not isinstance(error, CoreOperationError):
-                logger.error("蒙版区域识别失败", exc_info=(type(error), error, error.__traceback__))
-            elif error.error.code == ErrorCode.CANCELLED:
-                self._toast(self._tr("mask.generation_stale"))
-                return
-            self._toast(self._tr(error.error.message_key if isinstance(error, CoreOperationError) else "mask.generation_failed"))
-            return
-        if not value.success:
-            # 不是用户取消的中止：识别期间照片或编辑有变化，旧结果不再写入
-            self._toast(self._tr("mask.generation_stale" if value.error.code == ErrorCode.CANCELLED else value.error.message_key))
-            return
-        if not task.is_current():
-            self._toast(self._tr("mask.generation_stale"))
-            return
-        panel.apply_generated_component(value.data, spec, task)
-        self._save_mask_ui(panel)
-
-    def _cancel_mask_generation(self):
-        task, self._mask_generation = self._mask_generation, None
-        if task is None:
-            return
-        task.cancellation.cancel()
-        panel = self._tool_panels.get("color_adjust")
-        if panel is not None:
-            panel.set_mask_busy(None)
-
-    def _show_mask_tool(self, panel, kind, operation):
-        """画布下沿的蒙版工具条：画笔时调大小、硬度与不透明度，渐变时给出提示。"""
-        if self._mask_tool_bar is None:
-            from .widgets.bottom_dock import BottomDock
-            from .widgets.mask_tool_bar import MaskToolBar
-            self._mask_tool_bar = MaskToolBar(self._tr, self.scroll_area)
-            self._mask_tool_bar.hide()
-            self._mask_tool_bar.settings_edited.connect(self._on_mask_brush_edited)
-            self._mask_tool_bar.finish_requested.connect(self._finish_mask_tool)
-            BottomDock(self._mask_tool_bar, 2 * CANVAS_TOOLBAR_MARGIN + CANVAS_TOOLBAR_HEIGHT).attach(self.scroll_area)
-        self._mask_tool_bar.show_tool(kind, operation, panel.brush_settings())
-
-    def _hide_mask_tool(self):
-        if self._mask_tool_bar is not None:
-            self._mask_tool_bar.hide()
-
-    def _on_mask_brush_edited(self, settings):
-        panel = self._tool_panels.get("color_adjust")
-        if panel is not None:
-            panel.set_brush_settings(settings)
-
-    def _finish_mask_tool(self):
-        panel = self._tool_panels.get("color_adjust")
-        if panel is not None:
-            panel.mask_overlay.cancel_interaction()
-        self._hide_mask_tool()
-
-    def _mask_token(self):
-        gesture = self._mask_gesture
-        return (self.session.core_id, self.session.state_version, self.core.tools.generation,
-                self.core.source_identity(self.session.core_id), self._preview_target,
-                gesture.identity if gesture is not None else None, gesture.generation if gesture is not None else 0)
-
-    def _begin_mask_gesture(self, panel, mask):
-        if panel is not self._mask_panel() or self._commit_busy or self._image_loading or self._comparing:
-            panel.mask_overlay.cancel_interaction()
-            return
-        panel.end_edit_group()
-        self._invalidate_detail()
-        self._mask_gesture = MaskGesture.begin(self.session.core_id, self.session.state_version,
-            self.core.tools.generation, self.core.source_identity(self.session.core_id), panel.parameters)
-        try:
-            self._mask_candidate = self._mask_gesture.update(mask)
-        except ValueError as error:
-            self._toast(self._tr(str(error)))
-            self._cancel_mask_gesture()
-            return
-        panel.set_mask_preview(self._mask_candidate, self._mask_token())
-
-    def _change_mask_gesture(self, panel, mask):
-        if self._mask_gesture is None or panel is not self._mask_panel():
-            return
-        self._invalidate_detail()
-        try:
-            self._mask_candidate = self._mask_gesture.update(mask)
-        except ValueError:
-            return
-        panel.set_mask_preview(self._mask_candidate, self._mask_token())
-        if not self._mask_timer.isActive():
-            self._mask_timer.start(100)
-
-    def _flush_mask_preview(self):
-        if self._mask_gesture is None or self._mask_candidate is None:
-            return
-        if self._preview_queue.active is not None:
-            self._mask_timer.start(16)
-            return
-        self._schedule_pipeline_render()
-
-    def _finish_mask_gesture(self, panel, mask):
-        gesture = self._mask_gesture
-        if gesture is None or panel is not self._mask_panel():
-            self._cancel_mask_gesture()
-            return
-        valid = gesture.matches(self.session.core_id, self.session.state_version, self.core.tools.generation,
-                                self.core.source_identity(self.session.core_id)) and self.core.image_sources.matches_file(gesture.source_identity)
-        try:
-            params = gesture.update(mask) if valid else None
-        except ValueError:
-            params = None
-        self._mask_gesture, self._mask_candidate = None, None
-        self._mask_timer.stop()
-        self._preview_queue.cancel()
-        if params is not None:
-            self._mask_commit_stamp = gesture.state_version, gesture.tool_generation, gesture.source_identity
-            try:
-                if not panel.apply_mask_candidate(params, mask["id"], component=panel.mask_overlay.selected_component):
-                    self._schedule_pipeline_render()
-            finally:
-                self._mask_commit_stamp = None
-            self._save_mask_ui(panel)
-        else:
-            panel.set_mask_preview(None)
-            self._schedule_pipeline_render()
-
-    def _cancel_mask_gesture(self, *, resume=True):
-        panel = self._tool_panels.get("color_adjust")
-        active = self._mask_gesture is not None
-        self._mask_gesture, self._mask_candidate = None, None
-        self._mask_timer.stop()
-        if panel is not None:
-            # 只停下拖到一半的这一下：参数一变就会到这里，连续涂抹不因此结束
-            panel.mask_overlay.cancel_drag()
-            panel.set_mask_preview(None)
-            self._save_mask_ui(panel)
-        if active:
-            self._mask_needs_base = True
-            self._preview_queue.cancel()
-            if resume and self.session is not None and not self._image_loading:
-                QTimer.singleShot(0, self, self._schedule_pipeline_render)
-
-    def _upgrade_masks(self, panel):
-        from .widgets.message_dialog import show_confirm
-        from .services.background_operation import run_background
-        if panel is not self._mask_panel() or self._commit_busy or self._image_loading:
-            return
-        version = panel.parameters.get("process_version", 2)
-        message = self._tr("mask.upgrade_confirm_components" if version == 3 else "mask.upgrade_confirm_v1" if version == 1 else "mask.upgrade_confirm")
-        if not show_confirm(self, self._tr("mask.upgrade"), message, default_yes=False):
-            return
-        session_id, state_version, node_id = self.session.core_id, self.session.state_version, self._mask_node_id()
-        reference_size = panel.mask_reference_size
-        self.stop_preview()
-        result = run_background(self, lambda cancellation: upgrade_color_masks(
-            self.core, session_id, node_id, reference_size, expected_version=state_version, cancellation=cancellation),
-            label=self._tr("mask.upgrade"))
-        if not result.success:
-            self._show_core_error(result)
-            self._schedule_pipeline_render()
-            return
-        if self.session is not None and self.session.core_id == session_id:
-            self.session.refresh()
-            self._sync_panels_from_session()
-            self._persist_draft()
-            self._schedule_pipeline_render()
-
-    def _update_mask_context(self, request=None, frame=None):
-        panel = self._mask_panel()
-        if panel is None:
-            return
-        ready = (request is not None and frame is not None and not self._comparing
-                 and request.context.preview_target == self._preview_target and self._accept_preview(request))
-        reference = (frame.full_size or frame.reference_size) if ready else panel.mask_reference_size
-        engine_params = None
-        message = "mask.preparing"
-        upgrade = panel.parameters.get("process_version") != 4
-        if ready:
-            node = next((node for node in request.session.workflow.nodes if node.node_id == self._preview_target.node_id), None)
-            if node is not None:
-                engine_params = node.params["settings"] if node.node_type == "tool" else node.params
-            if upgrade:
-                message = "mask.legacy_components" if panel.parameters.get("process_version") == 3 else "mask.legacy"
-            else:
-                complete = self.session.render_snapshot().workflow
-                visible = {node.node_id for node in request.session.workflow.nodes}
-                hidden = [node for node in complete.nodes if node.node_id not in visible]
-                crop = any(node.node_type == "crop" or node.params.get("tool_id") == "crop" for node in hidden)
-                message = ("mask.stage_crop" if crop else "mask.stage_hidden") if hidden else ""
-        panel.set_mask_context(self._mask_token(), reference, ready=ready, message=message, upgrade=upgrade,
-                               engine_params=engine_params)
-        if ready and self._pending_stage_view:
-            state = self._stage_views.get((self.session.core_id, self._preview_target))
-            self.viewer.restore_view_state(state)
-            self._pending_stage_view = False
 
     def _canvas_panel(self):
         """当前可以切换“调整 / 结果”的画布工具面板；不是这类工具或现在不能编辑时为 None。"""
         panel = self._tool_panels.get(self._active_tool_id)
         if (panel is None or not hasattr(panel, "result_view") or self.session is None or self.session.read_only
-                or self._commit_busy or self._image_loading or self.sidebar_tabs.currentIndex() != _TAB_ADJUST
+                or self._commit_busy or self._image_loading or not self.adjusting
                 or panel.image_path != self._current_path
                 or self._panel_sessions.get(self._active_tool_id) is not self.session):
             return None
@@ -1533,7 +1245,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _canvas_tool_key(self, key) -> bool:
         """回车在调整与结果之间切换；Esc 从结果回到调整；其余交给画布上的框或轮廓。"""
-        masks = self._mask_panel()
+        masks = self.masks.active_panel()
         if (masks is not None and not self._comparing and QApplication.activePopupWidget() is None
                 and not isinstance(QApplication.focusWidget(), (QLineEdit, QAbstractSpinBox))):
             if masks.handle_mask_key(key, canvas_focus=self.viewer.hasFocus()):
@@ -1820,7 +1532,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         panel = self._tool_panels.get(tool_id)
         if panel and panel.image_path != self._current_path:
             return
-        self._cancel_mask_gesture(resume=False)
+        self.masks.cancel_gesture(resume=False)
         if tool_id == "grid_crop":
             self._grid_settings[self._current_path] = copy.deepcopy(params)
             return
@@ -2064,16 +1776,16 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 synchronized_state=synchronized_state, sampling_request=sampling_request)
             self._preview_layout_timer.start(0)
             return
-        target = PreviewTarget.after_node(self._mask_node_id()) if self._mask_panel() is not None else PreviewTarget()
+        target = PreviewTarget.after_node(self.masks.node_id()) if self.masks.active_panel() is not None else PreviewTarget()
         session_changed = self._preview_target_session != self.session.core_id
         if session_changed or target != self._preview_target:
             if not session_changed and self._preview_target_session is not None:
                 self._stage_views[self._preview_target_session, self._preview_target] = self.viewer.view_state()
-            self._cancel_mask_gesture(resume=False)
+            self.masks.cancel_gesture(resume=False)
             self._preview_queue.cancel(preserve_source=not session_changed)
             self._preview_target = target
             self._pending_stage_view = not session_changed or target.mode == "after_node"
-            self._update_mask_context()
+            self.masks.update_context()
         self._preview_target_session = self.session.core_id
         self._invalidate_detail()
         if sampling_request is None:
@@ -2085,9 +1797,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             beauty_panel.set_beauty_status("processing")
         if self._image_loading or self.session is None:
             return
-        if (not self.session.read_only and self._mask_gesture is None and synchronized_state !=
+        if (not self.session.read_only and self.masks.gesture is None and synchronized_state !=
                 (self.session.core_id, self.session.state_version, self.core.tools.generation)):
-            stamp = self._mask_commit_stamp
+            stamp = self.masks.commit_stamp
             synced = self.session.sync(self._active_tool_id, edit_group=edit_group,
                 expected_version=stamp[0] if stamp is not None else None,
                 expected_tools=stamp[1] if stamp is not None else None,
@@ -2101,15 +1813,15 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                     self.load_image_path(self._current_path)
                 return
         self._update_actions_state()
-        editing_tool = (self._active_tool_id if self.sidebar_tabs.currentIndex() == _TAB_ADJUST
+        editing_tool = (self._active_tool_id if self.adjusting
                         and self.core.tools.check_enabled(self._active_tool_id).success else None)
         # 画布工具调整时，渲染到它之前为止；看结果时渲染全部各步
         snapshot = self.session.render_snapshot(None if self._result_view else editing_tool,
-            preview_target=target, color_candidate=self._mask_candidate)
+            preview_target=target, color_candidate=self.masks.candidate)
         cacheable = self.core.tools.cacheable_workflow(snapshot.workflow)
         # 完整预览下拖动滑块：每帧只取屏幕大小的显示帧，放大后只取其中露出的那一块；松手后由 _refresh_detail 补整幅画面
         dragging = (self._canvas_preview_mode == "full" and edit_group is not None and sampling_request is None
-                    and self._mask_gesture is None and cacheable and not self.session.read_only)
+                    and self.masks.gesture is None and cacheable and not self.session.read_only)
         screen_limit = self._screen_display_limit() if dragging else None
         display_region = self._visible_region(screen_limit) if dragging else None
         context = StudioPreviewContext(snapshot.core_id, self.core.source_identity(snapshot.core_id),
@@ -2117,8 +1829,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                        self.core.source_preview(snapshot.core_id),
                                        sampling_epoch=sampling_request.epoch if sampling_request is not None else None,
                                        preview_target=target,
-                                       gesture_id=self._mask_gesture.identity if self._mask_gesture is not None else None,
-                                       geometry_generation=self._mask_gesture.generation if self._mask_gesture is not None else 0,
+                                       gesture_id=self.masks.gesture.identity if self.masks.gesture is not None else None,
+                                       geometry_generation=self.masks.gesture.generation if self.masks.gesture is not None else 0,
                                        preview_mode=self._canvas_preview_mode,
                                        max_dimension=screen_limit or self.preview_max_dimension(snapshot.workflow),
                                        display_region=display_region)
@@ -2207,8 +1919,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 and self.session.state_version == request.session.state_version
                 and self._preview_queue.accepts(request)
                 and request.context.preview_target == self._preview_target
-                and (request.context.gesture_id is None or self._mask_gesture is not None
-                     and request.context.gesture_id == self._mask_gesture.identity)
+                and (request.context.gesture_id is None or self.masks.gesture is not None
+                     and request.context.gesture_id == self.masks.gesture.identity)
                 and self.core.source_identity(request.session.core_id) == request.context.source_identity
                 and self.core.source_preview(request.session.core_id) == request.context.source_preview
                 and self.core.tools.is_current(request.context.tool_generation)
@@ -2297,7 +2009,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 self._displayed_histogram = None
                 self._last_rendered_qimage = qimg
                 if request.context.gesture_id is None:
-                    self._mask_needs_base = False
+                    self.masks.needs_base = False
                 if not self._comparing:
                     try:
                         self._show_canvas_image(qimg, sampling=sampling)
@@ -2314,7 +2026,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                         self._arm_preview_render()
                         return
                     sampling = None
-                self._update_mask_context(request, frame)
+                self.masks.update_context(request, frame)
                 if self._pending_stage_view and request.context.preview_target == self._preview_target:
                     self.viewer.restore_view_state(self._stage_views.get((self.session.core_id, self._preview_target)))
                     self._pending_stage_view = False
@@ -2568,7 +2280,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def _view_needs_detail(self):
         if self._canvas_preview_mode == "fast":
             return False
-        if self.session is None or not self.viewer.has_image or self._mask_gesture is not None:
+        if self.session is None or not self.viewer.has_image or self.masks.gesture is not None:
             return False
         frame = self._displayed_frame
         full = frame.full_size if frame is not None and frame.full_size else self.session.source_size
@@ -2820,7 +2532,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         image = self._comparison_image()
         if image is not None:
             self._end_sampling()
-            self._cancel_mask_gesture(resume=False)
+            self.masks.cancel_gesture(resume=False)
             self._compare_view = self.viewer.view_state()
             self._comparing = True
             self.viewer.set_overlay(None)
@@ -2837,8 +2549,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         if panel is not None:
             self._bind_overlay(panel)
         if self._displayed_request is not None:
-            self._update_mask_context(self._displayed_request, self._displayed_frame)
-        if getattr(self, "_mask_needs_base", False):
+            self.masks.update_context(self._displayed_request, self._displayed_frame)
+        if self.masks.needs_base:
             self._schedule_pipeline_render()
         self._update_displayed_histogram()
         self._update_actions_state()
@@ -2925,7 +2637,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             finally:
                 self._restoring = False
             if hasattr(panel, "mask_ui_state"):
-                self._save_mask_ui(panel)
+                self.masks.save_ui(panel)
         self._refresh_modified_tools()
 
     def _tool_defaults(self, tool_id: str) -> dict:
@@ -2975,7 +2687,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return CoreResult.ok()
         if self.session:
             tool_generation = self.core.tools.generation
-            stamp = commit_stamp if commit_stamp is not None else self._mask_commit_stamp
+            stamp = commit_stamp if commit_stamp is not None else self.masks.commit_stamp
             synced = self.session.sync(label or self._active_tool_id, edit_group=edit_group,
                 expected_version=stamp[0] if stamp is not None else None,
                 expected_tools=stamp[1] if stamp is not None else None,
@@ -3019,7 +2731,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         session = self.session
         if session is None:
             return ()
-        adjusting = self.sidebar_tabs.currentIndex() == _TAB_ADJUST
+        adjusting = self.adjusting
         rows = []
         for tool_id, params in session.stages().items():
             neutral = self._stage_defaults(tool_id)
@@ -3156,7 +2868,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _own_resource_gap(self, issue) -> bool:
         """这条问题是不是当前正在编辑的工具自己缺资源：这种情况由它的面板说明，不占顶部的提示条。"""
-        return (self.sidebar_tabs.currentIndex() == _TAB_ADJUST and self._active_tool_id in self._tool_panels
+        return (self.adjusting and self._active_tool_id in self._tool_panels
                 and issue.get("code") == ErrorCode.TOOL_RESOURCE_MISSING
                 and issue.get("details", {}).get("tool_id") == self._active_tool_id)
 
@@ -3211,8 +2923,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._canvas_image_key = None
         if self._preview_target_session is not None and self._displayed_request is not None and not self._comparing:
             self._stage_views[self._preview_target_session, self._preview_target] = self.viewer.view_state()
-        self._cancel_mask_gesture(resume=False)
-        self._cancel_mask_generation()
+        self.masks.cancel_gesture(resume=False)
+        self.masks.cancel_generation()
         self._cancel_beauty_warmup()
         panel = self._tool_panels.get("color_adjust")
         if panel is not None:

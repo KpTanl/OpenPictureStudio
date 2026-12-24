@@ -84,6 +84,30 @@ class AppleMenu(QMenu):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
 
+    def add_toggle(self, text: str, checked: bool) -> QAction:
+        """可以连续勾选的一项：点它只切换勾选，菜单不收起。"""
+        action = self.addAction(text)
+        action.setCheckable(True)
+        action.setChecked(checked)
+        action.setProperty("keepOpen", True)
+        return action
+
+    @staticmethod
+    def _toggled(action: Optional[QAction]) -> bool:
+        if action is None or not action.isEnabled() or not action.property("keepOpen"):
+            return False
+        action.trigger()
+        return True
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton or not self._toggled(self.actionAt(event.position().toPoint())):
+            super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if (event.key() not in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                or not self._toggled(self.activeAction())):
+            super().keyPressEvent(event)
+
 
 class AppleMenuButton(QPushButton):
     """带箭头的菜单入口，空间不足时优先保留末尾的说明。"""

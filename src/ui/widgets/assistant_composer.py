@@ -409,14 +409,19 @@ class AssistantComposer(QFrame):
             return
         from ...application.assistant_tools import LOCKS
         menu = AppleMenu(self)
-        for lock in LOCKS:
-            action = menu.addAction(self._tr("assistant.lock." + lock))
-            action.setCheckable(True)
-            action.setChecked(lock in self._locks)
-            action.triggered.connect(lambda checked=False, lock=lock: self.locks_selected.emit(
-                [item for item in LOCKS if (item in self._locks) != (item == lock)]))
+        items = {lock: menu.add_toggle(self._tr("assistant.lock." + lock), lock in self._locks) for lock in LOCKS}
         menu.addSeparator()
-        menu.addAction(self._tr("assistant.lock.clear"), lambda: self.locks_selected.emit([])).setEnabled(bool(self._locks))
+        clear = menu.addAction(self._tr("assistant.lock.clear"), lambda: self.locks_selected.emit([]))
+        clear.setEnabled(bool(self._locks))
+
+        def select():
+            # 锁定在后台写入，连续勾选时以菜单里的状态为准
+            locks = [lock for lock, action in items.items() if action.isChecked()]
+            clear.setEnabled(bool(locks))
+            self.locks_selected.emit(locks)
+
+        for action in items.values():
+            action.triggered.connect(select)
         menu.addSeparator()
         menu.addAction(self._tr("assistant.lock.tip")).setEnabled(False)
         menu.aboutToHide.connect(menu.deleteLater)

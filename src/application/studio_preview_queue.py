@@ -61,6 +61,10 @@ class StudioPreviewQueue:
         self.pending = self.latest = request
         return request
 
+    @property
+    def busy(self):
+        return self.active is not None or self.pending is not None
+
     def take(self):
         if self.active is not None or self.pending is None:
             return None

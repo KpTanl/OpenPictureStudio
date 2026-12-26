@@ -221,6 +221,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._render_generation = 0
         self._render_gpu_before = None
         self._displayed_generation = -1
+        self._waiting_edit = None  # 拖动时画面还没跟上的那次参数变化：面板、编辑组、时刻
         self._preview_queue = StudioPreviewQueue()
         # 手动预览的工具：请求代次 -> 面板发起时的预览凭据
         self._manual_preview_tickets: dict[int, int] = {}
@@ -606,6 +607,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def refresh_external_edit(self, path):
         if self.session is None or self.edit_sessions.key(path) != self.edit_sessions.key(self.session.image_path):
             return
+        self._waiting_edit = None
         self.stop_preview()
         self.session.refresh()
         self._sync_panels_from_session()
@@ -1505,6 +1507,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             self._assistant_refresh_timer.stop()
             self.assistant_panel.refresh()
         if self.session is not None and self._panel_sessions.get(panel.TOOL_ID) is self.session:
+            self._apply_waiting_edit()
             self.core.end_edit_group(self.session.core_id)
             self._refresh_detail()
 
@@ -1520,10 +1523,21 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return
 
         input_started = monotonic()
-        self._invalidate_detail()
         self.session.set_stage(tool_id, params)
-
         edit_group = panel.edit_group if panel is not None else None
+        if (edit_group is not None and self._preview_queue.busy and panel.parameter_commit_stamp is None
+                and not getattr(panel, "MANUAL_PREVIEW", False)):
+            # 拖动比画面快：先记下，等正在算的这一帧显示出来，再按最新的参数算下一帧；松手时马上补上
+            self._waiting_edit = panel, edit_group, input_started
+            return
+        self._apply_panel_edit(panel, edit_group, input_started)
+
+    def _apply_waiting_edit(self):
+        if self._waiting_edit is not None:
+            self._apply_panel_edit(*self._waiting_edit)
+
+    def _apply_panel_edit(self, panel, edit_group, input_started):
+        self._invalidate_detail()
         persisted = self._persist_draft(edit_group=edit_group, commit_stamp=panel.parameter_commit_stamp if panel is not None else None,
                                         label=panel.take_revision_label() if panel is not None else None)
         if not persisted.success:
@@ -2053,6 +2067,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             self._report_manual_preview(request, "stopped")
         if sampling is not None:
             sampling.close()
+        self._apply_waiting_edit()
         if request is self._preview_queue.latest and self._preview_queue.pending is None:
             canvas = self._canvas_panel()
             if canvas is not None:
@@ -2664,7 +2679,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         return {**defaults, **copy.deepcopy(self.session.stage_params(tool_id) or {})}
 
     def _persist_draft(self, *, edit_group=None, commit_stamp=None, label=None) -> CoreResult[tuple[str, int, int]]:
-        synchronized_state = None
+        synchronized_state, self._waiting_edit = None, None
         if self.session and self.session.read_only:
             return CoreResult.ok()
         if self.session:
@@ -2898,6 +2913,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         return any(session.has_unsaved_changes() for session in self.edit_sessions.sessions())
 
     def stop_preview(self) -> None:
+        if self._waiting_edit is not None:
+            self._persist_draft(edit_group=self._waiting_edit[1])
         self._preview_layout_timer.stop()
         self._canvas_image_key = None
         if self._preview_target_session is not None and self._displayed_request is not None and not self._comparing:

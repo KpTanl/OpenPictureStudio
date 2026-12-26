@@ -94,6 +94,7 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._edit_sequence = 0
         self._edit_group = None
         self._edit_active = None
+        self._edit_ending = False
         self._edit_controls = set()
         self._parameter_rows: dict[str, ParameterRow] = {}
         self._groups = []
@@ -165,7 +166,8 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
 
     @property
     def edit_group(self):
-        return self._edit_group if self._edit_active is not None and self._edit_active() else None
+        held = self._edit_active is not None and self._edit_active()
+        return self._edit_group if held or self._edit_ending else None
 
     def track_edit_control(self, control, *, started, finished, is_active):
         self._edit_controls.add(control)
@@ -221,10 +223,14 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
         self._edit_sequence += 1
         self._edit_group = f"{self.TOOL_ID}:{self._edit_group_prefix}:{self._edit_sequence}"
         self._edit_active = is_active
+        self._edit_ending = False
         self.edit_group_started.emit()
 
     def end_edit_group(self):
-        if self._edit_group is not None:
+        if self._edit_group is None:
+            return
+        self._edit_ending = self._parameters_pending
+        if not self._edit_ending:  # 最后一个值还在后台准备时，等它写进来再结束，一次拖动在历史里才是一步
             self._edit_group = None
             self._edit_active = None
             self.edit_group_finished.emit()
@@ -435,6 +441,8 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
             self._preview_runner.cancel(self._background_job_id)
         self._background_job_id = None
         self._set_parameters_pending(False)
+        if self._edit_ending:
+            self.end_edit_group()
 
     def submit_background(
         self,
@@ -655,6 +663,8 @@ class BaseToolPanel(QWidget, ThemedI18nMixin):
                 if self._bound_tool_reference is not None:
                     self._bound_tool_reference = reference
                 self._publish_prepared_params(settings, record_stash, publication)
+                if self._edit_ending:
+                    self.end_edit_group()
 
             def failed(error):
                 self.restore_params(self._published_params)

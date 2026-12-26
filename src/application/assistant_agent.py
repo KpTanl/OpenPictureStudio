@@ -10,7 +10,7 @@ from .assistant_context import available_tools, estimate_tokens, safe_parameters
 from .assistant_protocols import build_payload, request_token_estimate, tool_result_items
 from .assistant_request import AssistantRequestError
 from .assistant_runs import AGENT_MAX_CALLS
-from .assistant_tools import (AGENT_TOOLS, LOCKS, TOOLS, ToolArgumentError, agent_arguments, agent_functions,
+from .assistant_tools import (AGENT_TOOLS, BATCH_OPERATIONS, LOCKS, TOOLS, ToolArgumentError, agent_arguments, agent_functions,
                               changed_only, current_values, drop_locked, lock_of)
 from .assistant_references import reference_context
 from .photo_analysis import analysis_summary, reference_difference
@@ -482,7 +482,7 @@ class AssistantAgentRuntime:
         exposure = run.runtime_state.setdefault("batch_exposure", {})
         if name == "adjust_batch_exposure" and version in exposure:
             return {"already_started": True, "batch": exposure[version], "goal_version": version}
-        if name in ("sync_batch_adjustments", "adjust_batch_exposure"):
+        if name in BATCH_OPERATIONS:
             if run.runtime_state.get("batch_retry_only"):
                 return {"retry_existing_batches": [item["batch"] for item in run.batch_receipts], "new_operation": False}
             if not run.batch_context or values["scope"] != run.batch_context.get("scope"):
@@ -511,12 +511,17 @@ class AssistantAgentRuntime:
             service._save(record, touch=False)
             service._publish()
 
+        payload_values = dict(values)
+        if name == "apply_batch_style":
+            style, sample_id = service.requested_style(run, values)
+            if len(style["samples"]) > 1 and not sample_id:
+                raise ToolArgumentError("sample_id", "this style has several samples; choose one from list_styles")
+            payload_values.update(_style=style, sample_id=sample_id)
         try:
             if writing:
                 run.phase = "applying"
                 self._publish()
-            payload_values = dict(values)
-            if name in ("sync_batch_adjustments", "adjust_batch_exposure"):
+            if name in BATCH_OPERATIONS:
                 payload_values["_locks"] = {
                     key.removeprefix("locks:"): [lock for lock in LOCKS if lock in items]
                     for key, items in service.store.settings_by_prefix("locks:").items()
@@ -614,8 +619,8 @@ class AssistantAgentRuntime:
             return await self._export_command(name, values), []
         if name == "view_batch_photo":
             return await self._view_batch_photo(values)
-        if name in ("get_batch_context", "sync_batch_adjustments", "adjust_batch_exposure", "get_batch_status",
-                    "retry_batch", "undo_batch", "redo_batch"):
+        if name in BATCH_OPERATIONS or name in ("get_batch_context", "get_batch_status",
+                                                "retry_batch", "undo_batch", "redo_batch"):
             return await self._batch_command(name, values), []
         if run.batch_mode and name in ("adjust_color", "adjust_beauty", "adjust_filter", "propose_variants"):
             raise ValueError("AI_TOOL_UNAVAILABLE")

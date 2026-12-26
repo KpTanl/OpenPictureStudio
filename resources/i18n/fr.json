@@ -2248,6 +2248,7 @@
   "assistant.agent_tool.get_batch_context": "Lire la sélection du lot",
   "assistant.agent_tool.sync_batch_adjustments": "Synchroniser les réglages sélectionnés",
   "assistant.agent_tool.adjust_batch_exposure": "Décaler l’exposition du lot",
+  "assistant.agent_tool.apply_batch_style": "Appliquer le style aux photos",
   "assistant.agent_tool.get_batch_status": "Consulter l’état du lot",
   "assistant.agent_tool.retry_batch": "Réessayer les éléments non traités",
   "assistant.agent_tool.undo_batch": "Annuler les réglages du lot",

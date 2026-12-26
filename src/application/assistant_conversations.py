@@ -926,13 +926,18 @@ class AssistantConversationService:
             raise ValueError("AI_REFERENCE_REQUIRED")
         return await self._propose(job, "fit", copy.deepcopy(values))
 
+    def requested_style(self, run, values):
+        """助手点名的风格和用哪个样例：助手没指定时，用用户在对话里选中的那个。"""
+        style = self.styles.get(values["style_id"], active=True)
+        selected = run.preferences.get("selected_style") or {}
+        return style, values.get("sample_id") or (selected.get("sample_id") if selected.get("id") == style["id"] else "") or ""
+
     async def apply_style(self, job, values):
         run = self.runs[job["run_id"]]
-        style = self.styles.get(values["style_id"], active=True)
+        style, sample_id = self.requested_style(run, values)
         options = {key: value for key, value in values.items() if key != "style_id"}
-        selected = run.preferences.get("selected_style") or {}
-        if selected.get("id") == style["id"] and selected.get("sample_id"):
-            options.setdefault("sample_id", selected["sample_id"])
+        if sample_id:
+            options["sample_id"] = sample_id
         if (len(style["samples"]) > 1 and not options.get("sample_id")
                 and not run.preferences["context"].get("analysis", True)):
             raise ValueError("AI_ANALYSIS_DISABLED")

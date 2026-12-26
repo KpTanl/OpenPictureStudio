@@ -23,6 +23,8 @@ from .assistant_images import MIN_REGION_SIDE, OBSERVATION_IMAGE_LIMIT
 AGENT_CURVE_POINTS = (2, 16)
 # 批量同步可选的项目：滤镜，以及调色里能同步的参数
 BATCH_SYNC_FIELDS = ("filter", *COLOR_SYNC_FIELDS)
+# 会新建一批的成组工具，和它们对应的成组操作
+BATCH_OPERATIONS = {"sync_batch_adjustments": "sync", "adjust_batch_exposure": "exposure", "apply_batch_style": "style"}
 
 
 class ToolArgumentError(ValueError):
@@ -469,7 +471,7 @@ AGENT_TOOLS = {tool.name: tool for tool in (
     AgentTool("get_batch_context", "Read the host's fixed selected/filtered photo scope, sample_photo snapshot, supported fields and recent runtime batches. "
               "Use for an explicit batch request. sample_snapshot is independent of the style reference attachment. "
               "Batch sync replaces selected global parameters, including neutral values, while preserving other edits. "
-              "Only sync_batch_adjustments and adjust_batch_exposure use parameter-only commits. "
+              "Only sync_batch_adjustments, adjust_batch_exposure and apply_batch_style use parameter-only commits. "
               "Sample parameter fields are paginated by offset/limit in panel units. "
               "Ask request_input when the requested scope is unclear; never infer whole-library permission.",
               _object({"offset": {"type": "integer", "minimum": 0},
@@ -488,6 +490,15 @@ AGENT_TOOLS = {tool.name: tool for tool in (
               "a different tool call ID does not authorize another increment. The user must send a new request for another increment.",
               _object({"scope": {"type": "string", "minLength": 1}, "delta_ev": {"type": "number"},
                        "range": {"type": "string", "enum": ["selected", "filtered"]}}, ("scope", "delta_ev")), writes=True),
+    AgentTool("apply_batch_style", "For an explicit user request, apply one saved style to every photo in the captured scope. "
+              "Takes the same style, sample and strength (1-100, default 100 = as saved) as apply_style, but edits the photos itself: "
+              "do not call apply_style or adjust tools for them. Each photo keeps its own exposure, white balance, beauty and locks. "
+              "Applying again, or at another strength, replaces the previous application and never stacks. "
+              "sample_id is required when the style has several samples; choose it from list_styles.",
+              _object({"scope": {"type": "string", "minLength": 1}, "style_id": {"type": "string", "minLength": 1},
+                       "sample_id": {"type": "string", "minLength": 1},
+                       "strength": {"type": "integer", "minimum": 1, "maximum": 100},
+                       "range": {"type": "string", "enum": ["selected", "filtered"]}}, ("scope", "style_id")), writes=True),
     AgentTool("get_batch_status", "Read actual runtime batch results and history positions, paginated. Old saved chat receipts cannot restore expired batches.",
               _object({"batch": {"type": "string", "minLength": 1}, "offset": {"type": "integer", "minimum": 0},
                        "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ("batch",))),

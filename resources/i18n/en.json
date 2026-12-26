@@ -2248,6 +2248,7 @@
   "assistant.agent_tool.get_batch_context": "Read Batch Scope",
   "assistant.agent_tool.sync_batch_adjustments": "Sync Selected Adjustments",
   "assistant.agent_tool.adjust_batch_exposure": "Batch Exposure Offset",
+  "assistant.agent_tool.apply_batch_style": "Apply Style to Photos",
   "assistant.agent_tool.get_batch_status": "Inspect Batch Status",
   "assistant.agent_tool.retry_batch": "Retry Unsuccessful Batch Items",
   "assistant.agent_tool.undo_batch": "Undo Batch Adjustments",

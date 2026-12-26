@@ -5,6 +5,7 @@ import copy
 import logging
 import os
 
+from ...application.assistant_tools import BATCH_OPERATIONS
 from ...application.photo_browser import BROWSER_TOOLS
 from ...application.photo_calibration import CALIBRATION_TOOLS
 from ...application.photo_library import LIBRARY_TOOLS
@@ -112,17 +113,17 @@ class AssistantBatchBridge(QObject):
                         self._return(request, error=ValueError(result.error.code))
                 self.runner.prepare_photo(reference, prepared, request["cancelled"])
                 return
-            if operation in ("sync_batch_adjustments", "adjust_batch_exposure"):
+            if operation in BATCH_OPERATIONS:
                 if not context or values["scope"] != context["scope"]:
                     raise ValueError("batch.scope_expired")
                 range_kind = values.get("range", context["range_kind"])
                 if context.get("explicit") and range_kind != context["range_kind"]:
                     raise ValueError("batch.scope_expired")
-                batch_id = service.create(values["scope"],
-                    "sync" if operation == "sync_batch_adjustments" else "exposure",
+                batch_id = service.create(values["scope"], BATCH_OPERATIONS[operation],
                     fields=values.get("fields", ()), delta_ev=values.get("delta_ev", 0),
                     range_kind=range_kind, sample_snapshot=values.get("sample_snapshot"), origin="agent",
-                    locks=values.get("_locks"))
+                    locks=values.get("_locks"), style=values.get("_style"),
+                    sample_id=values.get("sample_id", ""), strength=values.get("strength", 100))
                 action = "check"
             else:
                 batch_id = values["batch"]

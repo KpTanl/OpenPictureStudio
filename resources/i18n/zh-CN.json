@@ -2248,6 +2248,7 @@
   "assistant.agent_tool.get_batch_context": "读取成组范围",
   "assistant.agent_tool.sync_batch_adjustments": "同步所选调整",
   "assistant.agent_tool.adjust_batch_exposure": "成组曝光增减",
+  "assistant.agent_tool.apply_batch_style": "成组套用风格",
   "assistant.agent_tool.get_batch_status": "查询批次状态",
   "assistant.agent_tool.retry_batch": "重试本批未成功项",
   "assistant.agent_tool.undo_batch": "撤销成组调整",

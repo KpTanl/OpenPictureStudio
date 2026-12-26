@@ -107,7 +107,7 @@ class StudioPreviewWorker(QRunnable):
         result = None
         try:
             request = self.request
-            full = request.context.preview_mode == "full"
+            full = request.context.preview_mode == "full" and not request.estimate
             options = dict(use_proxy=not full, editing_tool=request.context.editing_tool,
                 is_cancelled=request.is_cancelled, source_identity=request.context.source_identity,
                 source_preview=request.context.source_preview, max_dimension=request.context.max_dimension,
@@ -127,7 +127,7 @@ class StudioPreviewWorker(QRunnable):
                     options["cached_preview"] = request.preview_key, cached
             result = self.service.render_preview(request.session,
                 sampling_request=request.sampling_request, keep_full_display=request.keep_full_display,
-                allow_intermediate=request.sampling_request is None, **options)
+                allow_intermediate=request.sampling_request is None, estimate=request.estimate, **options)
             rendered = result.display if result is not None else None
             image_started = monotonic()
             if rendered is not None and not request.is_cancelled():

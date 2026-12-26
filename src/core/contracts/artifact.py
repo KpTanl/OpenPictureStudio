@@ -3,8 +3,7 @@
 An artifact is *any* produced output that must be referenced and reclaimed:
 preview images, full-resolution renders, masks, AI outputs, histograms, LUTs.
 
-Only the immutable reference is defined here. Bytes live in an ArtifactStore
-(introduced in Phase 2).
+Only the immutable reference is defined here.
 """
 
 from __future__ import annotations

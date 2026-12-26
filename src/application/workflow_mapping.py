@@ -4,6 +4,7 @@ import copy
 import math
 
 from ..core.contracts import WorkflowGraph, WorkflowNode
+from ..core.contracts.image_plugins import plugin_digest
 from ..core.contracts.tools import ToolReference
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts.result import CoreResult
@@ -66,16 +67,13 @@ def _versioned_tool_params(session, tool_id, settings):
                 saved.pop("look", None)
                 saved.pop("process_version", None)
             return reference.to_params(saved)
-    if tool_id == "beauty":
-        workflow = getattr(session, "_mapped_workflow", None)
-        for node in workflow.nodes if workflow is not None else ():
-            if node.node_type == "tool" and node.params.get("tool_id") == tool_id:
-                reference = ToolReference.from_dict(node.params)
-                result = session.core.tools.effect_reference(tool_id, settings, reference=reference)
-                if not result.success:
-                    raise WorkflowParameterError(result)
-                return result.data.to_params(copy.deepcopy(settings))
-    result = session.core.tools.effect_reference(tool_id, settings)
+    workflow = getattr(session, "_mapped_workflow", None)
+    original = next((ToolReference.from_dict(node.params) for node in (workflow.nodes if workflow is not None else ())
+                     if node.node_type == "tool" and node.params.get("tool_id") == tool_id), None)
+    if original is not None and plugin_digest(original.resources) is not None:
+        # 照片上已有的插件步骤一直用原来的版本，装了新版也不换
+        return original.to_params(copy.deepcopy(settings))
+    result = session.core.tools.effect_reference(tool_id, settings, reference=original if tool_id == "beauty" else None)
     if not result.success:
         raise WorkflowParameterError(result)
     return result.data.to_params(copy.deepcopy(settings))
@@ -241,7 +239,7 @@ def restore_workflow(session, workflow):
             expected.append((kind, None))
         elif kind == "tool":
             reference = ToolReference.from_dict(node.params)
-            if not (reference.params_version in (1, 2)
+            if not (reference.params_version in (1, 2) or plugin_digest(reference.resources) is not None
                     or identity in ("color_adjust", "ai_enhance", "beauty", "bg_remove") and reference.params_version == 3
                     or identity == "color_adjust" and reference.params_version in (4, 5, 6, 7, COLOR_PARAMETERS.version)):
                 raise ValueError("此工具版本需要专业工作流编辑器")

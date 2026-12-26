@@ -28,12 +28,9 @@ class _Qualification:
     def resolve(artifact, cancelled):
         return artifact
 
-    def lut(self, artifact, digest, assets, cancelled):
-        from ..core.filters.lut import gpu_layout
-        from ..core.tools.filter import ASSET_TYPE
-        carrier = self.device.upload_packed(gpu_layout(assets.store(ASSET_TYPE).load(digest, cancelled)), cancelled)
-        return GpuArtifact(GpuResident(carrier, artifact.backend_identity, identity=("lut", digest)),
-                           self, artifact.family, artifact.source_path)
+    def table(self, artifact, name, key, load, cancelled):
+        return GpuArtifact(GpuResident(self.device.upload_packed(load(), cancelled), artifact.backend_identity,
+                                       identity=(name, key)), self, artifact.family, artifact.source_path)
 
     @staticmethod
     def strip_frame():

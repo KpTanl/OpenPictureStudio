@@ -156,8 +156,8 @@ class _PowerThrottlingState(ctypes.Structure):
     _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
 
 
-def disable_power_throttling():
-    """窗口最小化或在后台时，本进程仍按前台程序的调度计算，不被系统放到效率模式降速。"""
+def disable_power_throttling(process=None):
+    """窗口最小化或在后台时，本进程（或给出的子进程）仍按前台程序的调度计算，不被系统放到效率模式降速。"""
     if sys.platform != "win32":
         return
     try:
@@ -167,7 +167,8 @@ def disable_power_throttling():
         kernel.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
         kernel.SetProcessInformation.restype = ctypes.c_int
         state = _PowerThrottlingState(1, _THROTTLING_EXECUTION_SPEED, 0)
-        if not kernel.SetProcessInformation(kernel.GetCurrentProcess(), _PROCESS_POWER_THROTTLING,
+        handle = kernel.GetCurrentProcess() if process is None else int(process._handle)
+        if not kernel.SetProcessInformation(handle, _PROCESS_POWER_THROTTLING,
                                             ctypes.byref(state), ctypes.sizeof(state)):
             logger.debug("关闭后台降速被拒绝 error=%s", ctypes.get_last_error())
     except (OSError, AttributeError):

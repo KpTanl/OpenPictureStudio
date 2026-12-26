@@ -17,27 +17,18 @@ def main():
     负责初始化 Qt 环境、设置应用属性并显示主窗口。
     """
     import atexit
-    from .application.runtime_bootstrap import activate
-    from .utils.model_paths import get_runtime_root
-    if "--ops-plugin-runner" in sys.argv:
-        runtime_activation = activate(get_runtime_root())
-    else:
-        app = QApplication(sys.argv)
-        app.setApplicationName(APP_NAME)
-        app.setOrganizationName(APP_NAME)
-        app.setApplicationVersion(APP_VERSION)
-        from .utils.storage_bootstrap import prepare_storage
-        storage_session, runtime_activation = prepare_storage(app)
-        atexit.register(storage_session.close)
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
+    from .utils.storage_bootstrap import prepare_storage
+    storage_session, runtime_activation = prepare_storage(app)
+    atexit.register(storage_session.close)
     from .application.image_resources import system_resource_policy
     resource_policy = system_resource_policy()
     os.environ["RAYON_NUM_THREADS"] = str(resource_policy.operator_threads)
     from .core.photo_engine import configure_hardware_acceleration
     configure_hardware_acceleration(resource_policy.operator_threads)
-
-    if "--ops-plugin-runner" in sys.argv:
-        from .application.plugin_runner import run
-        return run(sys.argv[sys.argv.index("--ops-plugin-runner") + 1:])
 
     # 解除 Qt 加载图片 256MB 的内存限制，允许加载超大图片
     QImageReader.setAllocationLimit(0)

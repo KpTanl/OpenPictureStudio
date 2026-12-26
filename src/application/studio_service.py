@@ -24,12 +24,25 @@ def comparison_workflow(workflow):
 class StudioRenderService:
     def __init__(self, core=None, *, output_writer=None):
         self.core = core or CoreAPI(output_writer=output_writer)
+        from .plugin_preview import PluginPreview
+        self.plugins = PluginPreview(self.core.tools, self._run_plugins)
+
+    def _run_plugins(self, session, workflow, options):
+        result = self._render(session, workflow=workflow, display=True, **options)
+        if result is not None:
+            result.close()
+        return result is not None
 
     def render(self, session, **options):
         result = self._render(session, display=False, **options)
         return None if result is None else result.image
 
-    def render_preview(self, session, *, cached_preview=None, **options):
+    def render_preview(self, session, *, cached_preview=None, estimate=False, **options):
+        """estimate：正在拖滑块，插件步骤可以用它最近的效果代替。"""
+        if estimate:
+            workflow, effects = self.plugins.estimate(session, options)
+            return self._render(session, workflow=workflow, display=True, **options)
+        self.plugins.settle(session)
         if cached_preview is not None and not session.read_only:
             result = self._cached_preview(session, *cached_preview, **options)
             if result is not None:
@@ -111,7 +124,7 @@ class StudioRenderService:
             raise CoreOperationError(result.error)
         return result.data
 
-    def _render(self, session, *, display, use_proxy=True, editing_tool=None, is_cancelled=lambda: False,
+    def _render(self, session, *, display, workflow=None, use_proxy=True, editing_tool=None, is_cancelled=lambda: False,
                 allow_intermediate=False, source_identity=None, source_preview=None, sampling_request=None,
                 priority=0, keep_full_display=False, max_dimension=None,
                 source_is_cancelled=None, display_limit=None, display_region=None):
@@ -143,7 +156,7 @@ class StudioRenderService:
                 raise CoreOperationError(result.error)
             return result.data
         result = self.core.preview(
-            session.core_id, session.workflow,
+            session.core_id, session.workflow if workflow is None else workflow,
             update_draft=False, is_cancelled=is_cancelled,
             max_dimension=max_dimension if use_proxy else display_limit,
             full_input=not use_proxy and display_limit is not None,

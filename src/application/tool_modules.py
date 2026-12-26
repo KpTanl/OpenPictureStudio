@@ -14,9 +14,10 @@ from ..core.tools.id_photo import (ID_PHOTO_RESOURCE_FEATURES, MANAGED_ID_PHOTO_
                                   id_photo_required_resources)
 from ..core.nodes.color_adjust_node import execute as execute_color
 from ..core.mask_components import ASSET_TYPE as MASK_ASSET, asset_references as mask_references
+from ..core.contracts.image_plugins import EFFECT_TOOL
 from ..core.tools import filter as filter_tool
 from .color_initialization import BASELINE_TOOLS
-from . import gpu_filter
+from . import gpu_filter, plugin_effects
 from ..core.photo_engine import mask_working_memory, minimum_render_threads
 from ..core.tools.region_ops import (crop_size, crop_input, preserve, shape_size, shape_input, shape_region,
                                     lasso_region, color_input, color_region)
@@ -85,6 +86,10 @@ MODULES = {
                          region_input=filter_tool.region_input, execute_region=filter_tool.execute_region,
                          asset_references=filter_tool.asset_references, prepare_execution=_prepare_luts,
                          gpu_pixel=gpu_filter.FILTER),
+    # 拖动时代替插件步骤，用户看不到它
+    EFFECT_TOOL: ToolModule(plugin_effects.EFFECT_PARAMETERS, plugin_effects.execute, ImageCapabilities(),
+                            tool_version="1", implementation_version="1", output_size=lambda params, size: size,
+                            gpu_pixel=plugin_effects.EFFECT),
 }
 
 MODULE_VERSIONS = {
@@ -137,7 +142,7 @@ def current_resource_definitions():
         tool_id + ".float", module.implementation_version, module.image), module.parameters, None,
         can_disable=tool_id not in BASELINE_TOOLS, resource_features=(ResourceFeature("basic"),),
         sampling_behavior=module.sampling_behavior)
-        for tool_id, module in MODULES.items()]
+        for tool_id, module in MODULES.items() if tool_id != EFFECT_TOOL]
     for tool_id, tool_version, implementation, implementation_version, contract, features, collect, sampling_behavior in (
         ("bg_remove", "3", "bg_remove.managed", "1", MANAGED_BG_PARAMETERS,
          BACKGROUND_RESOURCE_FEATURES, background_required_resources, "transport"),

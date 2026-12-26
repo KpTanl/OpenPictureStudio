@@ -35,6 +35,7 @@ class StudioPreviewRequest:
     requested_at: float = field(default_factory=monotonic, compare=False)
     sampling_request: MixerSamplingRequest | None = None
     keep_full_display: bool = False
+    estimate: bool = False  # 正在拖滑块、照片上有插件：插件步骤可以用近似效果，松手后再算真结果
     source_cancellation: Event = field(default_factory=Event, compare=False)
 
     def is_cancelled(self):
@@ -56,6 +57,8 @@ class StudioPreviewQueue:
                 == (current.session_id, current.source_identity, current.source_preview))
         if self.pending is not None:
             self.pending.cancellation.set()
+        if self.active is not None and self.active.estimate and not request.estimate:
+            self.active.cancellation.set()
         request = replace(request, context_cancellation=self._context_cancellation,
                           source_cancellation=self._source_cancellation)
         self.pending = self.latest = request

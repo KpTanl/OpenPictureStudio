@@ -9,6 +9,7 @@
 import json
 import sys
 from fnmatch import fnmatch
+from importlib.util import find_spec
 
 from PyInstaller.utils.hooks import collect_submodules, collect_all, copy_metadata
 
@@ -29,6 +30,12 @@ datas += _d
 binaries += _b
 hiddenimports += _h
 
+
+# 图像插件用打包版自带的 Python 运行，带上完整的标准库；界面和测试用的模块除外
+_STDLIB_SKIPPED = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "ensurepip", "venv", "lib2to3", "antigravity", "this"}
+for _name in sorted(sys.stdlib_module_names - _STDLIB_SKIPPED):
+    if not _name.startswith("_") and find_spec(_name) is not None:
+        hiddenimports += collect_submodules(_name, filter=lambda name: ".test" not in name)
 
 # mediapipe / rembg / onnxruntime + rembg's matting/fetch deps ship native
 # binaries and data files that PyInstaller's static analysis misses.

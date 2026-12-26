@@ -53,6 +53,7 @@ from ..core.contracts.preview import PreviewTarget
 from ..core.contracts import WorkflowGraph
 from ..application.edit_sessions import EditSessionService, EditSession, STAGE_SPECS as _STAGE_SPECS
 from ..application.edit_changes import parameter_changes, stage_changes
+from ..application.plugin_preview import has_plugins
 from ..application.workflow_mapping import workflow_before
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE, PreviewDisplaySpec,
                                             NonRawDisplayMode, RawDisplayMode)
@@ -114,6 +115,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     preview_started = Signal()
     preview_finished = Signal()
+    _plugin_refreshed = Signal()    # 拖动中插件在后台算完了一次
 
     def __init__(
         self,
@@ -150,6 +152,8 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._render_service = StudioRenderService(core,
             output_writer=apply_service.output_service.writer if apply_service else None)
         self.core = self._render_service.core
+        self._plugin_refreshed.connect(self._on_plugin_refreshed)
+        self._render_service.plugins.refreshed = self._plugin_refreshed.emit
         self._preview_cache = preview_cache
         self._canvas_preview_mode = canvas_preview_mode
         self._canvas_scale_runner = canvas_scale_runner
@@ -691,7 +695,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def _seed_full_frame(self, request, frame, previous):
         """整幅画面替换同一画面的屏幕大小帧时，把后者交给看图器先用着，松手那一下画面不闪。"""
         _, shown, shown_frame, _, image = previous
-        if (shown is None or image is None or shown_frame is None or request.context.preview_mode != "full"
+        if (shown is None or image is None or shown_frame is None or shown.estimate or request.context.preview_mode != "full"
                 or request.context.max_dimension is not None or shown.context.max_dimension is None
                 or replace(shown.context, max_dimension=None) != request.context
                 or frame.size != tuple(frame.full_size or ()) or shown_frame.full_size != frame.full_size
@@ -700,12 +704,16 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.viewer.seed_scaled_display(image)
 
     def _needs_full_frame(self):
-        """完整预览下最新一次请求只取了屏幕大小的显示帧，而现在该补整幅画面了：滑块已松手，或画面放大了。"""
+        """现在该补一帧完整的画面了：滑块已松手而插件步骤还是近似的；或者完整预览下最新一次请求只取了
+        屏幕大小的显示帧，而滑块已松手，或画面放大了。"""
         latest = self._preview_queue.latest
-        if (self._canvas_preview_mode != "full" or self.session is None or self._image_loading or latest is None
-                or latest.context.preview_mode != "full"
-                or latest.context.max_dimension is None and latest.context.display_region is None
+        if (self.session is None or self._image_loading or latest is None
                 or latest.context.session_id != self.session.core_id):
+            return False
+        if latest.estimate:
+            return not self._detail_editing()
+        if (self._canvas_preview_mode != "full" or latest.context.preview_mode != "full"
+                or latest.context.max_dimension is None and latest.context.display_region is None):
             return False
         if not self._detail_editing():
             return True
@@ -1532,6 +1540,12 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return
         self._apply_panel_edit(panel, edit_group, input_started)
 
+    def _on_plugin_refreshed(self):
+        """按住滑块停下来时，插件在后台算完了：按新的效果再画一次。"""
+        latest, edit_group = self._preview_queue.latest, self._editing_group()
+        if latest is not None and latest.estimate and edit_group is not None and not self._preview_queue.busy:
+            self._schedule_pipeline_render(edit_group=edit_group)
+
     def _apply_waiting_edit(self):
         if self._waiting_edit is not None:
             self._apply_panel_edit(*self._waiting_edit)
@@ -1816,8 +1830,11 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             preview_target=target, color_candidate=self.masks.candidate)
         cacheable = self.core.tools.cacheable_workflow(snapshot.workflow)
         # 完整预览下拖动滑块：每帧只取屏幕大小的显示帧，放大后只取其中露出的那一块；松手后由 _refresh_detail 补整幅画面
-        dragging = (self._canvas_preview_mode == "full" and edit_group is not None and sampling_request is None
-                    and self.masks.gesture is None and cacheable and not self.session.read_only)
+        editing = (edit_group is not None and sampling_request is None and self.masks.gesture is None
+                   and not self.session.read_only)
+        # 照片上有插件步骤时，拖动期间画面不等插件，完整预览下也用预览图
+        estimate = editing and has_plugins(snapshot.workflow)
+        dragging = editing and self._canvas_preview_mode == "full" and not estimate and cacheable
         screen_limit = self._screen_display_limit() if dragging else None
         display_region = self._visible_region(screen_limit) if dragging else None
         context = StudioPreviewContext(snapshot.core_id, self.core.source_identity(snapshot.core_id),
@@ -1828,16 +1845,17 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                                        gesture_id=self.masks.gesture.identity if self.masks.gesture is not None else None,
                                        geometry_generation=self.masks.gesture.generation if self.masks.gesture is not None else 0,
                                        preview_mode=self._canvas_preview_mode,
-                                       max_dimension=screen_limit or self.preview_max_dimension(snapshot.workflow),
+                                       max_dimension=screen_limit or self.preview_max_dimension(snapshot.workflow)
+                                           or (self.core.image_sources.preview_dimension if estimate else None),
                                        display_region=display_region)
         dropped = (self._preview_queue.pending if self._preview_queue.latest is not None
                    and context != self._preview_queue.latest.context else None)
         self._render_generation += 1
         request = StudioPreviewRequest(self._render_generation, context, snapshot,
-            self.preview_key(self._current_path, snapshot.workflow, preview_target=target), self.session.source_size,
-            sampling_request=sampling_request,
-            keep_full_display=self._canvas_preview_mode == "full" and screen_limit is None
-                and display_region is None or not cacheable)
+            None if estimate else self.preview_key(self._current_path, snapshot.workflow, preview_target=target),
+            self.session.source_size, sampling_request=sampling_request, estimate=estimate,
+            keep_full_display=not estimate and (self._canvas_preview_mode == "full" and screen_limit is None
+                and display_region is None or not cacheable))
         request = self._preview_queue.submit(request)
         if dropped is not None:
             self._report_manual_preview(dropped, "stopped")
@@ -1981,7 +1999,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             if error is not None:
                 self._canvas_failed_generation = request.generation
                 self._publish_canvas_state(replace(self._canvas_preview_state, kind="failed"))
-                self._toast(self._tr(error.message_key, self._tr(
+                self._toast(self._error_text(error, self._tr(
                     "studio.render_failed", "Unable to render changes. Check tool settings and try again.")), 5000)
                 if request.sampling_request is not None:
                     self._end_sampling()
@@ -2074,7 +2092,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 canvas.result_view.set_busy(False)
         self._arm_preview_render()
         if self._preview_queue.pending is None and request is self._preview_queue.latest:
-            if qimg is not None and self._accept_preview(request) and not self.session.read_only:
+            if qimg is not None and self._accept_preview(request) and not self.session.read_only and not request.estimate:
                 self._request_original()
             self.preview_finished.emit()
         self._refresh_detail()
@@ -2308,9 +2326,13 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     def detail_state(self):
         return self._detail_state
 
+    def _editing_group(self):
+        """正在拖动（或输入）的那一组编辑；没有时为 None。"""
+        return next((panel.edit_group for tool, panel in self._tool_panels.items()
+                     if panel.edit_group is not None and self._panel_sessions.get(tool) is self.session), None)
+
     def _detail_editing(self):
-        return any(panel.edit_group is not None and self._panel_sessions.get(tool) is self.session
-                   for tool, panel in self._tool_panels.items())
+        return self._editing_group() is not None
 
     def _invalidate_detail(self, *, release_source=False):
         if self._region_display is None or self._region_display[0] is not self._displayed_request:
@@ -3175,11 +3197,16 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._show_canvas_image(frame)
         self._update_actions_state()
 
+    def _error_text(self, error, default):
+        """错误的文案；插件出错时写明是哪个工具、插件报的是什么。"""
+        details = error.details or {}
+        name = stage_title(details["tool_id"], self._tr) if details.get("tool_id") else ""
+        return self._tr(error.message_key, default, name=name, message=details.get("message", ""))
+
     def _show_core_error(self, result):
         if not result.success:
-            show_error(self, self._tr("studio.error_title", "Editing failed"),
-                       self._tr(result.error.message_key, self._tr(
-                           "studio.project_failed", "Project operation failed. Check the source and destination.")))
+            show_error(self, self._tr("studio.error_title", "Editing failed"), self._error_text(result.error, self._tr(
+                "studio.project_failed", "Project operation failed. Check the source and destination.")))
 
     def retranslate_ui(self) -> None:
         super().retranslate_ui()

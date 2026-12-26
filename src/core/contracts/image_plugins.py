@@ -3,6 +3,12 @@ from .tools import ToolReference
 
 IMAGE_PLUGIN_API = 1
 IMAGE_PLUGIN_RESOURCE = "image-plugin-api-1"
+EFFECT_TOOL = "plugin_effect"  # 拖动时代替插件步骤的那一步（application/plugin_effects.py）
+
+
+def plugin_digest(resources):
+    """工具引用的资源里那个插件包的指纹；不是插件工具时为 None。"""
+    return dict(resources).get(IMAGE_PLUGIN_RESOURCE)
 
 
 def workflow_plugin_dependencies(graphs):
@@ -12,12 +18,12 @@ def workflow_plugin_dependencies(graphs):
             if node.node_type != "tool":
                 continue
             reference = ToolReference.from_dict(node.params)
-            for role, digest in reference.resources:
-                if role == IMAGE_PLUGIN_RESOURCE:
-                    entry = {"tool_id": reference.tool_id, "params_version": reference.params_version,
-                             "implementation_id": reference.implementation_id,
-                             "implementation_version": reference.implementation_version, "api_version": IMAGE_PLUGIN_API}
-                    if entry not in dependencies.setdefault(digest, []):
-                        dependencies[digest].append(entry)
+            digest = plugin_digest(reference.resources)
+            if digest is not None:
+                entry = {"tool_id": reference.tool_id, "params_version": reference.params_version,
+                         "implementation_id": reference.implementation_id,
+                         "implementation_version": reference.implementation_version, "api_version": IMAGE_PLUGIN_API}
+                if entry not in dependencies.setdefault(digest, []):
+                    dependencies[digest].append(entry)
     return {digest: sorted(entries, key=lambda entry: (entry["tool_id"], entry["implementation_version"]))
             for digest, entries in sorted(dependencies.items())}

@@ -215,7 +215,7 @@ class GpuBackend:
         # 通过自检的像素算子实现，以及这次自检测出与 CPU 不一致、改走 CPU 的工具
         self._pixel_ready, self._pixel_mismatch = frozenset(), ()
         # 滤镜的 LUT：按摘要和后端留在显卡上，不属于哪张照片，换照片不清；最多留 4 张，最久没用的先丢
-        self._luts = _ResidentCache(self._condition)
+        self._tables = _ResidentCache(self._condition)
         self._implementations = frozenset((("source", "1"), ("export", "1")))
         from .gpu_tool_routes import GpuToolRoutes
         self.routes = GpuToolRoutes(self)
@@ -339,7 +339,7 @@ class GpuBackend:
             self._denoise_ready = False
             self._pixel_ready = frozenset()
             self._cache.clear()
-            self._luts.clear()
+            self._tables.clear()
             self._stage_peaks.clear()
             self._growing = False
             if self._closed:
@@ -514,7 +514,7 @@ class GpuBackend:
                 self._lost()
                 status = self._status
             return replace(status, allocated_bytes=info["allocated_bytes"] + self._model_bytes,
-                cache_bytes=self._cache.nbytes + self._luts.nbytes,
+                cache_bytes=self._cache.nbytes + self._tables.nbytes,
                 uploaded_bytes=info["uploaded_bytes"], readback_bytes=info["readback_bytes"],
                 submissions=info["completed_event"], budget_bytes=self._budget(info))
 
@@ -787,21 +787,21 @@ class GpuBackend:
                 return self.upload(mask, replace(context, content_identity=mask.content_identity,
                     target=replace(context.target, size=tuple(component["size"])), is_cancelled=cancelled))
 
-    def lut(self, artifact, digest, assets, cancelled):
-        """LUT 在显卡上的图（宽 N、高 N²），按摘要和后端留着，拖滑块和分条时不再转换、上传。"""
-        from ..core.filters.lut import gpu_layout
-        from ..core.tools.filter import ASSET_TYPE
-        key = digest, artifact.backend_identity
-        resident = self._luts.recent(key)
+    def table(self, artifact, name, key, load, cancelled):
+        """算子用的固定图（滤镜的 LUT、插件效果），按内容和后端留着，拖滑块和分条时不再转换、上传。
+
+        load 返回 H×W×4 的 float32 数组。"""
+        slot = name, key, artifact.backend_identity
+        resident = self._tables.recent(slot)
         if resident is None:
-            packed = gpu_layout(assets.store(ASSET_TYPE).load(digest, cancelled))
-            uploaded = self.operate(artifact, "filter.lut", digest, (packed.shape[1], packed.shape[0]),
+            packed = load()
+            uploaded = self.operate(artifact, name, key, (packed.shape[1], packed.shape[0]),
                 lambda device, abort: device.upload_packed(packed, abort), cancelled, input_identity=())
-            resident = replace(uploaded.resident, identity=("gpu.lut", digest))
+            resident = replace(uploaded.resident, identity=("gpu.table", name, key))
             with self._condition:
-                self._luts[key] = resident
-                while len(self._luts) > 4:
-                    self._luts.pop(next(iter(self._luts)))
+                self._tables[slot] = resident
+                while len(self._tables) > 4:
+                    self._tables.pop(next(iter(self._tables)))
         return GpuArtifact(resident, self, artifact.family, artifact.source_path)
 
     def interop_probe(self, directml_path=None, cancelled=lambda: False):
@@ -1427,7 +1427,7 @@ class GpuBackend:
         return source.gpu_image
 
     def _trim(self, budget, path=None):
-        limit = self.settings.cache_bytes(budget) - self._luts.nbytes
+        limit = self.settings.cache_bytes(budget) - self._tables.nbytes
         with self._cache.lock:
             if self._cache.nbytes > limit:
                 count, nbytes = len(self._cache), self._cache.nbytes

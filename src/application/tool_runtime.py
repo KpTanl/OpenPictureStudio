@@ -10,6 +10,7 @@ from concurrent.futures import CancelledError
 
 from ..core.contracts.result import CoreOperationError, CoreResult, ErrorCode, memory_error_key
 from ..core.contracts.execution import ExecutionRequirement, current_execution, dependency_cancellation
+from ..core.contracts.image_plugins import IMAGE_PLUGIN_RESOURCE, plugin_digest
 from ..core.contracts.tools import ImageCapabilities, ToolDescriptor, ToolReference
 from ..core.contracts.tool_resources import (ModelRequirement, RequiredResource, ResourceFeature, ToolResourceSnapshot,
                                            ToolParameterRequest)
@@ -226,6 +227,8 @@ class ToolRuntime:
         self._ai_model_prepare_lock = RLock()
         self._closed = False
         self._plugin_packages = {}
+        from .plugin_effects import PluginEffects
+        self.plugin_effects = PluginEffects()
         self._execution_threads = execution_threads
         self._compute = compute
         self._memory_threads = memory_threads
@@ -266,10 +269,9 @@ class ToolRuntime:
             for tool_id, module in MODULES.items():
                 self.effect_reference(tool_id, module.parameters.defaults(module.parameters.version))
 
-    def register_image_plugin(self, directory, *, trusted_hash, auxiliaries=None):
+    def register_image_plugin(self, directory, *, trusted_hash, known=None):
         from .image_plugins import ImagePluginPackage
-        from ..core.contracts.image_plugins import IMAGE_PLUGIN_RESOURCE
-        package = ImagePluginPackage(directory, trusted_hash, auxiliaries)
+        package = ImagePluginPackage(directory, trusted_hash, effects=self.plugin_effects, known=known)
         try:
             with self._lock:
                 if self._closed:
@@ -280,39 +282,34 @@ class ToolRuntime:
                 self._catalog = catalog
                 self._plugin_packages[package.digest] = package
                 self._resources[(IMAGE_PLUGIN_RESOURCE, package.digest)] = str(package.resource_path)
-                for node in package.manifest["declared_nodes"]:
-                    for item in node.get("auxiliary", ()):
-                        for role, digest, path in package.auxiliaries[item["capability"]].resources:
-                            self._resources[("aux:"+item["name"]+":"+role, digest)] = str(path)
-                for definition in package.definitions:
-                    self._bindings[definition.descriptor.tool_id] = definition.descriptor.reference
-                self._resource_definitions = (*self._resource_definitions, *package.definitions)
-                self._generation += 1
+                self._bind_plugins()
             return tuple(definition.descriptor.reference for definition in package.definitions)
         except BaseException:
             package.close()
             raise
 
     def unregister_image_plugin(self, digest):
-        from ..core.contracts.image_plugins import IMAGE_PLUGIN_RESOURCE
         with self._lock:
-            package = self._plugin_packages.get(digest)
+            package = self._plugin_packages.pop(digest, None)
             if package is None:
                 return
-            removed = {item.reference for item in self._catalog.descriptors()
-                       if (IMAGE_PLUGIN_RESOURCE, digest) in item.resources}
+            removed = {definition.descriptor.reference for definition in package.definitions}
             self._catalog = ToolCatalog(self._catalog.resolve(item.reference).data for item in self._catalog.descriptors()
                                         if item.reference not in removed)
-            self._bindings = {key: value for key, value in self._bindings.items() if value not in removed}
-            self._resource_definitions = tuple(item for item in self._resource_definitions
-                                              if item.descriptor.reference not in removed)
-            remaining_resources = {resource for item in self._catalog.descriptors() for resource in item.resources}
-            for resource in {resource for item in removed for resource in item.resources} - remaining_resources:
-                self._resources.pop(resource, None)
-            del self._plugin_packages[digest]
-            self._generation += 1
+            del self._resources[(IMAGE_PLUGIN_RESOURCE, digest)]
+            self._bind_plugins()
         self._executors.invalidate({item.tool_id for item in removed})
         package.close()
+
+    def _bind_plugins(self):
+        """同一个插件装着几个版本时，新加的步骤用最后登记的；卸掉它就退回还装着的上一个。"""
+        current = {definition.descriptor.tool_id: definition
+                   for package in self._plugin_packages.values() for definition in package.definitions}
+        self._bindings = {key: value for key, value in self._bindings.items() if plugin_digest(value.resources) is None}
+        self._bindings.update((tool_id, definition.descriptor.reference) for tool_id, definition in current.items())
+        self._resource_definitions = (*(item for item in self._resource_definitions
+                                        if plugin_digest(item.descriptor.resources) is None), *current.values())
+        self._generation += 1
 
     def _module_reference(self, tool_id, settings):
         from .color_initialization import BASELINE_TOOLS
@@ -1195,13 +1192,10 @@ class ToolRuntime:
         if isinstance(tool_ids, (str, bytes)):
             return CoreResult.fail(ErrorCode.INVALID_INPUT, "error.param.type")
         requested = {str(tool_id) for tool_id in tool_ids}
-        known = {item["tool_id"] for item in self.list_status()}
-        unknown = sorted(requested - known)
-        if unknown:
-            return CoreResult.fail(ErrorCode.TOOL_MISSING, "error.tool.missing",
-                                   details={"tool_ids": unknown})
         with self._lock:
-            requested = {tool_id for tool_id in requested if self._catalog.can_disable(tool_id)}
+            # 名单里可能有卸载了的插件，跳过它，其余的照样停用
+            known = {item.tool_id for item in self.descriptors()}
+            requested = {tool_id for tool_id in requested if tool_id in known and self._catalog.can_disable(tool_id)}
             if requested != self._disabled:
                 self._disabled = requested
                 self._generation += 1

@@ -1,13 +1,18 @@
 import json
 
+import numpy as np
+import pytest
 from PIL import Image
 
 from src.application.core_api import CoreAPI
 from src.application.audit import AuditLog
 from src.application.agent_service import AgentService
-from src.application.plugin_service import PluginService
-from src.core.artifact_store import ArtifactStore
-from src.core.contracts import WorkflowGraph
+from src.application.image_plugins import fingerprint
+from src.application.tool_runtime import ToolRuntime
+from src.core.contracts import WorkflowGraph, WorkflowNode
+from src.core.contracts.result import CoreOperationError
+from src.core.photo_engine import RenderSource
+from tests.support import wait_until
 
 
 def test_agent_confirmation_stale_and_audit(tmp_path):
@@ -35,43 +40,88 @@ def test_agent_confirmation_stale_and_audit(tmp_path):
     assert "agent.commit.result" in events
 
 
-def make_plugin(root, script):
+def make_plugin(root, script, contract="image/2", **node):
     root.mkdir()
     (root / "main.py").write_text(script, encoding="utf-8")
-    manifest = {"plugin_id": "test.copy", "version": "1.0", "manifest_version": "1.0",
+    manifest = {"plugin_id": "test." + root.name, "version": "1.0", "manifest_version": "2.0",
                 "runtime": "subprocess_python", "entrypoint": "main.py",
-                "permissions": {"network": False},
-                "declared_nodes": [{"node_id": "copy", "contract_version": "3.4.0", "is_deterministic": True}]}
+                "declared_nodes": [{"node_id": "copy", "contract_version": contract, **node}]}
     (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
     return root
 
 
-def test_plugin_trust_success_crash_timeout_and_recovery(tmp_path):
-    store = ArtifactStore(str(tmp_path / "artifacts"))
-    audit = AuditLog(str(tmp_path / "audit.jsonl"))
-    source = tmp_path / "source.png"
-    Image.new("RGB", (12, 8), "blue").save(source)
-    ref = store.put(source.read_bytes())
-    good = make_plugin(tmp_path / "good", 'import json,sys,shutil\nr=json.load(sys.stdin)\nshutil.copyfile(r["inputs"][0]["path"], r["output_path"])\nprint(json.dumps({"protocol":"1.0","status":"ok"}))\n')
-    crash = make_plugin(tmp_path / "crash", 'raise RuntimeError("fixture")\n')
-    slow = make_plugin(tmp_path / "slow", 'import time\ntime.sleep(5)\n')
-    assert PluginService(store, audit).run(good, "copy", [ref], {}).error.code == "PERMISSION_DENIED"
-    hashes = [PluginService.inspect(path)[2] for path in (good, crash, slow)]
-    runtime = PluginService(store, audit, trusted_hashes=hashes)
-    result = runtime.run(good, "copy", [ref], {})
-    assert result.success, result.error
-    assert result.data.hash == ref.hash and result.data.external_resource_hash == hashes[0]
-    assert runtime.run(crash, "copy", [ref], {}).error.code == "PLUGIN_CRASH"
-    assert runtime.run(slow, "copy", [ref], {}, timeout=0.1).error.code == "TIMEOUT"
-    assert runtime.run(good, "copy", [ref], {}, is_cancelled=lambda: True).error.code == "CANCELLED"
-    assert runtime.run(good, "copy", [ref], {}).success
-    events = [json.loads(line) for line in audit.path.read_text(encoding="utf-8").splitlines()]
-    assert sum(item["event"] == "plugin.request" for item in events) == sum(item["event"] == "plugin.result" for item in events)
+@pytest.fixture
+def plugins():
+    runtime = ToolRuntime()
+    pixels = np.random.default_rng(0).random((8, 12, 3), dtype=np.float32)
+    source = RenderSource(pixels, None, "linear32", "source.png", False, (12, 8), "linear_srgb")
+
+    def register(root):
+        return runtime.register_image_plugin(root, trusted_hash=fingerprint(root).digest)[0]
+
+    def run(reference, is_cancelled=lambda: False):
+        graph = WorkflowGraph(nodes=(WorkflowNode("plugin", "tool", reference.to_params({})),))
+        return runtime.snapshot().executor.execute(source, graph, is_cancelled=is_cancelled)
+
+    yield runtime, register, run, source
+    runtime.close()
 
 
-def test_plugin_tampered_code_revokes_trust(tmp_path):
-    root = make_plugin(tmp_path / "plugin", 'print("ok")')
-    trusted = PluginService.inspect(root)[2]
-    (root / "main.py").write_text('print("changed")', encoding="utf-8")
-    runtime = PluginService(ArtifactStore(str(tmp_path / "artifacts")), AuditLog(str(tmp_path / "audit.jsonl")), trusted_hashes=[trusted])
-    assert runtime.run(root, "copy", [], {}).error.code == "PERMISSION_DENIED"
+def test_plugin_trust_success_crash_timeout_and_recovery(tmp_path, plugins):
+    runtime, register, run, source = plugins
+    good = make_plugin(tmp_path / "good", "import helper\ndef process(pixels, params, info):\n    return pixels * helper.GAIN\n")
+    (good / "helper.py").write_text("GAIN = 2", encoding="utf-8")
+    with pytest.raises(CoreOperationError) as refused:
+        runtime.register_image_plugin(good, trusted_hash="0" * 64)
+    assert refused.value.error.message_key == "error.plugin.changed"
+    good = register(good)
+    crash = register(make_plugin(tmp_path / "crash", "def process(pixels, params, info):\n    raise RuntimeError('fixture')\n"))
+    slow = register(make_plugin(tmp_path / "slow", "import time\ndef process(pixels, params, info):\n    time.sleep(5)\n",
+                                timeout_sec=1))
+    np.testing.assert_array_equal(run(good).unwrap().pixels, source.pixels * 2)
+    failed = run(crash).error
+    assert (failed.code, failed.details["message"]) == ("PLUGIN_CRASH", "RuntimeError: fixture")
+    assert run(slow).error.code == "TIMEOUT"
+    assert run(good, lambda: True).error.code == "CANCELLED"
+    assert run(good).success
+
+
+def test_plugin_tampered_code_revokes_trust(tmp_path, plugins):
+    _, register, run, _ = plugins
+    root = make_plugin(tmp_path / "plugin", "def process(pixels, params, info):\n    return pixels\n")
+    reference = register(root)
+    (root / "main.py").write_text("def process(pixels, params, info):\n    return pixels * 0\n", encoding="utf-8")
+    assert run(reference).error.message_key == "error.plugin.changed"
+
+
+def test_script_plugin_reads_and_writes_npy(tmp_path, plugins):
+    _, register, run, source = plugins
+    reference = register(make_plugin(tmp_path / "script", """
+import json, sys
+import numpy as np
+request = json.load(sys.stdin)
+assert request["protocol"] == "image/1" and request["node_id"] == "copy"
+np.save(request["output"]["pixels"], np.load(request["input"]["pixels"]) * 2)
+print(json.dumps({"protocol": "image/1", "status": "ok"}))
+""", "image/1"))
+    np.testing.assert_array_equal(run(reference).unwrap().pixels, source.pixels * 2)
+
+
+def test_plugin_log_overflow_terminates_before_cleanup(tmp_path, plugins, monkeypatch):
+    from src.application import plugin_process
+    _, register, run, _ = plugins
+    processes, folders = [], []
+    spawn = plugin_process._spawn
+
+    def remember(command, folder, log, **streams):
+        folders.append(folder)
+        processes.append(spawn(command, folder, log, **streams))
+        return processes[-1]
+
+    monkeypatch.setattr(plugin_process, "_spawn", remember)
+    reference = register(make_plugin(tmp_path / "loud",
+        "import sys, time\nsys.stderr.write('x' * 1100000)\nsys.stderr.flush()\ntime.sleep(10)\n", "image/1"))
+    failed = run(reference).error
+    assert failed.code == "PLUGIN_CRASH" and "1 MB" in failed.details["message"]
+    assert processes and all(process.poll() is not None for process in processes)
+    wait_until(lambda: all(not folder.exists() for folder in folders), "插件工作目录已删掉")

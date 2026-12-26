@@ -10,8 +10,9 @@ from functools import lru_cache
 
 import numpy as np
 
-from ..core.filters.lut import cube_text, lattice
+from ..core.filters.lut import cube_text, gpu_layout, lattice
 from ..core.filters.pack import glow_grid, pack
+from ..core.tools.filter import ASSET_TYPE
 from .gpu_pixel_ops import GpuPixelOp
 
 RENDER, REDUCE, BLUR_ROWS, BLUR_COLUMNS = 0, 1, 2, 3
@@ -24,7 +25,10 @@ def capable(settings):
 
 
 def _lut(ops, image, settings):
-    return ops.backend.lut(ops.artifact(image), settings["lut"], ops.assets, ops.cancelled) if settings["lut"] else None
+    """LUT 在显卡上的图：宽 N、高 N²。"""
+    digest = settings["lut"]
+    return ops.backend.table(ops.artifact(image), "filter.lut", digest,
+        lambda: gpu_layout(ops.assets.store(ASSET_TYPE).load(digest, ops.cancelled)), ops.cancelled) if digest else None
 
 
 def _args(settings, origin, full_size, lut, grid=None):

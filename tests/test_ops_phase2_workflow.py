@@ -1,7 +1,6 @@
 from PIL import Image
 from src.core.contracts import WorkflowGraph, WorkflowNode
 from src.core.workflow import NodeRegistry, NodeSpec, WorkflowExecutor, validate
-from src.core.artifact_store import ArtifactStore
 
 def test_validator_rejects_cycle_and_unknown():
     reg = NodeRegistry(); reg.register(NodeSpec("x", execute=lambda v,p:v))
@@ -13,9 +12,6 @@ def test_executor_topological_order():
     reg = NodeRegistry(); reg.register(NodeSpec("add", execute=lambda v,p:v+p["n"]))
     g = WorkflowGraph(nodes=(WorkflowNode("a","add",{"n":2}),WorkflowNode("b","add",{"n":3},("a",))))
     out = WorkflowExecutor(reg).execute(1,g); assert out.success and out.data == 6
-
-def test_artifact_store_is_content_addressed(tmp_path):
-    s=ArtifactStore(str(tmp_path)); a=s.put(b"abc"); b=s.put(b"abc"); assert a.hash==b.hash and s.read(a)==b"abc"
 
 
 def test_edges_drive_pixels_and_cancellation_precedes_execution(tmp_path):

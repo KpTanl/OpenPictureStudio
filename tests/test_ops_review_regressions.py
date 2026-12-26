@@ -16,14 +16,11 @@ from PIL import Image
 from src.application.agent_service import AgentService
 from src.application.audit import AuditLog
 from src.application.core_api import CoreAPI
-from src.application.plugin_service import PluginService
 from src.application.result_types import CoreResult
 from src.application.services import ExportRequest, ImageEngineAdapter, PreviewResult, validate_workflow
-from src.core.artifact_store import ArtifactStore
 from src.core.contracts import ArtifactRef, WorkflowGraph, WorkflowNode
 from src.core.contracts.artifact import LINEAR_ARTIFACT
 from src.core.project.revision_store import RevisionStore
-from tests.support import wait_until
 
 
 def session_at(root, **kwargs):
@@ -295,67 +292,6 @@ def test_audit_failure_does_not_allow_repeated_commit(tmp_path):
     revision = core.get_session(sid).unwrap().current_revision
     assert not agent.commit(candidate, confirmed=True).success
     assert core.get_session(sid).unwrap().current_revision == revision
-
-
-def plugin_at(root, script):
-    root.mkdir()
-    (root / "main.py").write_text(script, encoding="utf-8")
-    manifest = {"plugin_id": "review", "version": "1.0", "manifest_version": "1.0",
-                "runtime": "subprocess_python", "entrypoint": "main.py", "permissions": {"network": False},
-                "declared_nodes": [{"node_id": "copy", "contract_version": "3.4.0", "is_deterministic": True}]}
-    (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
-    return root
-
-
-def test_plugin_executes_hashed_snapshot_and_audits_inputs(tmp_path):
-    store = ArtifactStore(str(tmp_path / "artifacts"))
-    source = tmp_path / "image.png"
-    Image.new("RGB", (4, 4), "green").save(source)
-    artifact = store.put(source.read_bytes())
-    plugin = plugin_at(tmp_path / "plugin", 'import json,sys,shutil\nr=json.load(sys.stdin)\nshutil.copyfile(r["inputs"][0]["path"],r["output_path"])\nprint(json.dumps({"protocol":"1.0","status":"ok"}))\n')
-    trusted = PluginService.inspect(plugin)[2]
-    audit = AuditLog(str(tmp_path / "audit.jsonl"))
-    runtime = PluginService(store, audit, trusted_hashes=[trusted])
-    real_popen = subprocess.Popen
-    changed = []
-
-    def mutate_before_spawn(args, **kwargs):
-        (plugin / "main.py").write_text('raise RuntimeError("changed")', encoding="utf-8")
-        changed.append(args[-1])
-        assert Path(args[-1]).parent != plugin
-        return real_popen(args, **kwargs)
-
-    with patch("src.application.plugin_service.subprocess.Popen", side_effect=mutate_before_spawn):
-        result = runtime.run(plugin, "copy", [artifact], {}, seed=17)
-    assert changed and result.success, result.error
-    assert result.data.hash == artifact.hash
-    request = json.loads(audit.path.read_text(encoding="utf-8").splitlines()[0])
-    assert request["seed"] == 17 and request["inputs"][0]["hash"] == artifact.hash
-    assert len(request["executable_hash"]) == 64
-    assert runtime.run(plugin, "copy", [artifact], {}).error.code == "PERMISSION_DENIED"
-
-
-def test_plugin_log_overflow_terminates_before_cleanup(tmp_path):
-    plugin = plugin_at(tmp_path / "plugin", 'import sys,time\nsys.stderr.write("x" * 1100000)\nsys.stderr.flush()\ntime.sleep(10)\n')
-    runtime = PluginService(ArtifactStore(str(tmp_path / "artifacts")),
-                            AuditLog(str(tmp_path / "audit.jsonl")),
-                            trusted_hashes=[PluginService.inspect(plugin)[2]])
-    real_popen = subprocess.Popen
-    processes = []
-    folders = []
-
-    def remember(args, **kwargs):
-        process = real_popen(args, **kwargs)
-        processes.append(process)
-        folders.append(Path(kwargs["cwd"]))
-        return process
-
-    with patch("src.application.plugin_service.subprocess.Popen", side_effect=remember):
-        result = runtime.run(plugin, "copy", [], {}, timeout=2)
-    assert result.error.code == "PLUGIN_CRASH"
-    assert "日志过大" in result.error.details["message"]
-    assert all(process.poll() is not None for process in processes)
-    wait_until(lambda: all(not folder.exists() for folder in folders), "插件工作目录在后台回收")
 
 
 def test_panel_rejects_old_image_preview(tmp_path, panel_factory, monkeypatch):

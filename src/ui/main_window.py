@@ -120,6 +120,7 @@ class _StudioInitWorker(QRunnable):
             core = CoreAPI(output_writer=self.output_writer,
                            image_source_service=self.image_sources, inference_backend=self.inference,
                            runtime_query=self.runtime_query)
+            core.plugins.load()
         except Exception as error:
             self.signals.failed.emit(error)
         else:
@@ -2209,8 +2210,8 @@ class MainWindow(BaseWindow):
         dialog.set_resource_services(self.studio_workspace.core, self._runtime_service, context_provider)
 
     def _on_tools_changed(self, disabled):
+        """设置里启停了工具，或者装、卸了插件：记下停用的工具并让两个工作区跟上。"""
         self._photo_browser.invalidate()
-        """设置里启停了工具：记下停用的工具并让两个工作区跟上。"""
         QSettings(APP_NAME, "Tools").setValue("disabled", list(disabled))
         self.studio_workspace.refresh_tool_availability()
         if self._is_studio_active():

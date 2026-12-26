@@ -87,6 +87,8 @@ class CoreAPI:
             compute_budget=self.image_sources.compute, model_service=model_service,
             resource_budget=self.image_sources.resources, inference_backend=inference_backend,
             runtime_query=runtime_query)
+        from .plugin_store import PluginStore
+        self.plugins = PluginStore(self.tools)
         self.models = self.tools.models
         self.inference = self.tools.inference
         self.image_sources.assets = self.tools.assets

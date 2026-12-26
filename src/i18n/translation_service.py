@@ -175,6 +175,14 @@ def get_translation_service() -> Optional[TranslationService]:
     return _translation_service
 
 
+def localized(text, default: str = "") -> str:
+    """插件声明里给人看的名称：一个字符串，或者按语言写的 {"zh-CN": …, "en": …}。"""
+    if not isinstance(text, dict):
+        return text or default
+    service = get_translation_service()
+    return text.get(service.get_language() if service else "en") or text.get("en") or next(iter(text.values()), default)
+
+
 def tr(key: str, default: Optional[str] = None, **kwargs) -> str:
     service = get_translation_service()
     if not service:

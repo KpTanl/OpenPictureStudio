@@ -298,8 +298,15 @@ class ToolRuntime:
                                         if item.reference not in removed)
             del self._resources[(IMAGE_PLUGIN_RESOURCE, digest)]
             self._bind_plugins()
+            self._disabled &= {item.tool_id for item in self.descriptors()}
         self._executors.invalidate({item.tool_id for item in removed})
         package.close()
+
+    def prefer_image_plugin(self, digest):
+        """装着几个版本时，新加的步骤改用这一个。"""
+        with self._lock:
+            self._plugin_packages[digest] = self._plugin_packages.pop(digest)
+            self._bind_plugins()
 
     def _bind_plugins(self):
         """同一个插件装着几个版本时，新加的步骤用最后登记的；卸掉它就退回还装着的上一个。"""

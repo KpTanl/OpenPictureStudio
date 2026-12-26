@@ -43,6 +43,13 @@ def _invalid(reason):
     refuse("error.plugin.manifest", message=reason)
 
 
+def check_text(value):
+    """给人看的名称：一个字符串，或者按语言写的 {"zh-CN": …, "en": …, "fr": …}。"""
+    texts = value.values() if isinstance(value, dict) and value else (value,)
+    if not all(isinstance(text, str) and text.strip() and len(text) <= 80 for text in texts):
+        raise ValueError("a name must be a short text, or one text per language")
+
+
 def inside(root, name):
     """插件目录里的一个文件；拒绝绝对路径和越界。"""
     path = Path(name) if isinstance(name, str) else Path()
@@ -101,8 +108,13 @@ def read_manifest(root):
         refuse("error.plugin.unsupported")
     if not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", str(manifest.get("plugin_id"))):
         _invalid("plugin_id must look like publisher.name")
-    if not isinstance(manifest.get("version"), str) or not manifest["version"]:
+    if not isinstance(manifest.get("version"), str) or not 0 < len(manifest["version"]) <= 40:
         _invalid("version is missing")
+    if "name" in manifest:
+        try:
+            check_text(manifest["name"])
+        except ValueError as error:
+            _invalid(f"name: {error}")
     entry = inside(Path(root), manifest.get("entrypoint"))
     if entry.suffix.lower() != RUNTIMES[manifest["runtime"]][0] or not entry.is_file():
         _invalid(f"entrypoint is not a {RUNTIMES[manifest['runtime']][0]} file in the package")
@@ -146,6 +158,11 @@ class ImagePluginPackage:
     def _tool(self, node):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", node["node_id"]):
             raise ValueError("node_id may only use a-z, 0-9 and _")
+        for item in (node, *node.get("parameters", ())):
+            if "label" in item:
+                check_text(item["label"])
+            if item is not node and item["type"] not in FIELD_TYPES:
+                raise ValueError(f"parameter type must be one of {', '.join(FIELD_TYPES)}")
         timeout = node.get("timeout_sec", 30)
         if type(timeout) not in (int, float) or not 1 <= timeout <= 300:
             raise ValueError("timeout_sec must be between 1 and 300")
@@ -182,14 +199,18 @@ class ImagePluginPackage:
             cacheable=lambda params: cache != "never", output_size=output_size)
 
     def _check_files(self, files):
-        if files.digest != self.digest:
+        if files is None or files.digest != self.digest:
             raise CoreOperationError(CoreResult.fail(ErrorCode.TOOL_RESOURCE_MISSING, "error.plugin.changed",
                 details={"tool_id": self.manifest["plugin_id"]}).error)
         self.files = files
 
     def _command(self):
         """每次启动进程前核对一遍文件：运行的必须是登记的那一份。"""
-        self._check_files(fingerprint(self.root, self.files))
+        try:
+            files = fingerprint(self.root, self.files)
+        except FileNotFoundError:  # 文件夹没了，例如在另一个 OPS 窗口里卸载了
+            files = None
+        self._check_files(files)
         entry = self.manifest["entrypoint"]
         if self.manifest["runtime"] == "subprocess_executable":
             return [str(self.root / entry)]

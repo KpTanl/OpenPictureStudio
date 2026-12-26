@@ -1,4 +1,4 @@
-"""设置窗口里的“工具”页，以及安装前确认固定清单的对话框。"""
+"""设置窗口里的“工具”页，以及安装前确认固定清单的对话框。插件的部分在 plugin_section.py。"""
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
@@ -20,6 +20,7 @@ from ..widgets.message_dialog import show_error, show_warning
 from ..widgets.notice_bar import NoticeBar
 from ..widgets.status_badge import StatusBadge
 from ..widgets.toggle_switch import ToggleSwitch
+from .plugin_section import PluginSection, plugin_name
 
 
 def _text_label(text, parent):
@@ -163,10 +164,16 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
         self._toggle.stateChanged.connect(self._enabled_changed)
         self._tool_page.header_actions.addWidget(self._enable_label)
         self._tool_page.header_actions.addWidget(self._toggle)
+        self._plugins = PluginSection(core.plugins, self._tool_page, self)
+        self._plugins.changed.connect(self._plugin_changed)
+        self._tool_page.header_actions.addWidget(self._plugins.more)
         self._install_button = ApplePrimaryButton(parent=self)
         self._install_button.clicked.connect(self._install_selected)
         self._tool_page.footer_layout.addWidget(self._install_button)
-        # 列表下方：合计占用、推理后端与数据目录
+        # 列表下方：安装插件、合计占用、推理后端与数据目录
+        self._install_plugin = AppleButton(parent=self)
+        self._install_plugin.clicked.connect(self._plugins.install)
+        self._tool_page.navigation_layout.addWidget(self._install_plugin, 0, Qt.AlignmentFlag.AlignLeft)
         self._total = management_label(self, "managementCaption")
         self._backend = management_label(self, "managementCaption")
         self._directory = AppleGhostButton(parent=self)
@@ -220,6 +227,7 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
 
     def retranslate_ui(self):
         self._install_button.setText(self._tr("tool_manager.install_required"))
+        self._install_plugin.setText(self._tr("plugins.install"))
         self._directory.setText(self._tr("tool_manager.open_directory"))
         self.refresh()
 
@@ -228,8 +236,7 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
         return next((row for row in self._rows if row.tool_id == key), None)
 
     def refresh(self):
-        previous = self._selected()
-        selected_id = previous.tool_id if previous else self._requested_tool
+        selected_id = self._tool_page.navigation.selected_key() or self._requested_tool
         self._context_identity, self._workflow = self._context()
         overview = self._resources.overview(self._workflow)
         self._rows = overview.rows
@@ -238,15 +245,21 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
                 if any(feature.state != "ready" for feature in row.contextual)), None)
         self._refreshing = True
         groups = {"editing": [], "intelligent": []}
+        plugin_tools = {tool_id for plugin in self._core.plugins.installed() for tool_id in plugin.tool_ids}
         for row in self._rows:
+            if row.tool_id in plugin_tools:
+                continue
             state = self._tr("tool_manager.state." + row.state)
             entry = tool_entry_for(row.tool_id)
             item = ManagementListItem(row.tool_id, self._name(row.tool_id),
                 state + f" · {row.installed_bytes / 1e6:.1f} MB", entry.icon if entry else "settings")
             group = "intelligent" if any(feature.resources for feature in row.features) else "editing"
             groups[group].append(item)
-        if self._tool_page.navigation.set_groups(tuple(ManagementListGroup(key,
-                self._tr("management.group." + key), tuple(items)) for key, items in groups.items() if items), selected_id):
+        listed = [ManagementListGroup(key, self._tr("management.group." + key), tuple(items))
+                  for key, items in groups.items() if items]
+        if plugins := self._plugins.items():
+            listed.append(ManagementListGroup("plugins", self._tr("plugins.title"), plugins))
+        if self._tool_page.navigation.set_groups(tuple(listed), selected_id):
             self._tool_page.ensure_selection_visible()
         self._refreshing = False
         self._total.setText(self._tr("tool_manager.total_size", size=f"{overview.total_bytes / 1e6:.1f}")
@@ -256,17 +269,23 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
 
     def _enabled_changed(self, enabled):
         """启停点了就提交：把这次改动后的停用清单交给内核，成功后报告给所属方。"""
-        row = self._selected()
-        if self._refreshing or row is None or not row.can_disable:
+        row, plugin = self._selected(), self._plugins.selected()
+        if self._refreshing or plugin is None and (row is None or not row.can_disable):
             return
+        targets = plugin.tool_ids if plugin is not None else (row.tool_id,)
         disabled = tuple(item.tool_id for item in self._rows if item.can_disable
-                         and not (enabled if item.tool_id == row.tool_id else item.enabled))
+                         and not (enabled if item.tool_id in targets else item.enabled))
         result = self._core.restore_disabled_tools(list(disabled))
         if result.success:
             self.tools_changed.emit(disabled)
         else:
             show_error(self, self._tr("tool_manager.title"), self._tr(result.error.message_key))
         self.refresh()
+
+    def _plugin_changed(self, plugin_id):
+        self.tools_changed.emit(tuple({item["tool_id"]: None for item in self._core.tools.list_status() if not item["enabled"]}))
+        self.refresh()
+        self._tool_page.select_key(plugin_id)
 
     def _install_selected(self):
         row = self._selected()
@@ -283,11 +302,17 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
     def _details(self):
         if self._refreshing:
             return
-        row = self._selected()
-        self._toggle.setVisible(row is not None and row.can_disable)
-        self._enable_label.setVisible(row is not None and row.can_disable)
-        self._tool_page.badge.setVisible(row is not None)
+        row, plugin = self._selected(), self._plugins.selected()
+        switchable = bool(plugin.tool_ids) if plugin is not None else row is not None and row.can_disable
+        self._toggle.setVisible(switchable)
+        self._enable_label.setVisible(switchable)
+        self._tool_page.badge.setVisible(row is not None or plugin is not None)
         self._tool_page.set_notice()
+        self._plugins.more.setVisible(plugin is not None)
+        self._tool_page.footer_layout.parentWidget().setVisible(plugin is None)
+        if plugin is not None:
+            self._plugin_details(plugin)
+            return
         groups = []
         if row is not None:
             enabled = row.enabled
@@ -361,6 +386,21 @@ class ToolManagerPage(QWidget, ThemedI18nMixin):
             self._tool_page.replace_body(content)
             content.layout().activate()
             self._detail_restore_timer.start(0)
+
+    def _plugin_details(self, plugin):
+        enabled = any(row.enabled for row in self._rows if row.tool_id in plugin.tool_ids)
+        self._toggle.set_checked_silent(enabled)
+        self._toggle.setAccessibleName(self._tr("management.enable_tool", name=plugin_name(plugin)))
+        self._enable_label.setText(self._tr("management.enabled" if enabled else "management.disabled"))
+        state = "disabled" if not plugin.issue and not enabled else "ready"
+        self._tool_page.badge.set_status("warning" if plugin.issue else status_kind(state),
+            self._tr("plugins.unusable" if plugin.issue else "tool_manager.state." + state))
+        if state == "disabled":
+            self._tool_page.set_notice(self._tr("management.disabled_hint"))
+        signature = ("plugin", plugin.plugin_id)
+        self._plugins.show(plugin, rebuild=signature != self._detail_signature)
+        self._detail_signature = signature
+        self._detail_tool = None
 
     def _project_resource(self, entry, resource):
         name = self._tr("runtime.library." + resource.name, resource.name) if resource.kind == "runtime" else resource.name

@@ -56,8 +56,11 @@ def packed(pixels):
 
 
 def _spawn(command, folder, log, **streams):
-    process = subprocess.Popen(command, cwd=folder, stderr=log,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **streams)
+    try:
+        process = subprocess.Popen(command, cwd=folder, stderr=log,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **streams)
+    except OSError as error:
+        raise PluginFailure(str(error)) from None
     disable_power_throttling(process)
     return process
 

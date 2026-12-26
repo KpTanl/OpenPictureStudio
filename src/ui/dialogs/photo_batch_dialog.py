@@ -411,7 +411,7 @@ class PhotoBatchDialog(BaseDialog):
                 unmatched = item.get("unmatched", {})
                 for problem in dict.fromkeys(unmatched.values()):
                     names = [name for name, key in unmatched.items() if key == problem]
-                    notes.append(self._tr("batch.unmatched", items=lock_names(names, self._tr), reason=self._tr(problem)))
+                    notes.append(self._tr("batch.unmatched", items=lock_names(names, self._tr), reason=self._tr(problem).rstrip("。.")))
                 notes += [self._tr(key) for key in item.get("warnings", ())] + skipped_rows(item.get("limits", ()), self._tr)
                 if item.get("blocked"):
                     notes.append(self._tr("assistant.lock.blocked", items=lock_names(item["blocked"], self._tr)))

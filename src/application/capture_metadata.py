@@ -20,31 +20,18 @@ class CaptureMetadata:
     shutter: Fraction | None = None
     aperture: Fraction | None = None
     iso: Fraction | None = None
-    tv: Fraction | None = None
-    av: Fraction | None = None
     flash: int | None = None
     mode: str = "calibration.mode_unknown"
-    apex_raw: tuple = ()
 
     def exposure(self):
+        """快门、光圈和 ISO 合起来让照片有多亮，单位是档。闪光灯和特殊曝光模式的照片这样算不准。"""
         if self.mode:
             raise ValueError(self.mode)
         if self.flash is None or self.flash & 1:
             raise ValueError("calibration.flash")
-        values = (self.shutter, self.aperture, self.iso, self.tv, self.av)
-        if any(value is None for value in values) or any(value <= 0 for value in values[:3]):
-            raise ValueError("calibration.apex_missing")
-        if len(self.apex_raw) != 2 or any(pair is None for pair in self.apex_raw):
-            raise ValueError("calibration.apex_missing")
-        steps = [1 / pair[1] for pair in self.apex_raw]
-        resolution = sum(steps)
-        if max(steps) > .01:
-            raise ValueError("calibration.apex_precision")
-        discrepancy = max(abs(float(self.tv) + math.log2(self.shutter)),
-                          abs(float(self.av) - 2 * math.log2(self.aperture)))
-        if discrepancy > .05:
-            raise ValueError("calibration.apex_conflict")
-        return math.log2(self.iso) - float(self.tv) - float(self.av), resolution, discrepancy
+        if any(value is None or value <= 0 for value in (self.shutter, self.aperture, self.iso)):
+            raise ValueError("calibration.exposure_missing")
+        return math.log2(self.shutter * self.iso / self.aperture ** 2)
 
 
 def _text(value):
@@ -53,23 +40,12 @@ def _text(value):
     return str(value).strip("\x00 ") if value is not None else ""
 
 
-def _raw_pair(value):
-    try:
-        if isinstance(value, tuple):
-            value = value[0] if len(value) == 1 else None
-        if value is None or isinstance(value, (bool, str, bytes)):
-            return None
-        if hasattr(value, "numerator"):
-            numerator, denominator = int(value.numerator), int(value.denominator)
-            return (numerator, denominator) if denominator > 0 else None
-        return (value, 1) if isinstance(value, int) else None
-    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
-        return None
-
-
 def _rational(value):
-    pair = _raw_pair(value)
-    return Fraction(*pair) if pair is not None else None
+    if isinstance(value, tuple):
+        value = value[0] if len(value) == 1 else None
+    if isinstance(value, bool) or not hasattr(value, "numerator") or not value.denominator:
+        return None
+    return Fraction(int(value.numerator), int(value.denominator))
 
 
 def _captured(tags):
@@ -123,9 +99,7 @@ def _read(exif):
     flash = tags.get(37385)
     return CaptureMetadata(make, _text(exif.get(272)), serial, _text(tags.get(42036)),
         _captured(tags), _rational(tags.get(33434)), _rational(tags.get(33437)),
-        _rational(tags.get(34855)), _rational(tags.get(37377)), _rational(tags.get(37378)),
-        flash if type(flash) is int else None, _nikon_mode(make, tags.get(37500)),
-        (_raw_pair(tags.get(37377)), _raw_pair(tags.get(37378))))
+        _rational(tags.get(34855)), flash if type(flash) is int else None, _nikon_mode(make, tags.get(37500)))
 
 
 def read_capture_metadata(path):

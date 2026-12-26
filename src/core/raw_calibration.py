@@ -1,70 +1,69 @@
+"""RAW 照片的拍摄白平衡和相机颜色矩阵。只打开文件头，不解码，几毫秒一张。"""
+
 from __future__ import annotations
 
 import ctypes
-import os
 from functools import lru_cache
+import os
 from pathlib import Path
 
 import numpy as np
 
-
-@lru_cache(maxsize=2)
-def _library(path):
-    return ctypes.CDLL(path)
+_XYZ_RGB = np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750], [.0193339, .1191920, .9503041]])
 
 
-def effective_raw_matrix(path, meta):
+class _Camera(ctypes.Structure):  # libraw_iparams_t 的开头，0.21 与 0.22 相同
+    _fields_ = [("before", ctypes.c_char * 340), ("colors", ctypes.c_int), ("filters", ctypes.c_uint),
+                ("xtrans", ctypes.c_char * 72), ("names", ctypes.c_char * 5)]
+
+
+@lru_cache(maxsize=1)
+def _library():
+    """rawpy 自带的 LibRaw；矩阵 rgb_cam 只有它的 C 接口能读到。"""
     import rawpy
-    from .dcp import xyz_d65_to_srgb_matrix
-
-    if (meta is None or meta.raw_pattern_shape != (2, 2) or meta.color_description != "RGBG"
-            or meta.num_colors != 3 or not meta.effective_whitebalance
-            or meta.postprocess_kwargs.get("half_size") or not meta.postprocess_kwargs.get("use_camera_wb")):
-        raise ValueError("calibration.raw_unsupported")
-    gains = np.asarray(meta.effective_whitebalance, dtype=np.float64)
-    camera = np.asarray(meta.camera_whitebalance, dtype=np.float64)
-    if (gains.shape != (4,) or camera.shape != (4,) or not np.isfinite(gains).all()
-            or not np.isfinite(camera).all() or np.any(gains <= 0) or np.any(camera[:3] <= 0)
-            or abs(gains[3] / gains[1] - 1) > 1e-4
-            or not np.allclose(gains[:3] / gains[1], camera[:3] / camera[1], rtol=1e-4, atol=1e-6)):
-        raise ValueError("calibration.wb_fallback")
     directory = Path(rawpy.__file__).resolve().parent
-    candidates = sorted(directory.glob("raw*.dll")) if os.name == "nt" else sorted(directory.glob("libraw*.dylib"))
-    if os.name != "nt" and not candidates:
-        candidates = sorted(directory.glob("libraw*.so*"))
-    if len(candidates) != 1:
+    files = [path for pattern in ("raw*.dll", "libraw*.dylib", "libraw*.so*") for path in directory.glob(pattern)]
+    if len(files) != 1 or tuple(rawpy.libraw_version[:2]) not in ((0, 21), (0, 22)):
         raise ValueError("calibration.matrix_unavailable")
+    library = ctypes.CDLL(str(files[0]))
+    handle, integer = ctypes.c_void_p, ctypes.c_int
+    wide = os.name == "nt"
+    for name, result, arguments in (
+            ("libraw_init", handle, [ctypes.c_uint]), ("libraw_close", None, [handle]),
+            ("libraw_open_wfile" if wide else "libraw_open_file", integer, [handle, ctypes.c_wchar_p if wide else ctypes.c_char_p]),
+            ("libraw_get_iparams", ctypes.POINTER(_Camera), [handle]),
+            ("libraw_get_cam_mul", ctypes.c_float, [handle, integer]),
+            ("libraw_get_rgb_cam", ctypes.c_float, [handle, integer, integer])):
+        function = getattr(library, name)
+        function.restype, function.argtypes = result, arguments
+    return library
+
+
+def read_white_balance(path):
+    """返回 (相机原始值到线性 sRGB 的矩阵, 解码时三个通道乘的增益)，和 photo_engine 的解码一致。"""
+    from .dcp import xyz_d65_to_srgb_matrix
     try:
-        library = _library(str(candidates[0]))
-        version = library.libraw_versionNumber
-        version.argtypes, version.restype = [], ctypes.c_int
-        number = version()
-        if ((number >> 16, (number >> 8) & 255, number & 255) != tuple(rawpy.libraw_version)
-                or tuple(rawpy.libraw_version[:2]) not in ((0, 21), (0, 22))):
-            raise ValueError("calibration.matrix_unavailable")
-        init, close = library.libraw_init, library.libraw_close
-        init.argtypes, init.restype = [ctypes.c_uint], ctypes.c_void_p
-        close.argtypes, close.restype = [ctypes.c_void_p], None
-        opened = library.libraw_open_wfile if os.name == "nt" else library.libraw_open_file
-        opened.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p if os.name == "nt" else ctypes.c_char_p]
-        opened.restype = ctypes.c_int
-        wb, matrix = library.libraw_get_cam_mul, library.libraw_get_rgb_cam
-        wb.argtypes, wb.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_float
-        matrix.argtypes, matrix.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int], ctypes.c_float
-        handle = init(0)
-        if not handle:
-            raise MemoryError()
+        library = _library()
+        handle = library.libraw_init(0)
         try:
-            if opened(handle, str(path) if os.name == "nt" else os.fsencode(path)) != 0:
+            opened = (library.libraw_open_wfile(handle, str(path)) if os.name == "nt"
+                      else library.libraw_open_file(handle, os.fsencode(path)))
+            if opened != 0:
                 raise ValueError("calibration.matrix_unavailable")
-            if not np.allclose([wb(handle, i) for i in range(4)], camera, rtol=1e-5, atol=1e-6):
-                raise ValueError("calibration.matrix_unavailable")
-            rgb_cam = np.array([[matrix(handle, i, j) for j in range(4)] for i in range(3)], dtype=np.float64)
+            camera = library.libraw_get_iparams(handle).contents
+            colors, filters, names = camera.colors, camera.filters, camera.names
+            gains = np.array([library.libraw_get_cam_mul(handle, index) for index in range(4)], dtype=np.float64)
+            matrix = np.array([[library.libraw_get_rgb_cam(handle, row, column) for column in range(4)]
+                               for row in range(3)], dtype=np.float64)
         finally:
-            close(handle)
+            library.libraw_close(handle)
     except (AttributeError, OSError) as error:
         raise ValueError("calibration.matrix_unavailable") from error
-    if not np.isfinite(rgb_cam).all() or np.any(np.abs(rgb_cam[:, 3]) > 1e-7) or abs(np.linalg.det(rgb_cam[:, :3])) < 1e-8:
+    if colors != 3 or names != b"RGBG" or filters < 1000 or filters != (filters & 255) * 0x01010101:
+        raise ValueError("calibration.raw_unsupported")  # 只认 2×2 的拜耳排列
+    gains[3] = gains[3] or gains[1]
+    if not np.isfinite(gains).all() or gains.min() <= 0 or abs(gains[3] / gains[1] - 1) > 1e-4:
+        raise ValueError("calibration.wb_fallback")
+    if not np.isfinite(matrix).all() or np.abs(matrix[:, 3]).max() > 1e-7 or abs(np.linalg.det(matrix[:, :3])) < 1e-8:
         raise ValueError("calibration.matrix_unavailable")
-    xyz_rgb = np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750], [.0193339, .1191920, .9503041]])
-    return xyz_d65_to_srgb_matrix().astype(np.float64) @ xyz_rgb @ rgb_cam[:, :3], gains[:3]
+    return xyz_d65_to_srgb_matrix().astype(np.float64) @ _XYZ_RGB @ matrix[:, :3], gains[:3] / gains.min()

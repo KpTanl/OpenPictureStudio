@@ -132,6 +132,7 @@ class PhotoCalibrationDialog(BaseDialog):
         self.runner, self.batches, self.browser = runner, batches, browser
         self.capture, self.navigate = capture, navigate
         self._plan = ""
+        self._paths = ()
         self._suggestions = None
         self._suggestion_scope = ""
         root = QVBoxLayout(self)
@@ -221,14 +222,17 @@ class PhotoCalibrationDialog(BaseDialog):
             index = self.sample.findData(selection.active)
             if index >= 0:
                 self.sample.setCurrentIndex(index)
-            self.members.setText(self._tr("calibration.members", count=len(self._paths)))
+            self._show_members()
         except ValueError as error:
             self.status.setText(self._tr(str(error)))
+
+    def _show_members(self):
+        self.members.setText(self._tr("calibration.members", count=len(self._paths)))
 
     def _set_group(self, update):
         try:
             self.runner.check_capture()
-            result = self.runner.service.set_group(self.name.text(), getattr(self, "_paths", ()),
+            result = self.runner.service.set_group(self.name.text(), self._paths,
                 self.sample.currentData(), identity=self.groups.currentData() if update else None)
             self._plan = ""
             self.refresh()
@@ -250,7 +254,7 @@ class PhotoCalibrationDialog(BaseDialog):
             sample_key = self.runner.service.sessions.key(group.sample_path)
             self.sample.setCurrentIndex(next((index for index, path in enumerate(group.paths)
                                              if self.runner.service.sessions.key(path) == sample_key), 0))
-            self.members.setText(self._tr("calibration.members", count=len(group.paths)))
+            self._show_members()
         if clear_plan:
             self.refresh()
 
@@ -400,22 +404,13 @@ class PhotoCalibrationDialog(BaseDialog):
                     status = (self._tr("batch.status." + batch.items[index].status) if batch
                               else self._tr("batch.status.unchanged" if row["status"] == "unchanged"
                                             else "calibration.state." + row["status"]))
-                    if row["error"]:
-                        reasons.append(self._tr(row["error"]))
-                    if batch and batch.items[index].error:
-                        error = batch.items[index].error
+                    error = batch.items[index].error if batch and row["status"] == "ready" else row["error"]
+                    if error:
                         reasons.append(error_text(error, self._tr))
                     item = QTreeWidgetItem(self.results, [os.path.basename(row["path"]), exposure, wb, " · ".join([status, *reasons])])
                     item.setData(0, Qt.ItemDataRole.UserRole, index)
-                    details = []
-                    for operation, detail in row["details"].items():
-                        if "metadata_resolution_ev" in detail:
-                            details.append(self._tr("calibration.exposure_errors", resolution=f"{detail['metadata_resolution_ev']:.5f}",
-                                discrepancy=f"{detail['metadata_discrepancy_ev']:.5f}", quantization=f"{detail['quantization_ev']:.5f}"))
-                        if "anchor_ev" in detail:
-                            details.append(self._tr("calibration.wb_errors", anchor=f"{detail['anchor_ev']:.5f}",
-                                chroma=f"{detail['chroma_ev']:.5f}", scale=f"{detail['scale_ev']:.5f}"))
-                    item.setToolTip(3, "\n".join(details))
+                    chroma = row["details"].get("white_balance", {}).get("chroma_ev")
+                    item.setToolTip(3, self._tr("calibration.wb_errors", chroma=f"{chroma:.2f}") if chroma is not None else "")
                 if self.results.topLevelItemCount():
                     self.results.setCurrentItem(self.results.topLevelItem(max(0, min(selected, len(plan["rows"]) - 1))))
                 self.status.setText(self._tr("calibration.state." + plan["state"]) + (" · " + self._tr("batch.save." + batch.save_state) if batch else ""))
@@ -450,6 +445,7 @@ class PhotoCalibrationDialog(BaseDialog):
         self.exposure.setText(self._tr("calibration.exposure"))
         self.white_balance.setText(self._tr("calibration.white_balance"))
         self.notice.setText(self._tr("calibration.notice"))
+        self._show_members()
         self.results.setHeaderLabels([self._tr(key) for key in ("batch.photo", "calibration.exposure", "calibration.white_balance", "batch.result")])
         self.suggestions.setHeaderLabels([self._tr("calibration.group_name"), self._tr("calibration.members_label")])
         self.preview.retranslate()

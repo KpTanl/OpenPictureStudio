@@ -11,8 +11,9 @@ from threading import Event, RLock
 
 import numpy as np
 
+from ..core.contracts.result import CoreOperationError
 from ..core.photo_engine import white_balance_gain
-from ..core.raw_calibration import effective_raw_matrix
+from ..core.raw_calibration import read_white_balance
 from ..core.tools.color import color_identity, engine_to_ui
 from .capture_metadata import CaptureMetadata, read_capture_metadata
 from .color_initialization import baseline_color_settings
@@ -60,35 +61,90 @@ class CalibrationGuard:
     cancelled: Event
 
 
-def _wb_proposal(reference, target, sample_ui):
-    ref_matrix, ref_gain = reference
-    matrix, gains = target
-    anchor = 1 / ref_gain
-    anchor /= anchor[1]
-    fixed = white_balance_gain(sample_ui["temperature"], sample_ui["tint"]).astype(np.float64)
-    w = fixed * (ref_matrix @ (ref_gain * anchor))
-    v = matrix @ (gains * anchor)
-    if np.any(w <= 0) or np.any(v <= 0) or not np.isfinite(w / v).all():
-        raise ValueError("calibration.wb_residual")
-    q = w / v
-    red, blue = math.log2(q[0] / q[1]), math.log2(q[2] / q[1])
-    temperature, tint = 100 * (red - blue) / 2.7, 100 * (red + blue) / 1.6
-    if not -100 <= temperature <= 100 or not -100 <= tint <= 100:
+@dataclass(frozen=True)
+class PhotoReading:
+    """一张照片的拍摄参数和拍摄白平衡。只读文件头，不解码。"""
+    raw: bool
+    capture: CaptureMetadata
+    white_balance: tuple | None = None  # (相机颜色矩阵, 解码时三个通道乘的增益)
+    problem: str = ""                   # 白平衡读不到的原因
+
+
+def read_capture(path):
+    try:
+        return read_capture_metadata(path)
+    except (OSError, ValueError, SyntaxError, TypeError, KeyError):
+        return CaptureMetadata()
+
+
+def read_photo(path, raw):
+    if not raw:
+        return PhotoReading(False, read_capture(path))
+    try:
+        return PhotoReading(True, read_capture(path), read_white_balance(path))
+    except ValueError as error:
+        return PhotoReading(True, read_capture(path), problem=str(error))
+
+
+def match_sample(sample, photo, sample_ui, photo_ui, operations):
+    """两张照片在同样的光线下拍时，photo 的曝光、色温和色调要设成多少才和样板一样。
+    返回 (数值, {项目: {"reason": 没对齐的原因, "chroma_ev": 彩色部分的误差}})。"""
+    cameras = [(value.capture.make.casefold(), value.capture.model.casefold()) for value in (sample, photo)]
+    if not (sample.raw and photo.raw and sample.capture.model and cameras[0] == cameras[1]):
+        raise ValueError("calibration.camera_mismatch")
+    version = color_identity(sample_ui, ui=True)[1]
+    if color_identity(photo_ui, ui=True)[1] != version:
+        raise ValueError("batch.incompatible_version")
+    values, notes, brighter = {}, {}, 0.0
+    if "white_balance" in operations:
+        notes["white_balance"] = note = {"reason": ""}
+        try:
+            matched, brighter, note["chroma_ev"] = _match_white_balance(sample, photo, sample_ui)
+            values.update(matched)
+        except ValueError as error:
+            note["reason"] = str(error)
+    if "exposure" in operations:
+        notes["exposure"] = note = {"reason": ""}
+        try:
+            if version == 1:
+                raise ValueError("batch.incompatible_version")
+            stops = sample.capture.exposure() - photo.capture.exposure() - brighter
+            amount = sample_ui["exposure_amt"] + round(stops * 100)
+            if not -300 <= amount <= 300:
+                raise ValueError("calibration.ev_range")
+            values["exposure_amt"] = amount
+        except ValueError as error:
+            note["reason"] = str(error)
+    return values, notes
+
+
+def _match_white_balance(sample, photo, sample_ui):
+    """让同一块中性灰在两张照片里颜色一样。返回 (色温色调, 灰色因此亮了多少档, 彩色部分的误差)。"""
+    if sample.problem or photo.problem:
+        raise ValueError(sample.problem or photo.problem)
+    (sample_matrix, sample_gains), (matrix, gains) = sample.white_balance, photo.white_balance
+    gray = sample_gains[1] / sample_gains  # 样板认为是灰色的东西，在相机里的原始值
+    colors = np.array([(1, 1, 1), (.5, 1, 1), (1, .5, 1), (1, 1, .5), (1, .5, .5), (.5, 1, .5), (.5, .5, 1)]) * gray
+    before = (colors * sample_gains) @ sample_matrix.T * white_balance_gain(sample_ui["temperature"], sample_ui["tint"])
+    after = (colors * gains) @ matrix.T
+    if before[0].min() <= 0 or after[0].min() <= 0:
         raise ValueError("calibration.wb_range")
-    temperature, tint = round(temperature), round(tint)
-    proposed = white_balance_gain(temperature, tint).astype(np.float64)
-    vectors = np.array([(1, 1, 1), (.5, 1, 1), (1, .5, 1), (1, 1, .5),
-                        (1, .5, .5), (.5, 1, .5), (.5, .5, 1)]) * anchor
-    before = (vectors * ref_gain) @ ref_matrix.T * fixed
-    after = (vectors * gains) @ matrix.T * proposed
-    if np.any(before <= 0) or np.any(after <= 0) or not np.isfinite(before).all() or not np.isfinite(after).all():
-        raise ValueError("calibration.wb_residual")
-    ratios = np.log2(after / before)
-    errors = {"anchor_ev": float(np.ptp(ratios[0])), "chroma_ev": float(np.ptp(ratios, axis=1).max()),
-              "scale_ev": float(np.abs(ratios.mean(axis=1)).max())}
-    if errors["anchor_ev"] > .02 or errors["chroma_ev"] > .03 or errors["scale_ev"] > .04:
-        return {}, errors
-    return {"temperature": temperature, "tint": tint}, errors
+    needed = np.log2(before[0] / after[0])
+    red, blue = needed[0] - needed[1], needed[2] - needed[1]
+    temperature, tint = round(100 * (red - blue) / 2.7), round(100 * (red + blue) / 1.6)  # white_balance_gain 的反算
+    if not (-100 <= temperature <= 100 and -100 <= tint <= 100):
+        raise ValueError("calibration.wb_range")
+    after = after * white_balance_gain(temperature, tint)
+    difference = np.log2(np.maximum(after, 1e-3) / np.maximum(before, 1e-3))
+    luminance = np.array([.2126, .7152, .0722])
+    return ({"temperature": temperature, "tint": tint}, math.log2(after[0] @ luminance / (before[0] @ luminance)),
+            float(np.ptp(difference, axis=1).max()))
+
+
+def _row_error(error, fallback):
+    if isinstance(error, CoreOperationError):
+        return error.error.to_dict()
+    return {"message_key": str(error) if isinstance(error, ValueError) else fallback, "details": {}}
 
 
 class PhotoCalibrationService:
@@ -185,7 +241,7 @@ class PhotoCalibrationService:
                     continue
                 item = BatchItem(path, copy.deepcopy(self.sessions.drafts.for_image(os.path.normpath(path))))
                 row = {"path": path, "item": item, "base": None, "preview": None,
-                       "status": "pending", "details": {}, "updates": {}, "error": ""}
+                       "status": "pending", "details": {}, "updates": {}, "error": None}
                 rows.append(row)
                 try:
                     graph, _, version = self.browser.workflow(path)
@@ -198,8 +254,7 @@ class PhotoCalibrationService:
                         item.source = self.core.source_identity(session.core_id)
                     row["base"] = self._sample(path)
                 except (ValueError, OSError, KeyError, RuntimeError) as error:
-                    row["status"] = "failed"
-                    row["error"] = str(error) if isinstance(error, ValueError) else "browser.source_failed"
+                    row["status"], row["error"] = "failed", _row_error(error, "browser.source_failed")
             current_sample = self.browser.workflow(group.sample_path)
             sample_session = self.sessions.get(group.sample_path)
             plan = {"id": "calibration:" + uuid.uuid4().hex, "group": group.id, "generation": group.generation,
@@ -232,13 +287,14 @@ class PhotoCalibrationService:
         for identity in waiting[:max(0, len(waiting) - limit)]:
             self._release_rows(self.plans.pop(identity))
 
-    def _capture(self, path, cancelled=lambda: False):
-        try:
-            sources = self.core.image_sources
-            with sources.resources.working_memory(16 * 1024 ** 2, cancelled), sources.compute.borrow(cancelled, priority=2, threads=1):
-                return read_capture_metadata(path)
-        except (OSError, ValueError, SyntaxError, TypeError, KeyError):
-            return CaptureMetadata()
+    def _read(self, read, cancelled):
+        """读文件头：占一个后台计算名额。"""
+        sources = self.core.image_sources
+        with sources.resources.working_memory(16 * 1024 ** 2, cancelled), sources.compute.borrow(cancelled, priority=2, threads=1):
+            return read()
+
+    def _read_photo(self, path, cancelled):
+        return self._read(lambda: read_photo(path, self.core.image_sources.supports_quick_preview(path)), cancelled)
 
     def suggest_groups(self, paths, references, *, minutes=30, confirm_local=False, is_cancelled=lambda: False):
         if type(minutes) is not int or not 1 <= minutes <= 1440 or type(confirm_local) is not bool:
@@ -247,7 +303,7 @@ class PhotoCalibrationService:
         for path in paths:
             if is_cancelled():
                 raise CancelledError()
-            data = self._capture(path, is_cancelled)
+            data = self._read(lambda: read_capture(path), is_cancelled)
             reference = references[path]
             if data.captured is None or not data.model or not data.lens:
                 skipped.append({"photo": reference, "reason": "calibration.group_metadata"})
@@ -279,34 +335,11 @@ class PhotoCalibrationService:
             append_group(current, key)
         return {"groups": groups, "skipped": skipped, "minutes": minutes, "runtime_only": True}
 
-    def _wb(self, snapshot, cancelled):
-        sources = self.core.image_sources
-        identity = sources.identity(snapshot.path, is_cancelled=cancelled)
-        if identity.file_hash != snapshot.source_hash:
-            raise ValueError("error.source.changed")
-        with sources.borrow_linear(snapshot.path, identity=identity, priority=2, is_cancelled=cancelled) as lease:
-            if lease.value.color_pipeline != "libraw":
-                raise ValueError("calibration.raw_unsupported")
-            with sources.resources.working_memory(16 * 1024 ** 2, cancelled), sources.compute.borrow(cancelled, priority=2, threads=1):
-                matrix, gains = effective_raw_matrix(snapshot.path, lease.value.raw_decode_meta)
-        if not sources.matches_file(identity) or cancelled():
-            raise ValueError("error.source.changed")
-        return matrix, gains
-
     def prepare_plan(self, identity, cancelled):
         plan = self.plans[identity]
         sample = self.core.prepare_export_snapshot(plan["sample"], is_cancelled=cancelled)
-        capture = self._capture(sample.path, cancelled)
-        sample_settings = baseline_color_settings(sample.workflow)
-        sample_ui = engine_to_ui(sample_settings)
-        excluded = {"exposure", "brightness", "temperature", "tint"}
-        sample_style = {key: value for key, value in sample_settings.items() if key not in excluded}
-        sample_wb, wb_error = None, ""
-        if "white_balance" in plan["operations"]:
-            try:
-                sample_wb = self._wb(sample, cancelled)
-            except ValueError as error:
-                wb_error = str(error)
+        sample_photo = self._read_photo(sample.path, cancelled)
+        sample_ui = engine_to_ui(baseline_color_settings(sample.workflow))
         rows = []
         for source in plan["rows"]:
             if cancelled():
@@ -323,52 +356,10 @@ class PhotoCalibrationService:
                 base = self.core.prepare_export_snapshot(row["base"], is_cancelled=cancelled)
                 row["base"] = base
                 row["item"].captured_source_hash = base.source_hash
-                metadata = self._capture(base.path, cancelled)
-                settings = baseline_color_settings(base.workflow)
-                ui = engine_to_ui(settings)
+                ui = engine_to_ui(baseline_color_settings(base.workflow))
                 row["before"] = {key: ui[key] for key in ("exposure_amt", "temperature", "tint")}
-                if (not self.core.image_sources.supports_quick_preview(base.path) or not capture.model
-                        or not metadata.model or (capture.make.casefold(), capture.model.casefold())
-                        != (metadata.make.casefold(), metadata.model.casefold())):
-                    raise ValueError("calibration.camera_mismatch")
-                if (base.render_json != sample.render_json or color_identity(ui, ui=True) != color_identity(sample_ui, ui=True)
-                        or {key: value for key, value in settings.items() if key not in excluded} != sample_style):
-                    raise ValueError("calibration.incompatible")
-                for operation in plan["operations"]:
-                    detail = {"status": "skipped", "reason": ""}
-                    try:
-                        if operation == "exposure":
-                            if color_identity(sample_ui, ui=True)[1] == 1:
-                                raise ValueError("calibration.incompatible")
-                            ref_k, ref_precision, ref_conflict = capture.exposure()
-                            k, precision, conflict = metadata.exposure()
-                            brightness = float(sample_settings.get("brightness", 1))
-                            if brightness <= 0:
-                                raise ValueError("calibration.incompatible")
-                            reference_ev = float(sample_settings.get("exposure", 0)) + math.log2(brightness)
-                            value = reference_ev + ref_k - k
-                            if not -3 <= value <= 3:
-                                raise ValueError("calibration.ev_range")
-                            rounded = round(value * 100)
-                            if not -300 <= rounded <= 300:
-                                raise ValueError("calibration.ev_range")
-                            row["updates"]["exposure_amt"] = rounded
-                            detail.update(metadata_resolution_ev=precision + ref_precision,
-                                          metadata_discrepancy_ev=max(conflict, ref_conflict),
-                                          quantization_ev=abs(rounded / 100 - value), formula="E_ref + K_ref - K_target",
-                                          reference_apex=capture.apex_raw, target_apex=metadata.apex_raw)
-                        else:
-                            if wb_error:
-                                raise ValueError(wb_error)
-                            updates, residual = _wb_proposal(sample_wb, self._wb(base, cancelled), sample_settings)
-                            detail.update(residual)
-                            if not updates:
-                                raise ValueError("calibration.wb_residual")
-                            row["updates"].update(updates)
-                        detail["status"] = "ready"
-                    except ValueError as error:
-                        detail["reason"] = str(error)
-                    row["details"][operation] = detail
+                row["updates"], row["details"] = match_sample(sample_photo, self._read_photo(base.path, cancelled),
+                                                              sample_ui, ui, plan["operations"])
                 if row["updates"]:
                     graph = self.batches.calibration_workflow(base.workflow, row["updates"])
                     preview = self.core.capture_export_workflow(base.path, graph, source_hash=base.source_hash,
@@ -379,7 +370,7 @@ class PhotoCalibrationService:
                         raise ValueError(rendered.error.message_key)
                     rendered.data[2].close()
                     del rendered
-                    row["item"].candidate, row["item"].render_contract = graph, base.render_json
+                    row["item"].calibration, row["item"].render_contract = dict(row["updates"]), base.render_json
                     row["status"] = "unchanged" if graph.workflow_hash() == base.workflow_hash else "ready"
                     row["preview"] = preview
                 else:
@@ -394,8 +385,9 @@ class PhotoCalibrationService:
             except Exception as error:
                 if preview is not None:
                     self.core.release_export_snapshot(preview)
-                key = str(error) if isinstance(error, ValueError) else "batch.failed"
-                row["status"], row["error"] = ("skipped" if key.startswith("calibration.") else "failed"), key
+                row["error"] = _row_error(error, "batch.failed")
+                skipped = row["error"]["message_key"] in ("calibration.camera_mismatch", "batch.incompatible_version")
+                row["status"] = "skipped" if skipped else "failed"
             rows.append(row)
         return {"rows": rows, "sample": sample}
 
@@ -463,7 +455,7 @@ class PhotoCalibrationService:
             guard.cancelled.set()
             raise ValueError("error.source.changed")
 
-    def apply(self, identity, *, origin="manual"):
+    def apply(self, identity, *, origin="manual", locks=None):
         plan = self.plans.get(identity)
         if plan is None or plan["state"] != "ready":
             raise ValueError("calibration.expired")
@@ -493,13 +485,13 @@ class PhotoCalibrationService:
         for row in plan["rows"]:
             item = row["item"]
             if row["status"] == "unchanged":
-                item.status, item.candidate = "unchanged", None
+                item.status = "unchanged"
             elif row["status"] != "ready":
                 item.status = "skipped"
-                item.error = {"code": "SKIPPED", "message_key": row["error"] or "calibration.no_suggestions", "details": row["details"]}
+                item.error = {**(row["error"] or {"message_key": "calibration.no_suggestions", "details": {}}), "code": "SKIPPED"}
             items.append(item)
         plan["batch"] = self.batches.add_calibration(items, os.path.basename(plan["sample"].path),
-            raw_mode=plan["raw"], image_mode=plan["image"], origin=origin)
+            raw_mode=plan["raw"], image_mode=plan["image"], origin=origin, locks=locks)
         with self._guard_lock:
             self._guards[plan["batch"]] = guard
         # 批次持有候选工作流与渲染契约，建议用的固定快照不再需要
@@ -520,8 +512,7 @@ class PhotoCalibrationService:
                 "runtime_only": True, "applied": any(row["item"].after_revision for row in plan["rows"]),
                 "applicable": (plan["state"] == "ready" and not plan["batch"]
                                and any(row["status"] == "ready" for row in plan["rows"]) and self.plan_current(plan)),
-                "application": self.batches.summary(plan["batch"], offset=offset, limit=limit) if plan["batch"] else None,
-                "exposure_match": "midtones"}
+                "application": self.batches.summary(plan["batch"], offset=offset, limit=limit) if plan["batch"] else None}
 
     def shutdown(self):
         with self._guard_lock:

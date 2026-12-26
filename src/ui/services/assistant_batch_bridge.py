@@ -243,7 +243,7 @@ class AssistantBatchBridge(QObject):
                 runner.propose(values["group"], values["operations"], completed, is_cancelled=request["cancelled"])
         else:
             runner.check_capture()
-            identity = service.apply(values["calibration"], origin="agent")
+            identity = service.apply(values["calibration"], origin="agent", locks=values.get("_locks"))
             loop = request["loop"]
             def update(batch):
                 if batch == identity and not loop.is_closed():

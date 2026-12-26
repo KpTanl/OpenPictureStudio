@@ -521,7 +521,7 @@ class AssistantAgentRuntime:
             if writing:
                 run.phase = "applying"
                 self._publish()
-            if name in BATCH_OPERATIONS:
+            if name in BATCH_OPERATIONS or name == "apply_photo_calibration":
                 payload_values["_locks"] = {
                     key.removeprefix("locks:"): [lock for lock in LOCKS if lock in items]
                     for key, items in service.store.settings_by_prefix("locks:").items()

@@ -58,6 +58,7 @@ class BatchItem:
     blocked: tuple[str, ...] = ()
     limits: tuple[dict, ...] = ()
     before_hash: str = ""
+    calibration: dict = field(default_factory=dict)  # 按样板算出的曝光、色温和色调
     render_contract: str = ""
     captured_source_hash: str = ""
 
@@ -180,12 +181,11 @@ class PhotoBatchService:
             if session is not None:
                 self._capture_item(item, session)
             items.append(item)
-        lock_snapshot = {key: tuple(items) for key, items in locks.items() if items} if locks else {}
         batch = PhotoBatch(uuid.uuid4().hex, operation, tuple(items), copy.deepcopy(context["sample_ui"]),
                            context["sample_version"], context["sample_name"], tuple(fields), delta, origin,
                            tool_generation=self.core.tools.generation, raw_display_mode=context["raw"],
                            non_raw_display_mode=context["non_raw"], sample_filter=copy.deepcopy(context["sample_filter"]),
-                           sample_raw=context["sample_raw"], locks=lock_snapshot, style=chosen)
+                           sample_raw=context["sample_raw"], locks=self._lock_snapshot(locks), style=chosen)
         if chosen is not None:
             batch.sample_version = color_identity(chosen["sample"]["full_color"], ui=True)[1]
         if operation == "exposure":
@@ -200,6 +200,10 @@ class PhotoBatchService:
                                     if versions else None)
         self._batches[batch.id] = batch
         return batch.id
+
+    @staticmethod
+    def _lock_snapshot(locks):
+        return {key: tuple(items) for key, items in (locks or {}).items() if items}
 
     @staticmethod
     def _chosen_style(style, sample_id, strength):
@@ -395,7 +399,7 @@ class PhotoBatchService:
             if item.candidate is None:
                 key = photo_object_key(document_id=current.data.document_id, path=item.path, project_path=session.project_path,
                                        source_hash=item.source.file_hash if item.source else "")
-                build = self._style_candidate if batch.operation == "style" else self._candidate
+                build = {"style": self._style_candidate, "calibration": self._calibration_candidate}.get(batch.operation, self._candidate)
                 item.candidate = build(batch, session, current.data.draft_workflow, item, batch.locks.get(key, ()))
         except ValueError as error:
             return self._fail(item, "failed", str(error), getattr(error, "details", {}))
@@ -417,9 +421,8 @@ class PhotoBatchService:
 
     def _candidate(self, batch, session, workflow, item, target_locks):
         fields = ("exposure_amt",) if batch.operation == "exposure" else batch.fields
-        locked = {name: lock_of(name, target_locks) for name in fields}
-        item.blocked = blocked = tuple(lock for lock in LOCKS if lock in locked.values())
-        fields = tuple(name for name in fields if locked[name] is None)
+        fields = tuple(self._unlocked(item, dict.fromkeys(fields), target_locks))
+        blocked = item.blocked
         color_fields = tuple(name for name in fields if name != "filter")
         # 锁定的项目不写，相应的提醒也不再成立
         dropped = (("batch.filter_replace", "batch.filter_remove") if "filter" in blocked else ()) + (
@@ -440,6 +443,16 @@ class PhotoBatchService:
                                              proposed=f"{value / 100:+.2f}")
             sample["exposure_amt"] = value
         return self._write(batch, session, workflow, sample, color_fields, sample_filter if filter_changed else False)
+
+    def _calibration_candidate(self, batch, session, workflow, item, target_locks):
+        return self.calibration_workflow(workflow, self._unlocked(item, item.calibration, target_locks))
+
+    @staticmethod
+    def _unlocked(item, values, locks):
+        """去掉被锁定的项目，并记到 item 上。"""
+        hit = {lock_of(name, locks) for name in values}
+        item.blocked = tuple(lock for lock in LOCKS if lock in hit)
+        return {name: value for name, value in values.items() if lock_of(name, locks) is None}
 
     def _style_candidate(self, batch, session, workflow, item, target_locks):
         target = self._styled(batch, item, workflow, session.core_id, target_locks)
@@ -561,14 +574,16 @@ class PhotoBatchService:
     def batches(self):
         return tuple(self._batches)
 
-    def add_calibration(self, items, sample_name, *, raw_mode, image_mode, origin="manual"):
+    def add_calibration(self, items, sample_name, *, raw_mode, image_mode, origin="manual", locks=None):
         batch = PhotoBatch(uuid.uuid4().hex, "calibration", tuple(items), {}, 0, sample_name,
-                           origin=origin, tool_generation=self.core.tools.generation,
+                           origin=origin, tool_generation=self.core.tools.generation, locks=self._lock_snapshot(locks),
                            raw_display_mode=raw_mode, non_raw_display_mode=image_mode)
         self._batches[batch.id] = batch
         return batch.id
 
     def calibration_workflow(self, workflow, updates):
+        if not updates:
+            return workflow
         node = next((node for node in workflow.nodes if self._is_color(node)), None)
         original = (node.params["settings"] if node.node_type == "tool" else node.params
                     ) if node is not None else baseline_color_settings(workflow)

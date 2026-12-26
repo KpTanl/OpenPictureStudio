@@ -126,7 +126,7 @@ def test_queued_transcript_updates_stop_when_widget_is_destroyed(qapp):
 
 def test_destroyed_batch_dialog_is_disconnected_from_runner(qapp):
     class Runner(QObject):
-        changed = Signal(str)
+        changed, finished = Signal(str), Signal(str)
 
     runner = Runner()
     runner.service = SimpleNamespace(batches=lambda: ())

@@ -1357,6 +1357,7 @@ class MainWindow(BaseWindow):
         self._export_runner.changed.connect(lambda _identity: self._library_runner.refresh_exports())
         studio.resource_management_requested.connect(lambda tool_id: self._show_settings("tools", tool_id=tool_id))
         studio.model_management_requested.connect(self._show_model_settings)
+        studio.style_batch_requested.connect(self._open_style_batch)
         studio.toast_requested.connect(self.show_toast)
         studio.apply_window_layout(self._layout_rules)
         self._push_panel_preferences()
@@ -1632,11 +1633,17 @@ class MainWindow(BaseWindow):
         if self._batch_dialog is None:
             from .dialogs.photo_batch_dialog import PhotoBatchDialog
             self._batch_dialog = PhotoBatchDialog(self._batch_runner, self._capture_batch_context,
-                                                  self._open_batch_photo, self, is_current=self._batch_context_current)
+                                                  self._open_batch_photo, self, is_current=self._batch_context_current,
+                                                  styles=lambda: self._get_assistant_runner().state.get("styles", ()))
+            self._get_assistant_runner().changed.connect(lambda _state: self._batch_dialog.refresh_styles())
         self._batch_dialog.capture_selection()
         self._batch_dialog.show()
         self._batch_dialog.raise_()
         self._batch_dialog.activateWindow()
+
+    def _open_style_batch(self, style_id, sample_id, strength):
+        self._open_photo_batch()
+        self._batch_dialog.show_style(style_id, sample_id, strength)
 
     def _open_batch_photo(self, path):
         if self.manager.select_image(path):

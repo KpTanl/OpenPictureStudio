@@ -123,8 +123,7 @@ class AssistantBatchBridge(QObject):
                     fields=values.get("fields", ()), delta_ev=values.get("delta_ev", 0),
                     range_kind=range_kind, sample_snapshot=values.get("sample_snapshot"), origin="agent",
                     locks=values.get("_locks"))
-                service.preflight(batch_id)
-                action = "apply"
+                action = "check"
             else:
                 batch_id = values["batch"]
                 service.get(batch_id)
@@ -137,6 +136,14 @@ class AssistantBatchBridge(QObject):
                     loop.call_soon_threadsafe(request["progress"], result)
 
             def finished(result):
+                if action == "check" and result["checked"] and not result["started"]:
+                    try:
+                        self.runner.start(batch_id, callback=finished, is_cancelled=request["cancelled"])
+                        return
+                    except ValueError as error:
+                        self.runner.changed.disconnect(update)
+                        self._return(request, error=error)
+                        return
                 self.runner.changed.disconnect(update)
                 sample = context.get("sample_snapshot")
                 if sample:

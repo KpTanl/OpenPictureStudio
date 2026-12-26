@@ -219,8 +219,8 @@ def test_fitter_records_locked_skips_only_when_change_is_needed_with_parameter_p
 
 def _style_photo(**groups):
     """风格套用只看照片的三组参数。"""
-    from types import SimpleNamespace
-    return SimpleNamespace(**{"color": {}, "beauty": {}, "filter": {}, **groups})
+    from src.application.style_workflow import PhotoEdit
+    return PhotoEdit(**{"workflow": None, "color": {}, "beauty": {}, "filter": {}, **groups})
 
 
 def test_style_changes_carries_curves_and_reports_locks_only_when_needed():
@@ -323,7 +323,7 @@ def test_capture_style_records_changes_curves_and_filter(monkeypatch):
 def test_apply_style_adds_saved_changes_without_measuring_and_handles_filters(monkeypatch):
     from src.application import assistant_tools, style_workflow
     from src.application.assistant_tools import STYLE_PRESERVE_FIELDS, agent_arguments
-    from src.application.style_workflow import apply_style_suggestion
+    from src.application.style_workflow import replace_style_suggestion
 
     assert "filter" in STYLE_PRESERVE_FIELDS
     assert agent_arguments("apply_style", '{"style_id":"s","preserve":["filter"]}', {"apply_style"})["preserve"] == ["filter"]
@@ -345,30 +345,33 @@ def test_apply_style_adds_saved_changes_without_measuring_and_handles_filters(mo
     style = {"id": "st1", "name": "Film", "version": 1, "samples": [sample]}
     photo = _style_photo(workflow="w", color={"contrast_amt": -10, "exposure_amt": -30})
 
+    def suggest(photo, style, **options):
+        return replace_style_suggestion(photo, photo, style, measure=forbidden, **options)
+
     # 默认强度 100：照片自己的值加上存下的改动，不带曝光和白平衡，没改过的颜色不动
-    result = apply_style_suggestion(photo, style, measure=forbidden)
+    result = suggest(photo, style)
     assert result["status"] == "suggested" and result["selection"] == {"code": "only_sample"} and not result["skipped"]
     assert result["adjustments"] == {"color": {"contrast_amt": 5, "color_mixer": {"orange": {"sat": 20}}},
                                      "beauty": {"skin_smooth": 10}, "filter": {"id": "builtin:film", "strength": 60}}
-    half = apply_style_suggestion(photo, style, measure=forbidden, strength=50, beauty=False)
+    half = suggest(photo, style, strength=50, beauty=False)
     assert half["adjustments"] == {"color": {"contrast_amt": -2, "color_mixer": {"orange": {"sat": 10}}},
                                    "filter": {"id": "builtin:film", "strength": 30}}
     assert half["skipped"] == [{"field": "beauty.skin_smooth", "code": "beauty_unavailable"}]
-    none = apply_style_suggestion(photo, style, measure=forbidden, strength=0)
+    none = suggest(photo, style, strength=0)
     assert none["status"] == "no_changes" and none["adjustments"] == {}
 
     # 锁定滤镜只跳过滤镜；滤镜和强度已经相同时不出建议也不记锁定
-    locked = apply_style_suggestion(photo, style, measure=forbidden, preserve=("filter",))
+    locked = suggest(photo, style, preserve=("filter",))
     assert "filter" not in locked["adjustments"] and locked["skipped"] == [{"field": "filter", "code": "locked"}]
-    same = apply_style_suggestion(_style_photo(workflow="w", filter=film.params(60)), style, measure=forbidden, preserve=("filter",))
+    same = suggest(_style_photo(workflow="w", filter=film.params(60)), style, preserve=("filter",))
     assert "filter" not in same["adjustments"] and not same["skipped"]
 
     # 缺 LUT 与条目已删：其余改动照常
     usable["builtin:film"] = False
-    missing_lut = apply_style_suggestion(photo, style, measure=forbidden)
+    missing_lut = suggest(photo, style)
     assert missing_lut["skipped"] == [{"field": "filter", "code": "lut_missing"}] and missing_lut["adjustments"]["color"]
     gone = {**style, "samples": [{**sample, "filter": {**recorded, "entry": "removed"}}]}
-    assert apply_style_suggestion(photo, gone, measure=forbidden)["skipped"] == [{"field": "filter", "code": "filter_missing"}]
+    assert suggest(photo, gone)["skipped"] == [{"field": "filter", "code": "filter_missing"}]
 
 
 def test_select_style_sample_measures_only_when_several_samples_compete():
@@ -607,7 +610,7 @@ def test_batch_dialog_keeps_filter_independent_of_presets_and_shows_remove_count
 
         def summary(self, _bid, *, offset=0, limit=50):
             return {
-                "batch": "b1", "operation": "sync", "total": 2,
+                "batch": "b1", "operation": "sync", "checked": True, "progress": 0, "style": None, "total": 2,
                 "counts": {"pending": 2, "preparing": 0, "success": 0, "unchanged": 0,
                            "conflict": 0, "failed": 0, "cancelled": 0, "skipped": 0},
                 "expired": False, "reference_version": None, "active": False, "started": self.started,
@@ -622,7 +625,7 @@ def test_batch_dialog_keeps_filter_independent_of_presets_and_shows_remove_count
             }
 
     class _Runner(QObject):
-        changed = Signal(str)
+        changed, finished = Signal(str), Signal(str)
         def __init__(self):
             super().__init__()
             self.service = _Service()
@@ -819,7 +822,7 @@ def test_batch_dialog_translates_structured_blocked_across_languages(qapp, tmp_p
 
         def summary(self, _bid, *, offset=0, limit=50):
             return {
-                "batch": "b1", "operation": "sync", "total": 1,
+                "batch": "b1", "operation": "sync", "checked": True, "progress": 0, "style": None, "total": 1,
                 "counts": {"pending": 0, "preparing": 0, "success": 0, "unchanged": 1,
                            "conflict": 0, "failed": 0, "cancelled": 0, "skipped": 0},
                 "expired": False, "reference_version": None, "active": False, "started": True,
@@ -833,7 +836,7 @@ def test_batch_dialog_translates_structured_blocked_across_languages(qapp, tmp_p
             }
 
     class _Runner(QObject):
-        changed = Signal(str)
+        changed, finished = Signal(str), Signal(str)
         def __init__(self):
             super().__init__()
             self.service = _Service()

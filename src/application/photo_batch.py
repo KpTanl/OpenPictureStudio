@@ -13,7 +13,8 @@ from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_ide
                                 COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
 from ..core.tools.filter import is_empty as is_empty_filter
 from .assistant_models import photo_object_key
-from .assistant_tools import BATCH_SYNC_FIELDS, FILTER, LOCKS, lock_of
+from .assistant_tools import BATCH_SYNC_FIELDS, FILTER, LOCKS, lock_of, lock_paths
+from .style_workflow import PhotoEdit, before_style, filter_problem, parameter_writes, restyle, reusable_delta
 from .workflow_mapping import restore_workflow, to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
 
@@ -55,6 +56,7 @@ class BatchItem:
     undone: bool = False
     warnings: tuple[str, ...] = ()
     blocked: tuple[str, ...] = ()
+    limits: tuple[dict, ...] = ()
     before_hash: str = ""
     render_contract: str = ""
     captured_source_hash: str = ""
@@ -88,6 +90,9 @@ class PhotoBatch:
     sample_filter: dict | None = None
     sample_raw: bool = False
     locks: dict = field(default_factory=dict)
+    style: dict | None = None  # 套用风格：id、name、sample（样例）、strength、notes（整批都适用的说明）
+    checked: bool = False
+    progress: int = 0          # 已经检查了几张
 
 
 class PhotoBatchService:
@@ -144,11 +149,11 @@ class PhotoBatchService:
         return state.success and state.data.state_version == context["sample_state"]
 
     def create(self, scope, operation, *, fields=(), delta_ev=0, range_kind="selected",
-               sample_snapshot=None, origin="manual", locks=None):
+               sample_snapshot=None, origin="manual", locks=None, style=None, sample_id="", strength=100):
         context = self._contexts.get(scope)
         if context is None:
             raise ValueError("batch.scope_expired")
-        if operation not in ("sync", "exposure") or range_kind not in ("selected", "filtered"):
+        if operation not in ("sync", "exposure", "style") or range_kind not in ("selected", "filtered"):
             raise ValueError("batch.invalid_fields")
         selection = context["selection"]
         paths = selection.selected if range_kind == "selected" else selection.filtered
@@ -160,6 +165,7 @@ class PhotoBatchService:
             if "filter" in fields and sample_filter and sample_filter["lut"] and not self.core.tools.lut_assets.has(sample_filter["lut"]):
                 raise ValueError("batch.filter_lut_missing")
             paths = tuple(path for path in paths if self.sessions.key(path) != self.sessions.key(selection.active))
+        chosen = self._chosen_style(style, sample_id, strength) if operation == "style" else None
         delta = exposure_centiev(delta_ev) if operation == "exposure" else 0
         if not paths:
             raise ValueError("batch.no_targets")
@@ -179,7 +185,9 @@ class PhotoBatchService:
                            context["sample_version"], context["sample_name"], tuple(fields), delta, origin,
                            tool_generation=self.core.tools.generation, raw_display_mode=context["raw"],
                            non_raw_display_mode=context["non_raw"], sample_filter=copy.deepcopy(context["sample_filter"]),
-                           sample_raw=context["sample_raw"], locks=lock_snapshot)
+                           sample_raw=context["sample_raw"], locks=lock_snapshot, style=chosen)
+        if chosen is not None:
+            batch.sample_version = color_identity(chosen["sample"]["full_color"], ui=True)[1]
         if operation == "exposure":
             # 曝光增减与样板无关：以本批目标中张数最多的处理版本为参照（并列取较新），其余逐张跳过
             versions = []
@@ -192,6 +200,21 @@ class PhotoBatchService:
                                     if versions else None)
         self._batches[batch.id] = batch
         return batch.id
+
+    @staticmethod
+    def _chosen_style(style, sample_id, strength):
+        """整批用同一个样例；风格有多个样例时必须指明用哪一个。"""
+        samples = (style or {}).get("samples") or ()
+        sample = next((item for item in samples if item["id"] == sample_id), None) if sample_id else (
+            samples[0] if len(samples) == 1 else None)
+        if sample is None:
+            raise ValueError("batch.style_sample" if samples else "batch.style_missing")
+        if type(strength) is not int or not 1 <= strength <= 100:
+            raise ValueError("batch.invalid_fields")
+        problem = filter_problem(sample)
+        notes = (("batch.style_beauty",) if reusable_delta(sample)["beauty"] else ()) + (
+            ("batch.style_" + problem,) if problem else ())
+        return {"id": style["id"], "name": style["name"], "sample": copy.deepcopy(sample), "strength": strength, "notes": notes}
 
     def get(self, batch_id):
         batch = self._batches.get(batch_id)
@@ -216,20 +239,28 @@ class PhotoBatchService:
         item.before_revision = state.current_revision.revision_id
         item.source = self.core.source_identity(session.core_id)
 
+    def _open_session(self, item):
+        session = self.sessions.get(item.path)
+        if session is not None and session.read_only:
+            raise ValueError("studio.project_read_only")
+        return session
+
+    def _draft_workflow(self, batch, item):
+        """还没打开的照片：按草稿还原的工作流，和它的基线。"""
+        initial = self.sessions.initial_workflow(item.path, drafts=item.drafts,
+            raw_display_mode=batch.raw_display_mode, non_raw_display_mode=batch.non_raw_display_mode)
+        return self.sessions.workflow_from_drafts(initial, item.drafts), initial
+
     def _target_identity(self, batch, item):
         """目标照片的 (调色观感, 处理版本, 滤镜参数或 None, 是不是 RAW)。"""
         raw = self.core.image_sources.supports_quick_preview(item.path)
-        session = self.sessions.get(item.path)
+        session = self._open_session(item)
         if session is not None:
-            if session.read_only:
-                raise ValueError("studio.project_read_only")
             look, version = color_identity(session.color_params or session.baseline_stage("color_adjust"), ui=True)
             return look, version, session.tool_params.get("filter"), raw
-        initial = self.sessions.initial_workflow(item.path, drafts=item.drafts,
-            raw_display_mode=batch.raw_display_mode, non_raw_display_mode=batch.non_raw_display_mode)
+        workflow, initial = self._draft_workflow(batch, item)
         look, version = color_identity(item.drafts.get("color_adjust") or baseline_color_settings(initial), ui=True)
-        stages = workflow_stages(self.sessions.workflow_from_drafts(initial, item.drafts))
-        return look, version, stages.get("filter"), raw
+        return look, version, workflow_stages(workflow).get("filter"), raw
 
     @staticmethod
     def _color_look_differs(batch, look, raw):
@@ -246,31 +277,61 @@ class PhotoBatchService:
 
     def preflight(self, batch_id):
         batch = self.get(batch_id)
-        fields = batch.fields if batch.operation == "sync" else ("exposure_amt",)
-        sync_filter = batch.operation == "sync" and "filter" in fields
-        color_fields = tuple(field for field in fields if field != "filter")
-        sample_filter = _normalized_filter(batch.sample_filter)
-        for item in batch.items:
-            try:
-                look, version, filter_settings, raw = self._target_identity(batch, item)
-                warnings = []
-                if batch.operation == "exposure":
-                    self._check_exposure_version(batch, version)
-                elif sync_filter:
-                    if _normalized_filter(filter_settings) != sample_filter:
-                        warnings.append("batch.filter_remove" if sample_filter is None else "batch.filter_replace")
-                    if color_fields and self._color_look_differs(batch, look, raw):
-                        warnings.append("batch.look_only_difference")
-                elif self._look_differs(batch, look, filter_settings, raw):
-                    warnings.append("batch.look_difference")
-                item.warnings = tuple(warnings)
-                if color_fields and not set(color_fields) <= COLOR_SYNC_COMPATIBILITY.get((batch.sample_version, version), frozenset()):
-                    raise ValueError("batch.incompatible_version")
-            except ValueError as error:
-                self._fail(item, "failed", str(error), getattr(error, "details", {}))
-            except CoreOperationError as error:
-                self._fail(item, "failed", error.error.message_key)
+        for index in range(len(batch.items)):
+            self.preflight_item(batch_id, index)
+        batch.checked = True
         return self.summary(batch_id)
+
+    def preflight_item(self, batch_id, index):
+        """只看不改：这张照片会不会被跳过，要提醒什么。"""
+        batch, item = self.get(batch_id), self.get(batch_id).items[index]
+        try:
+            look, version, filter_settings, raw = self._target_identity(batch, item)
+            if batch.operation == "style":
+                self._preflight_style(batch, item, version)
+                return
+            fields = batch.fields if batch.operation == "sync" else ("exposure_amt",)
+            color_fields = tuple(field for field in fields if field != "filter")
+            sample_filter = _normalized_filter(batch.sample_filter)
+            warnings = []
+            if batch.operation == "exposure":
+                self._check_exposure_version(batch, version)
+            elif "filter" in fields:
+                if _normalized_filter(filter_settings) != sample_filter:
+                    warnings.append("batch.filter_remove" if sample_filter is None else "batch.filter_replace")
+                if color_fields and self._color_look_differs(batch, look, raw):
+                    warnings.append("batch.look_only_difference")
+            elif self._look_differs(batch, look, filter_settings, raw):
+                warnings.append("batch.look_difference")
+            item.warnings = tuple(warnings)
+            if color_fields and not set(color_fields) <= COLOR_SYNC_COMPATIBILITY.get((batch.sample_version, version), frozenset()):
+                raise ValueError("batch.incompatible_version")
+        except ValueError as error:
+            self._fail(item, "failed", str(error), getattr(error, "details", {}))
+        except CoreOperationError as error:
+            self._fail(item, "failed", error.error.message_key)
+
+    def _preflight_style(self, batch, item, version):
+        session = self._open_session(item)
+        workflow = (self._draft_workflow(batch, item)[0] if session is None
+                    else self.core.get_session(session.core_id).unwrap().draft_workflow)
+        target = self._styled(batch, item, workflow, session.core_id if session is not None else None)
+        if version != batch.sample_version and "color" in parameter_writes(PhotoEdit.of(workflow), target):
+            raise ValueError("batch.incompatible_version")
+
+    def _styled(self, batch, item, workflow, session_id, locks=()):
+        """这张照片套好风格之后的样子；说明写到 item 上。没打开过的照片没有历史，从它现在的样子算起。"""
+        photo = PhotoEdit.of(workflow)
+        start = before_style(self.core, session_id, workflow) if session_id is not None else photo
+        _changes, skipped, target = restyle(photo, start, batch.style["sample"], strength=batch.style["strength"],
+                                            preserve=lock_paths(locks), beauty=False)
+        hit = {lock_of(entry["field"], locks) for entry in skipped if entry["code"] == "locked"}
+        item.blocked = tuple(lock for lock in LOCKS if lock in hit)
+        item.limits = tuple(entry for entry in skipped if entry["code"] in ("at_upper_limit", "at_lower_limit"))
+        wanted = _normalized_filter(target.filter)
+        item.warnings = (() if wanted == _normalized_filter(photo.filter) else
+                         ("batch.filter_remove" if wanted is None else "batch.style_filter",))
+        return target
 
     @staticmethod
     def _check_exposure_version(batch, version):
@@ -330,7 +391,8 @@ class PhotoBatchService:
             if item.candidate is None:
                 key = photo_object_key(document_id=current.data.document_id, path=item.path, project_path=session.project_path,
                                        source_hash=item.source.file_hash if item.source else "")
-                item.candidate = self._candidate(batch, session, current.data.draft_workflow, item, batch.locks.get(key, ()))
+                build = self._style_candidate if batch.operation == "style" else self._candidate
+                item.candidate = build(batch, session, current.data.draft_workflow, item, batch.locks.get(key, ()))
         except ValueError as error:
             return self._fail(item, "failed", str(error), getattr(error, "details", {}))
         return True
@@ -363,21 +425,41 @@ class PhotoBatchService:
         filter_changed = (batch.operation == "sync" and "filter" in fields
                           and _normalized_filter(workflow_stages(workflow).get("filter")) != sample_filter)
 
+        sample = batch.sample_ui
+        if batch.operation == "exposure" and color_fields:
+            original = self._original_color(session, workflow)
+            self._check_exposure_version(batch, color_identity(original)[1])
+            sample = engine_to_ui(original)
+            value = sample["exposure_amt"] + batch.delta
+            if not -300 <= value <= 300:
+                raise BatchValidationError("batch.ev_range", before=f"{sample['exposure_amt'] / 100:+.2f}",
+                                             proposed=f"{value / 100:+.2f}")
+            sample["exposure_amt"] = value
+        return self._write(batch, session, workflow, sample, color_fields, sample_filter if filter_changed else False)
+
+    def _style_candidate(self, batch, session, workflow, item, target_locks):
+        target = self._styled(batch, item, workflow, session.core_id, target_locks)
+        now = engine_to_ui(self._original_color(session, workflow))
+        fields = tuple(name for name in COLOR_SYNC_FIELDS
+                       if sync_field_values(now, (name,)) != sync_field_values(target.color, (name,)))
+        wanted = _normalized_filter(target.filter)
+        filter_changed = _normalized_filter(workflow_stages(workflow).get("filter")) != wanted
+        return self._write(batch, session, workflow, {**now, **target.color}, fields, wanted if filter_changed else False)
+
+    def _original_color(self, session, workflow):
+        node = next((node for node in workflow.nodes if self._is_color(node)), None)
+        if node is None:
+            return ui_to_engine(session.baseline_stage("color_adjust"))
+        return node.params["settings"] if node.node_type == "tool" else node.params
+
+    def _write(self, batch, session, workflow, sample, color_fields, new_filter):
+        """把 sample 的 color_fields 和滤镜写进照片的工作流；new_filter 为 False 时不动滤镜，None 是去掉滤镜。"""
         color_node = next((node for node in workflow.nodes if self._is_color(node)), None)
+        filter_changed = new_filter is not False
         color_changed, settings = False, None
         if color_fields:
-            original = (color_node.params["settings"] if color_node.node_type == "tool" else color_node.params
-                        ) if color_node is not None else ui_to_engine(session.baseline_stage("color_adjust"))
-            sample = copy.deepcopy(batch.sample_ui)
-            if batch.operation == "exposure":
-                self._check_exposure_version(batch, color_identity(original)[1])
-                sample = engine_to_ui(original)
-                value = sample["exposure_amt"] + batch.delta
-                if not -300 <= value <= 300:
-                    raise BatchValidationError("batch.ev_range", before=f"{sample['exposure_amt'] / 100:+.2f}",
-                                                 proposed=f"{value / 100:+.2f}")
-                sample["exposure_amt"] = value
-            settings = sync_color_settings(original, sample, color_fields, sample_version=batch.sample_version)
+            original = self._original_color(session, workflow)
+            settings = sync_color_settings(original, copy.deepcopy(sample), color_fields, sample_version=batch.sample_version)
             color_changed = sync_field_values(engine_to_ui(original), color_fields) != sync_field_values(sample, color_fields)
 
         if not filter_changed and not color_changed:
@@ -387,7 +469,7 @@ class PhotoBatchService:
             projection = session.detached()
             restore_workflow(projection, workflow)
             if filter_changed:
-                projection.set_stage("filter", copy.deepcopy(sample_filter or {}))
+                projection.set_stage("filter", copy.deepcopy(new_filter or {}))
             if adding_color:
                 projection.color_params = engine_to_ui(settings)
             workflow = to_workflow(projection)
@@ -454,17 +536,19 @@ class PhotoBatchService:
         for item in batch.items[offset:offset + limit]:
             current = self.core.get_session(item.session_id) if item.session_id else None
             revision = current.data.current_revision.revision_id if current is not None and current.success else ""
-            history = ("unavailable" if not revision else "applied" if revision == item.after_revision
-                       or item.status == "unchanged" and revision == item.before_revision
+            history = ("untouched" if not item.after_revision else "unavailable" if not revision
+                       else "applied" if revision == item.after_revision
                        else "undone" if revision == item.before_revision else "changed")
             if item.source is not None and not self.core.image_sources.matches_file(item.source):
                 history = "unavailable"
             items.append({"name": os.path.basename(item.path), "status": item.status, "error": item.error,
                           "before_revision": item.before_revision, "after_revision": item.after_revision,
                           "history": history, "warnings": list(item.warnings), "blocked": list(item.blocked),
+                          "limits": [dict(entry) for entry in item.limits],
                           "photo": batch.id + ":" + str(offset + len(items))})
         return {"batch": batch.id, "operation": batch.operation, "total": len(batch.items), "counts": counts,
-                "expired": batch.expired,
+                "expired": batch.expired, "checked": batch.checked, "progress": batch.progress,
+                "style": {key: batch.style[key] for key in ("name", "strength", "notes")} if batch.style else None,
                 "reference_version": batch.sample_version if batch.operation == "exposure" else None,
                 "active": batch.active, "started": batch.started, "save_state": batch.save_state, "save_error": batch.save_error,
                 "sample_name": batch.sample_name, "offset": offset, "items": items,

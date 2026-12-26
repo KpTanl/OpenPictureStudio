@@ -104,6 +104,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
     back_requested = Signal()       # 请求切回看图工作区
 
     resource_management_requested = Signal(str)
+    style_batch_requested = Signal(str, str, int)  # 风格、样例、强度
     model_management_requested = Signal(str, str)  # 能力、当前所选模型的标识
     action_state_changed = Signal(object)  # StudioActionState
     detail_state_changed = Signal(str, str)
@@ -437,6 +438,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.assistant_panel.commit_busy.connect(self._set_commit_busy)
         self.assistant_panel.settings_requested.connect(lambda: self._window._show_settings("ai_services"))
         self.assistant_panel.expanded_requested.connect(self._set_assistant_expanded)
+        self.assistant_panel.style_manager.batch_requested.connect(self.style_batch_requested)
         right_layout.addWidget(self.right_stack, 1)
         self.splitter.addWidget(self.right_sidebar)
 
@@ -2764,7 +2766,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return self._tr("history.filter_apply", name=self._tr(name) if name.startswith("filter.builtin.") else name)
         text = step_text(stage_changes(self._revision_stages(previous), self._revision_stages(revision),
                                        self._stage_defaults), self._tr)
-        if revision.label in ("batch.sync", "batch.exposure", "batch.calibration", "ai.batch.sync", "ai.batch.exposure", "ai.batch.calibration"):
+        if revision.label.startswith(("batch.", "ai.batch.")):
             prefix = self._tr("history." + revision.label.replace(".", "_"))
             return prefix + " · " + text if text else prefix
         if revision.label.startswith("ai."):

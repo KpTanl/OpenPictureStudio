@@ -136,6 +136,7 @@ class StyleConfirmation(QWidget):
 class StyleManager(QWidget):
     command_requested = Signal(str, object)
     apply_requested = Signal(str, str, int)
+    batch_requested = Signal(str, str, int)
     replay_requested = Signal(str, str)
     preference_requested = Signal(str)
     back_requested = Signal()
@@ -206,7 +207,7 @@ class StyleManager(QWidget):
         self.strength_row = _row(self.strength, self)
         root.addWidget(self.strength_row)
         self.buttons = {}
-        for key, action in (("apply", self._apply), ("replay", self._replay), ("save", self._save),
+        for key, action in (("apply", self._apply), ("batch", self._apply_batch), ("replay", self._replay), ("save", self._save),
                             ("toggle", self._toggle), ("remove", lambda: self._remove(False))):
             button = AppleButton(parent=self) if key == "apply" else AppleGhostButton(parent=self)
             button.clicked.connect(action)
@@ -282,7 +283,7 @@ class StyleManager(QWidget):
         busy = bool(self._state.get("busy") or self._state.get("style_busy"))
         for key, button in self.buttons.items():
             button.setText(self._tr("assistant.style." + ("restore" if key == "toggle" and record and record["status"] == "disabled" else key)))
-            button.setEnabled(bool(record) and not busy and (key != "apply" or record["status"] == "active"
+            button.setEnabled(bool(record) and not busy and (key not in ("apply", "batch") or record["status"] == "active"
                                                              and bool(record["samples"]) and bool(self._state.get("photo"))))
         self.strength_row.setVisible(bool(record))
         sample = next((item for item in record["samples"] if item["id"] == self.sample_picker.currentData()), None) if record else None
@@ -353,6 +354,11 @@ class StyleManager(QWidget):
         if record:
             self.show_result()
             self.apply_requested.emit(record["id"], self.sample_picker.currentData() or "", self.strength.value())
+
+    def _apply_batch(self):
+        record = self._record()
+        if record:
+            self.batch_requested.emit(record["id"], self.sample_picker.currentData() or "", self.strength.value())
 
     def show_result(self, text=None, kind="success"):
         """强度下方的一句话：刚才套用得怎样。text(tr) 按语言给出文字，切语言时重写，换照片时清掉。"""

@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Slot
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_XL, px
 from ...utils.app_info import APP_NAME
@@ -12,18 +13,23 @@ from ...core.tools.color import COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS
 from ..base_window import BaseDialog
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
-from ..widgets.assistant_transcript import lock_names
+from ..widgets.apple_spin_box import AppleSpinBox
+from ..widgets.assistant_transcript import lock_names, skipped_rows
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
+from ..widgets.segmented_control import AppleSegmentedControl
+from ..widgets.setting_row import SettingRow
 
 _FIELD_LABELS = {spec.key: spec.label_key for spec in WB_SLIDER_DEFS + TONE_SLIDER_DEFS + PRESENCE_SLIDER_DEFS}
 
 
 class PhotoBatchDialog(BaseDialog):
-    def __init__(self, runner, capture, navigate, parent=None, *, settings=None, is_current=lambda scope: True):
+    def __init__(self, runner, capture, navigate, parent=None, *, settings=None, is_current=lambda scope: True,
+                 styles=lambda: ()):
         super().__init__(title_key="batch.title", min_width=560, min_height=520,
                          default_width=900, default_height=760, modal=False, parent=parent)
         self._runner, self._capture, self._navigate = runner, capture, navigate
         self._is_current = is_current
+        self._styles_source, self._styles = styles, ()
         self._context, self._batch, self._prepared_signature = None, "", None
         self._settings = settings if settings is not None else QSettings(APP_NAME, "PhotoBatch")
         self._ranges = json.loads(self._settings.value("ranges", "{}"))
@@ -43,6 +49,14 @@ class PhotoBatchDialog(BaseDialog):
         self._recapture.clicked.connect(self.capture_selection)
         choices.addWidget(self._recapture)
         layout.addLayout(choices)
+        self._operation = AppleSegmentedControl(self)
+        self._pages = {}
+        for operation in ("sync", "exposure", "style"):
+            self._operation.add_segment("", operation)
+            page = self._pages[operation] = QWidget(self)
+            QVBoxLayout(page).setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._operation)
+        sync = self._pages["sync"].layout()
         presets = QHBoxLayout()
         self._preset = AppleDropDown(self)
         self._preset.addItem("", "current")
@@ -56,7 +70,7 @@ class PhotoBatchDialog(BaseDialog):
         self._save_range = AppleButton(parent=self)
         self._save_range.clicked.connect(self._remember_range)
         presets.addWidget(self._save_range)
-        layout.addLayout(presets)
+        sync.addLayout(presets)
         self._fields = QTreeWidget(self)
         self._fields.setObjectName("batchFieldList")
         self._fields.setHeaderHidden(True)
@@ -70,22 +84,30 @@ class PhotoBatchDialog(BaseDialog):
         self._set_fields(saved if isinstance(saved, list) else list(COLOR_STYLE_FIELDS))
         if set(self._selected_color_fields()) == set(COLOR_STYLE_FIELDS):
             self._preset.setCurrentIndex(1)
-        layout.addWidget(self._fields, 2)
-        operations = QGridLayout()
-        self._prepare_sync = AppleButton(parent=self)
-        self._prepare_sync.clicked.connect(lambda: self._prepare("sync"))
-        operations.addWidget(self._prepare_sync, 0, 0)
+        sync.addWidget(self._fields, 1)
         self._ev = QLineEdit("+0.30", self)
-        self._ev.setAccessibleName(self._tr("batch.ev_label"))
-        operations.addWidget(self._ev, 0, 1)
-        self._prepare_ev = AppleButton(parent=self)
-        self._prepare_ev.clicked.connect(lambda: self._prepare("exposure"))
-        operations.addWidget(self._prepare_ev, 1, 0)
+        self._ev_row = self._input_row("exposure", self._ev)
+        self._style_empty = QLabel(self)
+        self._style_empty.setWordWrap(True)
+        self._pages["style"].layout().addWidget(self._style_empty)
+        self._style, self._sample = AppleDropDown(self), AppleDropDown(self)
+        self._strength = AppleSpinBox(self)
+        self._strength.setRange(1, 100)
+        self._strength.setValue(100)
+        self._style_rows = {key: self._input_row("style", control) for key, control in (
+            ("style", self._style), ("sample", self._sample), ("strength", self._strength))}
+        self._style.activated.connect(self._select_style)
+        for operation, page in self._pages.items():
+            layout.addWidget(page, 2 if operation == "sync" else 0)
+        actions = QHBoxLayout()
+        self._check = AppleButton(parent=self)
+        self._check.clicked.connect(self._prepare)
+        actions.addWidget(self._check, 1)
         self._execute = ApplePrimaryButton(parent=self)
         self._execute.clicked.connect(self._start)
         self._execute.setEnabled(False)
-        operations.addWidget(self._execute, 1, 1)
-        layout.addLayout(operations)
+        actions.addWidget(self._execute, 1)
+        layout.addLayout(actions)
         self._batches = AppleDropDown(self)
         self._batches.activated.connect(self._choose_batch)
         layout.addWidget(self._batches)
@@ -118,10 +140,75 @@ class PhotoBatchDialog(BaseDialog):
         self._refresh_timer.setInterval(100)
         self._refresh_timer.timeout.connect(self._refresh)
         self._runner.changed.connect(self._schedule_refresh)
+        self._runner.finished.connect(self._finished)
         self._fields.itemChanged.connect(self._input_changed)
         self._range.activated.connect(self._input_changed)
         self._ev.textEdited.connect(self._input_changed)
+        self._sample.activated.connect(self._input_changed)
+        self._strength.valueChanged.connect(self._input_changed)
+        self._operation.currentIndexChanged.connect(self._show_operation)
+        self._select_style()
+        self.refresh_styles()
         self.retranslate_ui()
+
+    def _input_row(self, operation, control):
+        row = SettingRow(self)
+        row.add_control(control)
+        self._pages[operation].layout().addWidget(row)
+        return row
+
+    def _show_operation(self, *_args):
+        current = self._operation.currentData()
+        for operation, page in self._pages.items():
+            page.setVisible(operation == current)
+        self._notice.setText(self._tr("batch.notice." + current))
+        self._input_changed()
+        self._update_check()
+
+    def _update_check(self):
+        checking = False
+        if self._batch:
+            info = self._runner.service.summary(self._batch, limit=0)
+            checking = info["active"] and not info["started"]
+        self._check.setEnabled(not checking and (self._operation.currentData() != "style" or bool(self._styles)))
+
+    def refresh_styles(self):
+        """风格列表来自助手；只列启用的、有样例的。选中的风格还在时留在原处。"""
+        styles = [style for style in self._styles_source() if style["status"] == "active" and style["samples"]]
+        if [(style["id"], style["version"]) for style in styles] == [(style["id"], style["version"]) for style in self._styles]:
+            return
+        self._styles = styles
+        chosen, sample = self._style.currentData(), self._sample.currentData()
+        self._style.clear()
+        for style in styles:
+            self._style.addItem(style["name"], style["id"])
+        self._style.setCurrentIndex(max(0, self._style.findData(chosen)))
+        self._select_style()
+        self._sample.setCurrentIndex(max(0, self._sample.findData(sample)))
+        self._input_changed()
+        self._update_check()
+
+    def _select_style(self, *_args):
+        style = self._chosen_style()
+        self._sample.clear()
+        for sample in style["samples"] if style else ():
+            self._sample.addItem(sample["scene"] or self._tr("assistant.style.unnamed_scene"), sample["id"])
+        self._style_empty.setVisible(style is None)
+        for key, row in self._style_rows.items():
+            row.setVisible(style is not None and (key != "sample" or self._sample.count() > 1))
+        self._input_changed()
+
+    def _chosen_style(self):
+        return next((style for style in self._styles if style["id"] == self._style.currentData()), None)
+
+    def show_style(self, style_id, sample_id, strength):
+        """从风格详情打开：停在「套用风格」，带上那里选好的风格、样例和强度。"""
+        self.refresh_styles()
+        self._operation.setCurrentIndex(2)
+        self._style.setCurrentIndex(max(0, self._style.findData(style_id)))
+        self._select_style()
+        self._sample.setCurrentIndex(max(0, self._sample.findData(sample_id)))
+        self._strength.setValue(strength)
 
     def capture_selection(self):
         self._context, self._prepared_signature = None, None
@@ -163,7 +250,10 @@ class PhotoBatchDialog(BaseDialog):
             item.setCheckState(0, Qt.CheckState.Checked if field in fields else Qt.CheckState.Unchecked)
 
     def _signature(self):
-        return self._selected_fields(), self._range.currentData(), self._ev.text()
+        operation = self._operation.currentData()
+        inputs = {"sync": self._selected_fields, "exposure": self._ev.text,
+                  "style": lambda: (self._style.currentData(), self._sample.currentData(), self._strength.value())}[operation]()
+        return operation, self._range.currentData(), inputs
 
     def _input_changed(self, *_):
         key = self._preset.currentData()
@@ -199,23 +289,33 @@ class PhotoBatchDialog(BaseDialog):
             self._ranges[name] = list(self._selected_color_fields())
             self._settings.setValue("ranges", json.dumps(self._ranges, ensure_ascii=False))
 
-    def _prepare(self, operation):
+    def _prepare(self):
         # 每次检查都重新捕获样板与范围，对话框开着期间的编辑和选择变化不会被旧快照覆盖
         self.capture_selection()
         if self._context is None:
             return
+        operation = self._operation.currentData()
         try:
+            options = ({"fields": self._selected_fields(), "sample_snapshot": self._context["sample_snapshot"]}
+                       if operation == "sync" else {"delta_ev": float(self._ev.text())} if operation == "exposure" else
+                       {"style": self._chosen_style(), "sample_id": self._sample.currentData(), "strength": self._strength.value()})
             self._batch = self._runner.service.create(self._context["scope"], operation,
-                fields=self._selected_fields(), delta_ev=float(self._ev.text()) if operation == "exposure" else 0,
-                range_kind=self._range.currentData(), sample_snapshot=self._context["sample_snapshot"])
-            self._runner.service.preflight(self._batch)
+                                                      range_kind=self._range.currentData(), **options)
             self._prepared_signature = self._signature()
-            self._settings.setValue("fields", list(self._selected_fields()))
+            if operation == "sync":
+                self._settings.setValue("fields", list(self._selected_fields()))
+            self._runner.start(self._batch, action="check")
             self._refresh()
-            self._execute.setEnabled(True)
         except ValueError as error:
             key = str(error) if str(error).startswith("batch.") else "batch.invalid_ev"
             self._status.setText(self._tr(key))
+
+    @Slot(str)
+    def _finished(self, batch_id):
+        if batch_id == self._batch:
+            info = self._runner.service.summary(batch_id, limit=0)
+            self._execute.setEnabled(info["checked"] and not info["started"] and self._prepared_signature == self._signature())
+            self._refresh()
 
     def _start(self):
         if self._prepared_signature == self._signature():
@@ -257,12 +357,29 @@ class PhotoBatchDialog(BaseDialog):
         for index in range(self._batches.count()):
             info = service.summary(self._batches.itemData(index), limit=0)
             self._batches.setItemText(index, self._tr("batch.batch_name", number=index + 1, count=info["total"]))
+        self._batches.setVisible(self._batches.count() > 0)
         if not self._batch:
+            for button in self._buttons.values():
+                button.setEnabled(False)
             return
         self._batches.setCurrentIndex(self._batches.findData(self._batch))
         paths = service.paths(self._batch)
+        self._update_check()
+        result = service.summary(self._batch, limit=0)
+        if not result["started"] and not result["checked"]:
+            # 正在检查，或检查到一半取消了：还没有整批的结果可列
+            self._status.setText(self._tr("batch.checking", done=result["progress"], total=result["total"])
+                                 if result["active"] else self._tr("batch.check_cancelled"))
+            self._results.clear()
+            for key, button in self._buttons.items():
+                button.setEnabled(key == "cancel" and result["active"])
+            return
         result = service.summary(self._batch, limit=len(paths))
         parts = [self._tr("batch.summary", **result["counts"])]
+        if result["style"]:
+            parts.insert(0, self._tr("assistant.style.used", name=result["style"]["name"]) + " · "
+                         + self._tr("assistant.style.strength") + f" {result['style']['strength']}")
+            parts.extend(self._tr(note) for note in result["style"]["notes"])
         if result["counts"].get("skipped"):
             parts.append(self._tr("batch.skipped_count", count=result["counts"]["skipped"]))
         removing = (sum("batch.filter_remove" in item.get("warnings", ()) for item in result["items"])
@@ -279,7 +396,7 @@ class PhotoBatchDialog(BaseDialog):
             if error:
                 reason = self._tr(error["message_key"], **error.get("details", {}))
             else:
-                notes = [self._tr(key) for key in item.get("warnings", ())]
+                notes = [self._tr(key) for key in item.get("warnings", ())] + skipped_rows(item.get("limits", ()), self._tr)
                 if item.get("blocked"):
                     notes.append(self._tr("assistant.lock.blocked", items=lock_names(item["blocked"], self._tr)))
                 reason = " · ".join(notes)
@@ -313,9 +430,17 @@ class PhotoBatchDialog(BaseDialog):
         if not hasattr(self, "_context"):
             return
         for widget, key in ((self._recapture, "capture"), (self._save_range, "save_range"),
-                            (self._prepare_sync, "prepare_sync"), (self._prepare_ev, "prepare_ev"),
-                            (self._execute, "execute")):
+                            (self._check, "check"), (self._execute, "execute"), (self._style_empty, "style_empty")):
             widget.setText(self._tr("batch." + key))
+        for index, operation in enumerate(self._pages):
+            self._operation.set_segment_text(index, self._tr("batch.operation." + operation))
+        self._ev_row.set_text(self._tr("batch.ev_label"))
+        self._ev.setAccessibleName(self._tr("batch.ev_label"))
+        for key, text in (("style", "batch.style"), ("sample", "assistant.style.field.scene"),
+                          ("strength", "assistant.style.strength")):
+            self._style_rows[key].set_text(self._tr(text))
+        for index, sample in enumerate((self._chosen_style() or {"samples": ()})["samples"]):
+            self._sample.setItemText(index, sample["scene"] or self._tr("assistant.style.unnamed_scene"))
         for key, button in self._buttons.items():
             button.setText(self._tr("batch." + key))
         for index, key in enumerate(("selected", "filtered")):
@@ -333,6 +458,6 @@ class PhotoBatchDialog(BaseDialog):
             item.setText(0, text)
         self._results.setHeaderLabels([self._tr("batch.photo"), self._tr("batch.result"),
                                        self._tr("batch.history"), self._tr("batch.reason")])
-        self._notice.setText(self._tr("batch.recovery_notice"))
+        self._show_operation()
         self._refresh_scope()
         self._refresh()

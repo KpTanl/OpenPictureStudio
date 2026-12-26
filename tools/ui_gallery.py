@@ -1414,17 +1414,15 @@ def photo_batch_section(text) -> list[QWidget]:
                      "error": {"message_key": "batch.conflict", "details": {}} if index == 2 else None}
                     for index, name in enumerate(self.paths(batch_id))]
             return {"batch": batch_id, "operation": "sync", "total": 3, "active": False, "started": True,
-                    "save_state": "saved", "counts": {"success": 2, "unchanged": 0, "conflict": 1,
+                    "checked": True, "progress": 3, "style": None, "save_state": "saved", "counts": {"success": 2, "unchanged": 0, "conflict": 1,
                         "failed": 0, "cancelled": 0, "pending": 0, "preparing": 0}, "items": rows[:limit]}
 
         def create(self, *args, **kwargs):
             return "summer-portraits"
 
-        def preflight(self, batch_id):
-            return self.summary(batch_id)
-
     class PreviewRunner(QObject):
         changed = Signal(str)
+        finished = Signal(str)
 
         def __init__(self):
             super().__init__()

@@ -5,7 +5,6 @@ import copy
 import logging
 import sqlite3
 from concurrent.futures import CancelledError
-from dataclasses import replace
 from pathlib import Path
 from io import BytesIO
 from threading import Event, Lock, Thread
@@ -469,7 +468,7 @@ class AssistantRunner(QObject):
             raise ValueError("AI_IMAGE_UNAVAILABLE")
         from ...application.beauty_analysis import query_face_regions
         from ...application.assistant_tools import workflow_states
-        from ...application.style_workflow import (STYLE_APPLY_LABEL, capture_style, place_style,
+        from ...application.style_workflow import (before_style, capture_style, place_style,
                                                    replace_style_suggestion)
 
         core, sources = self._core, self._core.image_sources
@@ -512,22 +511,6 @@ class AssistantRunner(QObject):
             with render(workflow, edge) as image:
                 return analyze(image, workflow)
 
-        def unstyled():
-            """照片在用户连续点「套用」之前的样子：再套一次是换掉上一次，不叠加。没有这样的步骤时就是当前状态。"""
-            timeline = core.history_timeline(context.session_id)
-            if not timeline.success:
-                raise ValueError("AI_PHOTO_CHANGED")
-            line = timeline.data["revisions"][:timeline.data["current"] + 1]
-            if not line or line[-1].label != STYLE_APPLY_LABEL or line[-1].workflow_hash != context.workflow.workflow_hash():
-                return context
-            earlier = next((revision for revision in reversed(line) if revision.label != STYLE_APPLY_LABEL), None)
-            if earlier is None:
-                return context
-            workflow = core.revision_workflow(context.session_id, earlier.revision_id)
-            if not workflow.success:
-                raise ValueError("AI_PHOTO_CHANGED")
-            return replace(context, workflow=workflow.data, **workflow_states(workflow.data))
-
         def perform():
             valid()
             if operation == "history":
@@ -538,7 +521,8 @@ class AssistantRunner(QObject):
                          "workflow_hash": revision.workflow_hash} for index, revision in enumerate(timeline.data["revisions"])]
             if operation in ("apply", "place"):
                 return (replace_style_suggestion if operation == "apply" else place_style)(
-                    context, unstyled(), options.pop("style"), measure=measure, **options)
+                    context, before_style(core, context.session_id, context.workflow), options.pop("style"),
+                    measure=measure, **options)
             before = core.revision_workflow(context.session_id, options["before_revision"])
             after = core.revision_workflow(context.session_id, options["result_revision"])
             if not before.success or not after.success:

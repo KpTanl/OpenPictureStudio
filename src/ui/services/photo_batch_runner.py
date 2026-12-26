@@ -77,8 +77,9 @@ class PhotoBatchRunner(QObject):
         job = {"batch": batch_id, "action": action, "cancelled": Event(), "index": 0,
                "callbacks": [callback] if callback is not None else []}
         job["is_cancelled"] = lambda: job["cancelled"].is_set() or is_cancelled()
-        batch.active, batch.save_state, batch.save_error = True, "pending", None
-        batch.started = True
+        batch.active = True
+        if action != "check":
+            batch.save_state, batch.save_error, batch.started = "pending", None, True
         self._jobs[batch_id] = job
         self._queue.append(job)
         self.changed.emit(batch_id)
@@ -96,6 +97,9 @@ class PhotoBatchRunner(QObject):
         batch = self.service.get(job["batch"])
         if job["is_cancelled"]():
             job["cancelled"].set()
+        if job["action"] == "check":
+            self._check_item(job, batch)
+            return
         if not self.drafts.loaded and not job["cancelled"].is_set():
             if self.drafts.load_error is not None:
                 for item in batch.items:
@@ -137,6 +141,18 @@ class PhotoBatchRunner(QObject):
             path = item.path
             self.changed.emit(batch.id)
             self._pool.submit(self._prepare, job, path)
+
+    def _check_item(self, job, batch):
+        """检查只看不改：每张算完把界面线程让出来，照片再多窗口也不卡。"""
+        if job["cancelled"].is_set() or job["index"] >= len(batch.items):
+            batch.checked = not job["cancelled"].is_set()
+            self._release(job)
+            return
+        self.service.preflight_item(batch.id, job["index"])
+        job["index"] += 1
+        batch.progress = job["index"]
+        self.changed.emit(batch.id)
+        QTimer.singleShot(0, self, self._next_item)
 
     def _prepare(self, job, path):
         try:
@@ -277,9 +293,13 @@ class PhotoBatchRunner(QObject):
         if self._jobs.get(job["batch"]) is not job:
             return
         batch = self.service.get(job["batch"])
-        batch.active = False
         batch.save_state = ("not_needed" if batch.save_state == "not_needed" else "saved") if result.success else "failed"
         batch.save_error = None if result.success else result.error.to_dict()
+        self._release(job)
+
+    def _release(self, job):
+        batch = self.service.get(job["batch"])
+        batch.active = False
         self._jobs.pop(batch.id, None)
         self._active = None
         self.changed.emit(batch.id)

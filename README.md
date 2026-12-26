@@ -342,7 +342,7 @@ OPS 观感和其他滤镜一样随项目保存，也用在导出结果里。这�
 | [AI 服务与隐私](open-docs/ai-services.md) | 连接与模型配置、助手使用、照片发送与资料保存 |
 | [开发与构建](open-docs/building.md) | 源码运行、原生模块、安装包与 CI |
 | [架构与原生加速](open-docs/architecture.md) | 当前分层、CPU 兼容与 GPU 管线演进 |
-| [图像插件接口](open-docs/image-plugins.md) | 受信插件注册、`image/1` 协议、辅助产物与样例 |
+| [图像插件](open-docs/image-plugins.md) | 给 OPS 写插件、打包和安装 |
 | [系统要求与性能](open-docs/performance.md) | 配置建议与图像处理实测性能 |
 | [路线图](open-docs/roadmap.md) | 产品愿景、发展阶段与技术演进 |
 | [许可证与第三方组件](open-docs/licensing.md) | MIT、Qt、模型与对应源码 |

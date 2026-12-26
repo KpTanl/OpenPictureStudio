@@ -1033,6 +1033,9 @@ class ToolRuntime:
             checked.error.details["tool_id"] = tool_id
         return checked
 
+    def has_version(self, reference):
+        return self._catalog.resolve(reference).success
+
     def supports_tool_proxy(self, tool_id, reference=None):
         if reference is not None:
             resolved = self._catalog.resolve(reference)

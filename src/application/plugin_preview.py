@@ -60,9 +60,10 @@ class PluginPreview:
             effect = tools.plugin_effects.latest(key)
             if effect is None:
                 continue
+            scale = self._pixels(effect, options["max_dimension"]) / effect.pixels
             if effect.params != effect_params(node.params["settings"]):
                 # 拖的是插件自己的滑块：缩小了算出效果，再放大乘到清楚的照片上
-                seconds = effect.seconds * self._pixels(effect, options["max_dimension"]) / effect.pixels
+                seconds = effect.seconds * scale
                 if seconds <= QUICK_SECONDS or not tools.supports_tool_proxy(reference.tool_id, reference):
                     continue
                 self._render(session, self._until(workflow, index),
@@ -70,8 +71,8 @@ class PluginPreview:
                 effect = tools.plugin_effects.latest(key)
             elif effect.upstream != input_fingerprint(before):
                 stale = index + 1
-            elif spec.cacheable(node.params):
-                continue  # 前面没有变：上次真算的结果还留着，直接用
+            elif scale < 2 and spec.cacheable(node.params):
+                continue  # 前面没有变，上次又是按正常大小算的：真结果还留着，直接用
             effects.append(effect)
             nodes[index] = replace(node, params=EFFECT_REFERENCE.to_params({"effect": effect.id}))
         if stale:

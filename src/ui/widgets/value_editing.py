@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 import math
 
 
@@ -19,11 +20,19 @@ class ValueEditMixin:
             self.valueEdited.emit(value)
 
 
+def slider_step(fmt: str) -> float:
+    """滑块每一格是多少；"x0.01" 表示每格 0.01，其余格式每格是 1。"""
+    return float(fmt[1:]) if fmt.startswith("x") else 1
+
+
 def format_slider_value(fmt: str, raw_value: int | float) -> str:
     """把滑块原始值显示为读数。
 
-    fmt: "ev"（+0.56）、"kelvin"（5500K）、"int_signed"（+12）、"percent"（12 %）、"px"（12 px）、"int"（12）。
+    fmt: "ev"（+0.56）、"kelvin"（5500K）、"int_signed"（+12）、"percent"（12 %）、"px"（12 px）、"int"（12）、
+    "x0.01"（每格 0.01，显示成 0.12；小数位数与步长相同）。
     """
+    if fmt.startswith("x"):
+        return f"{raw_value * slider_step(fmt):.{max(0, -Decimal(fmt[1:]).normalize().as_tuple().exponent)}f}"
     if fmt == "ev":
         return f"{raw_value / 100.0:+.2f}"
     if fmt == "kelvin":
@@ -54,6 +63,8 @@ def parse_slider_value(fmt: str, text: str, lo: int, hi: int) -> int | None:
     try:
         if fmt == "ev":
             raw = int(round(float(s) * 100))
+        elif fmt.startswith("x"):
+            raw = int(round(float(s) / slider_step(fmt)))
         elif fmt == "percent_tenths":
             raw = int(round(float(s.rstrip("%％").strip()) * 10))
         elif fmt == "kelvin":

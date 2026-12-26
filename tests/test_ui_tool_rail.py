@@ -279,7 +279,8 @@ def test_main_window_lays_out_the_editor_with_a_rail_and_one_right_column(theme,
         # 自左至右：工具栏、画布与胶片条、右侧栏
         rail, right = studio.tool_rail, studio.right_sidebar
         assert rail.mapTo(studio, QPoint(0, 0)).x() == 0 and rail.height() == studio.height()
-        assert rail.entry_ids() == ("color", "filter", "crop", "cutout", "repair", "beauty", "id_photo")
+        assert rail.entry_ids() == ("color", "filter", "crop", "cutout", "repair", "beauty", "id_photo", "plugins")
+        assert rail.button("plugins").isHidden()  # 没有装插件时不出现
         assert rail.current() == "color"
         assert right.mapTo(studio, QPoint(0, 0)).x() + right.width() == studio.width()
         assert studio.thumbnail_panel.width() == studio.scroll_area.width()

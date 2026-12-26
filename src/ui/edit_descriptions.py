@@ -8,18 +8,30 @@ from __future__ import annotations
 from typing import Callable, Sequence
 
 from ..application.edit_changes import ParameterChange, StageChange
+from ..core.contracts.image_plugins import is_plugin_tool
 from ..core.local_masks import LOCAL_UI_FIELDS, LOCAL_UI_SCALES
 from .panels.registry import PANEL_TYPES
 from .widgets.action_button import plain_action_text
-from .widgets.value_editing import format_slider_value
+from .widgets.value_editing import format_slider_value, slider_step
 
 Translate = Callable[..., str]
 
 
 def stage_title(tool_id: str, tr: Translate) -> str:
-    """步骤的名称，与该工具面板的标题一致；没有面板的步骤用它的标识。"""
+    """步骤的名称，与该工具面板的标题一致；没有面板的步骤用它的标识，没有装的插件用插件的标识。"""
     key = PANEL_TYPES.title_key(tool_id)
-    return plain_action_text(tr(key, tool_id)) if key else tool_id
+    if key:
+        return plain_action_text(tr(key, tool_id))
+    return tool_id.rpartition(".")[0] or tool_id
+
+
+def error_text(error, tr: Translate, default=None) -> str:
+    """错误的文案，error 是 CoreError 或它的字典形式；插件的错误写明是哪个工具、哪个版本、插件报的是什么。"""
+    if not isinstance(error, dict):
+        error = error.to_dict()
+    details = error.get("details") or {}
+    name = stage_title(details["tool_id"], tr) if details.get("tool_id") else ""
+    return tr(error["message_key"], default, **{"name": name, "version": "", "message": "", **details})
 
 
 def _labels(tool_id: str):
@@ -60,7 +72,7 @@ def value_text(tool_id: str, key: str, value) -> str:
     value_format = _labels(tool_id).get(head + "." + rest[-1] if rest else head, ("", ""))[1]
     if not value_format or isinstance(value, bool) or not isinstance(value, (int, float)):
         return ""
-    return format_slider_value(value_format, int(round(value)))
+    return format_slider_value(value_format, int(round(value / slider_step(value_format))))
 
 
 def changes_summary(tool_id: str, changes: Sequence[ParameterChange], tr: Translate) -> str:
@@ -111,7 +123,7 @@ def step_text(changes: Sequence[StageChange], tr: Translate) -> str:
     change = changes[0]
     title = stage_title(change.stage, tr)
     if change.kind == "removed":
-        detail = tr("history.stage_reset", "Reset")
+        detail = tr("history.stage_removed" if is_plugin_tool(change.stage) else "history.stage_reset")
     elif change.parameters:
         detail = changes_summary(change.stage, change.parameters, tr)
     else:

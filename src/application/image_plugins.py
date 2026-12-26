@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 from threading import Lock
+from time import perf_counter, sleep
 import uuid
 
 import numpy as np
@@ -56,6 +57,33 @@ def inside(root, name):
     if path.is_absolute() or not path.parts or ".." in path.parts or ":" in name:
         _invalid(f"path is outside the plugin: {name}")
     return root / path
+
+
+def parameter_step(field):
+    """滑块每格是多少：声明里的 step；没写时整数是 1，小数取 10 的幂，整条滑块至少一百格。"""
+    if "step" in field or field["type"] == "integer":
+        return field.get("step", 1)
+    return 10.0 ** math.floor(math.log10((field["maximum"] - field["minimum"]) / 100))
+
+
+def _check_slider(field):
+    if not {"minimum", "maximum"} <= set(field) or not field["minimum"] < field["maximum"]:
+        raise ValueError(f"{field['name']} needs a minimum and a larger maximum")
+    step = parameter_step(field)
+    if type(step) not in ((int,) if field["type"] == "integer" else (int, float)) or step <= 0:
+        raise ValueError(f"{field['name']}: step is not a positive {field['type']}")
+    counts = [field[key] / step for key in ("minimum", "maximum", "default")]
+    if counts[1] - counts[0] > 1_000_000:
+        raise ValueError(f"{field['name']}: more than 1000000 steps between minimum and maximum")
+    if any(abs(count - round(count)) > 1e-6 for count in counts):
+        raise ValueError(f"{field['name']}: minimum, maximum and default must be multiples of the step {step}")
+
+
+def parameter_contract(node):
+    """插件声明的一个工具的参数。"""
+    return ParameterContract(tuple(ParameterField(field["name"], FIELD_TYPES[field["type"]], field["default"],
+        field.get("minimum"), field.get("maximum"), tuple(field.get("choices", ())))
+        for field in node.get("parameters", ())), version=node.get("params_version", 1))
 
 
 @dataclass(frozen=True)
@@ -161,17 +189,22 @@ class ImagePluginPackage:
         for item in (node, *node.get("parameters", ())):
             if "label" in item:
                 check_text(item["label"])
-            if item is not node and item["type"] not in FIELD_TYPES:
+            if item is node:
+                continue
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item["name"]):
+                raise ValueError("a parameter name may only use letters, digits and _")
+            if item["type"] not in FIELD_TYPES:
                 raise ValueError(f"parameter type must be one of {', '.join(FIELD_TYPES)}")
+            if item["type"] in ("integer", "number") and not item.get("choices"):
+                _check_slider(item)
         timeout = node.get("timeout_sec", 30)
         if type(timeout) not in (int, float) or not 1 <= timeout <= 300:
             raise ValueError("timeout_sec must be between 1 and 300")
-        parameters = ParameterContract(tuple(ParameterField(field["name"], FIELD_TYPES[field["type"]], field["default"],
-            field.get("minimum"), field.get("maximum"), tuple(field.get("choices", ())))
-            for field in node.get("parameters", ())), version=node.get("params_version", 1))
-        checked = parameters.normalize(parameters.defaults(parameters.version), parameters.version)
-        if not checked.success:
-            raise ValueError(f"default value out of range: {checked.error.details}")
+        parameters = parameter_contract(node)
+        for values in ({}, *({field.name: choice} for field in parameters.fields for choice in field.choices)):
+            checked = parameters.normalize(values, parameters.version)
+            if not checked.success:
+                raise ValueError(f"a default or a choice does not fit its parameter: {checked.error.details}")
         cache = node.get("cache", "deterministic" if node.get("is_deterministic", True) else "never")
         if cache not in ("deterministic", "seeded", "never"):
             raise ValueError("cache must be deterministic, seeded or never")
@@ -253,7 +286,6 @@ class ImagePluginPackage:
             return self._run_script(source, pixels, params, info, size, timeout, cancelled)
 
     def _run_script(self, source, pixels, params, info, size, timeout, cancelled):
-        from time import perf_counter
         width, height = size
         folder = Path(self.workspace.name) / uuid.uuid4().hex
         with self.workspace.reserve(pixels.nbytes * 2 + width * height * 16):
@@ -278,7 +310,16 @@ class ImagePluginPackage:
                 return (_load(folder / "output.npy", (height, width, 3)),
                         _load(folder / "output-alpha.npy", (height, width)) if reply.get("alpha") else None, seconds)
             finally:
-                shutil.rmtree(folder, ignore_errors=True)
+                _remove(folder)
+
+
+def _remove(folder):
+    """插件进程刚结束时，系统可能还没放开里面的文件，要多试几次。"""
+    for _ in range(50):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        sleep(.01)
 
 
 def _load(path, shape):

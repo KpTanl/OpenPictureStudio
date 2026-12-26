@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScr
                              QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from resources.styles.theme_variables import SPACING_MD, SPACING_XL, px
+from ..edit_descriptions import error_text
 from ..widgets.apple_choice import AppleCheckBox
 from ..base_window import BaseDialog
 from ..image_viewer import ImageViewer
@@ -403,7 +404,7 @@ class PhotoCalibrationDialog(BaseDialog):
                         reasons.append(self._tr(row["error"]))
                     if batch and batch.items[index].error:
                         error = batch.items[index].error
-                        reasons.append(self._tr(error["message_key"], **error.get("details", {})))
+                        reasons.append(error_text(error, self._tr))
                     item = QTreeWidgetItem(self.results, [os.path.basename(row["path"]), exposure, wb, " · ".join([status, *reasons])])
                     item.setData(0, Qt.ItemDataRole.UserRole, index)
                     details = []

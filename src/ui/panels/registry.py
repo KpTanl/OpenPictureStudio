@@ -15,12 +15,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import import_module
 
+from ...core.contracts.image_plugins import is_plugin_tool
 from .base_tool_panel import BaseToolPanel
 
 
 class PanelTypes(Mapping):
     def __init__(self):
         self._factories = {}
+        self._plugins = {}
+
+    def set_plugins(self, panels):
+        """插件工具的面板：{工具: 面板类}。装、卸插件和换照片时由编辑工作区更新，见 plugin_panel.py。"""
+        self._plugins = panels
+
+    def plugins(self):
+        return self._plugins
 
     def register(self, tool_id, module, name, *, title_key=None):
         if tool_id in self._factories:
@@ -28,21 +37,25 @@ class PanelTypes(Mapping):
         self._factories[tool_id] = (module, name, title_key)
 
     def __getitem__(self, tool_id):
+        if tool_id in self._plugins:
+            return self._plugins[tool_id]
         module, name, _ = self._factories[tool_id]
         return getattr(import_module(module, __package__), name)
 
     def title_key(self, tool_id):
+        if tool_id in self._plugins:
+            return self._plugins[tool_id].TOOL_TITLE_KEY
         entry = self._factories.get(tool_id)
         return entry[2] if entry is not None else None
 
     def __iter__(self):
-        return iter(self._factories)
+        return iter((*self._factories, *self._plugins))
 
     def __len__(self):
-        return len(self._factories)
+        return len(self._factories) + len(self._plugins)
 
     def __contains__(self, tool_id):
-        return tool_id in self._factories
+        return tool_id in self._factories or tool_id in self._plugins
 
 
 PANEL_TYPES = PanelTypes()
@@ -96,8 +109,19 @@ TOOL_ENTRIES: tuple[ToolEntry, ...] = (
 )
 
 
+PLUGIN_ENTRY = "plugins"
+
+
+def tool_entries() -> tuple[ToolEntry, ...]:
+    """工具栏的全部入口，最后一个是装好的插件。"""
+    plugins = tuple((tool_id, panel.TOOL_TITLE_KEY, tool_id) for tool_id, panel in PANEL_TYPES.plugins().items())
+    return (*TOOL_ENTRIES, ToolEntry(PLUGIN_ENTRY, "puzzle", "plugins.title", "Plugins", plugins))
+
+
 def tool_entry_for(tool_id: str) -> Optional[ToolEntry]:
-    """工具所属的入口；不在工具栏里的工具没有入口。"""
+    """工具所属的入口；不在工具栏里的工具没有入口。没有装的插件也归在插件入口。"""
+    if is_plugin_tool(tool_id):
+        return tool_entries()[-1]
     return next((entry for entry in TOOL_ENTRIES if tool_id in entry.tool_ids), None)
 
 

@@ -5,15 +5,18 @@ from __future__ import annotations
 from collections import OrderedDict
 from concurrent.futures import CancelledError
 from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
 import json
 import math
 from multiprocessing import shared_memory
+import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import subprocess
 import sys
 from threading import Condition, Thread, Timer
-from time import monotonic
+from time import monotonic, sleep
 import uuid
 
 import numpy as np
@@ -55,18 +58,48 @@ def packed(pixels):
     return cv2.merge([np.ascontiguousarray(pixels[..., channel]) for channel in range(3)])
 
 
+class _Job:
+    """Windows 的作业对象：插件连同它自己再开的进程一起结束。OPS 意外退出时，系统也会结束它们。"""
+
+    class _Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION，这里只用到 flags
+        _fields_ = [("before", ctypes.c_byte * 16), ("flags", wintypes.DWORD), ("after", ctypes.c_byte * 124)]
+
+    class _Counts(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION，这里只用到 active
+        _fields_ = [("before", ctypes.c_byte * 40), ("active", wintypes.DWORD), ("after", wintypes.DWORD)]
+
+    def __init__(self, process):
+        self._api = api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.CreateJobObjectW.restype = wintypes.HANDLE
+        limits = self._Limits(flags=0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        self._handle = wintypes.HANDLE(api.CreateJobObjectW(None, None))
+        api.SetInformationJobObject(self._handle, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+        api.AssignProcessToJobObject(self._handle, wintypes.HANDLE(int(process._handle)))
+
+    def stop(self):
+        self._api.TerminateJobObject(self._handle, 1)
+        counts, deadline = self._Counts(), monotonic() + 5
+        while (self._api.QueryInformationJobObject(self._handle, 1, ctypes.byref(counts), ctypes.sizeof(counts), None)
+               and counts.active and monotonic() < deadline):
+            sleep(.002)
+        self._api.CloseHandle(self._handle)
+
+
 def _spawn(command, folder, log, **streams):
     try:
         process = subprocess.Popen(command, cwd=folder, stderr=log,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **streams)
     except OSError as error:
         raise PluginFailure(str(error)) from None
+    process.job = _Job(process) if os.name == "nt" else None
     disable_power_throttling(process)
     return process
 
 
 def _stop(process):
-    if process.poll() is None:
+    if process.job is not None:
+        process.job.stop()
+        process.job = None
+    elif process.poll() is None:
         process.kill()
     process.wait()
 

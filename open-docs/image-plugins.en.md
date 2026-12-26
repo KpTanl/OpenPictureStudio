@@ -4,104 +4,174 @@
 
 [Back to Home](../README.en.md) · [Documentation](README.en.md)
 
-OpenPictureStudio integrates trusted Python image plugins through the versioned `image/1` subprocess protocol, letting external algorithms participate in workflow scheduling, linear color management, caching, and `.opsproj` project dependency tracking.
+This page is for people who want to write a plugin for OPS. A plugin is a folder with a manifest and some code that processes a photo. Once installed, it appears under “Plugins” in the editing toolbar. Undo, saving and export work as they do for built-in tools.
 
-## Registration and Versioning
+> **Security:** A plugin runs as you. It can read and write your files and use the network. The separate process only keeps a crash away from OPS; it does not stop a malicious plugin. Install only plugins you trust.
 
-After auditing a package's source and SHA-256 digest, register it with `ToolRuntime.register_image_plugin(directory, trusted_hash=...)`. The runtime isolates a snapshot of the package and exposes standard `ToolReference` entries:
+## Try One First
+
+The repository contains an [example plugin](../resources/image_plugins/org.openpicturestudio.examples). Turn it into a package:
+
+```powershell
+Compress-Archive resources/image_plugins/org.openpicturestudio.examples/* example.zip
+Rename-Item example.zip example.opsplugin
+```
+
+Then open “Settings” → “Tools” in OPS, click “Install Plugin…” and choose `example.opsplugin`.
+
+An `.opsplugin` file is a ZIP. You can zip the contents of the folder or the folder itself.
+
+## The Smallest Plugin
+
+`plugin.json` says what the plugin is and which parameters it has:
+
+```json
+{
+  "manifest_version": "2.0",
+  "runtime": "subprocess_python",
+  "plugin_id": "my_name.brighten",
+  "version": "1.0",
+  "name": "Brighten",
+  "entrypoint": "plugin.py",
+  "declared_nodes": [
+    {
+      "node_id": "brighten",
+      "label": "Brighten",
+      "contract_version": "image/2",
+      "supports_proxy": true,
+      "parameters": [
+        {"name": "stops", "label": "Stops", "type": "number", "default": 0.5, "minimum": -3, "maximum": 3, "step": 0.1}
+      ]
+    }
+  ]
+}
+```
+
+`plugin.py` contains a `process` function:
 
 ```python
-from pathlib import Path
-from src.application.plugin_service import PluginService
-from src.application.tool_runtime import ToolRuntime
-from src.core.contracts import WorkflowGraph, WorkflowNode
+import numpy as np
 
-directory = Path("resources/image_plugins/org.openpicturestudio.examples")
-manifest, entrypoint, digest = PluginService.inspect(directory)
-# Review files and digest, then pass the approved digest:
-runtime = ToolRuntime()
-references = runtime.register_image_plugin(directory, trusted_hash=digest)
-reference = next(item for item in references if item.tool_id.endswith(".exposure"))
-workflow = WorkflowGraph(nodes=(WorkflowNode("exposure", "tool", reference.to_params({"stops": 0.5})),))
+
+def process(pixels, params, info):
+    return pixels * np.float32(2 ** params["stops"])
 ```
 
-- **Version pinning and project files:** Parameters, implementation versions, and package digests are saved with workflows in `.opsproj` schema 4. If a plugin is later removed, saved parameters and existing renders remain readable while recomputation accurately reports the missing package; restoring the exact version resumes matching execution.
-- **Unloading:** Call `unregister_image_plugin(digest)` to remove active registrations and cancel in-flight requests from prior generations.
+OPS builds the panel from the manifest. You do not write any interface.
 
-## Protocol Sequence
+## Manifest
 
-```mermaid
-sequenceDiagram
-    participant Host as Host & ToolRuntime
-    participant Aux as AuxiliaryResolver
-    participant Proc as image/1 Subprocess
-    Host->>Host: Verify trusted digest, stage workspace & NPY inputs
-    opt Declared auxiliaries (mask-f32 / faces-2d)
-        Host->>Aux: borrow(source, params, cancelled)
-        Aux-->>Host: Lease read-only float32 auxiliary data
-    end
-    Host->>Proc: Spawn subprocess and write UTF-8 JSON to stdin
-    Proc->>Proc: Load NPY with allow_pickle=False and write output NPY
-    Proc-->>Host: Emit status JSON on stdout (protocol / status / alpha)
-    Host->>Host: Validate shape, finite float32 values, alpha & contract
-    Host->>Aux: Release auxiliary leases and clean up workspace
-```
-
-## Package Manifest and Image Contract
-
-### Manifest Declaration (`plugin.json`)
-
-Packages declare `manifest_version: "2.0"`, `runtime: "subprocess_python"`, and a publisher-scoped `plugin_id`. Each entry under `declared_nodes` specifies:
+**Plugin**
 
 | Field | Description |
 | --- | --- |
-| `node_id`, `contract_version` | Node identifier and contract (`"image/1"`) |
-| `params_version`, `parameters` | Parameter schema version and typed fields (`integer`, `number`, `boolean`, `string`, `array`) |
-| `image` | Color/pixel rules (`linear_srgb`, `float32`), alpha preservation/transform, and geometry sizing |
-| `supports_proxy` | Whether the algorithm and coordinate space support proxy scaling |
-| `is_deterministic`, `cache` | Determinism flag and reuse policy (`deterministic`, `seeded`, or `never`) |
-| `seed_parameter` | Integer parameter name used when `cache` is `seeded` |
-| `external_state` | Pinned external state version included in cache identity |
-| `auxiliary` | Required named auxiliary data (`name`, `capability`, `type`, `version`) |
-| `timeout_sec` | Execution timeout limit (`1–300` seconds) |
-| `resources` | Relative paths and SHA-256 digests of bundled weights or assets |
+| `manifest_version` | Always `"2.0"` |
+| `runtime` | `"subprocess_python"` with a `.py` entry point, or `"subprocess_executable"` with an `.exe` |
+| `plugin_id` | Publisher and plugin name, such as `my_name.brighten`. Lowercase letters, digits, underscores and dots only |
+| `version` | Version. Change it whenever the contents change: a package with the same version and different contents is refused |
+| `name` | Name shown to people. Optional |
+| `entrypoint` | Entry file |
+| `declared_nodes` | The tools in the plugin, at least one |
 
-> **Warning:** Packages declaring network permission are rejected by the current host. Compute threads and working memory are governed by the host budget, while subprocesses inherit the active OS user permissions.
+**Tool**
 
-### Runtime Input and Output
+| Field | Description |
+| --- | --- |
+| `node_id` | Identifier of the tool |
+| `label` | Name of the tool. The identifier is shown when it is missing |
+| `contract_version` | `"image/2"` for a function, `"image/1"` to read and write files yourself |
+| `parameters` | Parameters. Optional |
+| `supports_proxy` | Whether the tool can work on a reduced photo, `false` by default. `true` makes previews much faster |
+| `cache` | `"deterministic"` (default): the same input gives the same result. `"seeded"`: random, but decided by a seed parameter. `"never"`: different every time, results are not kept |
+| `timeout_sec` | Longest run in seconds, 1–300, 30 by default |
 
-Version 1 passes one primary image input and output. Standard input receives UTF-8 JSON containing `protocol: "image/1"`, `api_version: 1`, `node_id`, `params`, `input`, `output`, and `auxiliary`:
+**Parameter**
 
-- **Pixel transport:** Primary RGB data uses `H×W×3` `float32` NPY arrays, with optional straight alpha in a separate `H×W` `float32` NPY file. `input` describes actual and full reference sizes, proxy flags, D65 white point, linear `sRGB` primaries, and alpha mode. Always load NPY files with `allow_pickle=False`.
-- **Output status and validation:** After writing `output.pixels` and optional `output.alpha`, write the status JSON line to standard output:
+| Field | Description |
+| --- | --- |
+| `name`, `label` | Identifier and name |
+| `type` | `number` and `integer` are sliders, `boolean` is a switch, `string` is a text field |
+| `default` | Default value |
+| `minimum`, `maximum` | Both ends of the slider. Required |
+| `step` | Size of one slider step. Optional. Both ends and the default must be multiples of it |
+| `choices` | The allowed values. Turns the control into a drop-down menu |
+
+A name can be one text, or one text per language:
 
 ```json
-{"protocol":"image/1","status":"ok","alpha":true}
+"label": {"zh-CN": "档数", "en": "Stops", "fr": "Diaphragmes"}
 ```
 
-The host validates dimensions, `float32` dtype, finite values, alpha bounds, and declared alpha/geometry rules before accepting results. Cancellation and timeout terminate the subprocess and reclaim temporary files.
+## Processing a Photo
 
-## Auxiliaries, Caching, and Regional Evaluation
+The three arguments of `process(pixels, params, info)`:
 
-### Read-Only Auxiliary Data
+- `pixels`: a height × width × 3 `float32` array in linear sRGB. Values can be above 1.
+- `params`: the parameter values.
+- `info`: `node_id` is the tool; `size` is the width and height of this run; `reference_size` is the original width and height of the photo; `proxy` tells whether this is a reduced preview; `alpha` is the transparency, or `None`.
 
-Hosts supply `AuxiliaryResolver` instances via the `auxiliaries` registration argument, exposing read-only `float32` arrays with explicit type, capability, semantic version, stable identity, and reference size:
+Return an array of the same size.
 
-| Auxiliary Type | Array Shape & Semantics |
-| --- | --- |
-| `mask-f32` | `H×W` weights in `0–1` matching input dimensions |
-| `faces-2d` | Normalized `faces × landmarks × 2` coordinates |
+Keep in mind:
 
-Resolvers manage buffer leases and memory budgets, feeding model or asset identities into upstream dependencies. Use `cache: "never"` if auxiliary data depends on continuously changing external state.
+- **Scale radii.** With `supports_proxy: true`, previews receive a smaller photo. Multiply values measured in pixels, such as a blur radius, by `info["size"][0] / info["reference_size"][0]`, so that the preview matches the export.
+- **Load models at the top of the module.** The process is kept and reused, so they load once. It ends after 30 seconds without use.
+- **Do not write into the plugin’s own folder.** When a file changes, OPS treats the plugin as modified and disables it until it is installed again. Use the system’s temporary folder.
+- **Raise an exception on errors.** People see the plugin’s name and the last line of the exception. They do not see what you `print`.
+- **Put third-party libraries in `lib/`.** Only the Python 3.13 standard library (without tkinter) and NumPy are provided. Both the plugin folder and its `lib/` can be imported from.
 
-### Caching Policies and Regional Tools
+## While a Slider Is Dragged
 
-- **Cache policies:** `deterministic` and `seeded` reuse outputs across requests when inputs, parameters, package digests, resources, auxiliaries, and external state match; `never` disables cross-request reuse for the node and downstream nodes and enforces full input (auto canvas retains the displayed result during pan/zoom).
-- **Regional evaluation:** `ToolDefinition` exposes `output_size`, `region_input`, `execute_region`, and optional `region_memory` for visible-viewport evaluation when zoomed in (demonstrated by `region_input` and `execute_region` in `src.core.tools.filter`). Nonlocal operators continue computing over the full domain before slicing the requested region.
+When someone drags another slider, the picture does not wait for the plugin. OPS remembers how much the plugin last multiplied each pixel, applies that to the new picture, and lets the plugin catch up in the background. The real result replaces it after release.
 
-> **Compatibility:** Legacy `manifest_version: "1.0"`, `contract_version: "3.4.0"` file plugins continue running via the legacy sRGB8 PNG adapter with full auditing, output validation, and process cleanup.
+When someone drags the plugin’s own slider, and the plugin is slow and declares `supports_proxy: true`, OPS runs it on an even smaller photo, then at normal size after release.
 
-Complete working examples are provided in [resources/image_plugins/org.openpicturestudio.examples](../resources/image_plugins/org.openpicturestudio.examples), covering deterministic exposure, fixed-seed film grain, and uncached random grain.
+## Changing Transparency or Size
+
+By default, transparency and size must stay the same. To change them, declare `image` in the tool:
+
+- `"image": {"alpha": "transform"}`: return `(pixels, alpha)`, where `alpha` is a height × width array with values in 0–1.
+- `"image": {"geometry": "resize"}` with `"output_size": [width, height]`: return a photo of that size.
+
+## Bringing Your Own Program
+
+For another language or large dependencies, put a program in the plugin and declare `"runtime": "subprocess_executable"` and `"contract_version": "image/1"`. OPS starts it once per run.
+
+The program reads JSON from standard input:
+
+```json
+{
+  "protocol": "image/1",
+  "node_id": "brighten",
+  "params": {"stops": 0.5},
+  "input": {"pixels": "…/input.npy", "alpha": null, "size": [1600, 1067], "reference_size": [6048, 4032], "proxy": true},
+  "output": {"pixels": "…/output.npy", "alpha": "…/output-alpha.npy", "size": [1600, 1067]}
+}
+```
+
+The photo is a `float32` NPY file. Write the result to `output.pixels`, then write this to standard output:
+
+```json
+{"protocol": "image/1", "status": "ok", "alpha": false}
+```
+
+Set `alpha` to `true` if you wrote the transparency file. On errors, exit with a non-zero code and write the reason to standard error; people see its last line.
+
+On cancellation or timeout, OPS ends the program together with any other programs it started.
+
+A Python script can use `image/1` too, but it starts again for every run and is slower than a function.
+
+## Versions
+
+- A photo remembers which version it uses. After an update, older photos keep the old version and look the same. Reset the step on a photo to move it to the new version.
+- Old and new versions can be installed together. The “More” menu switches back to an old version or uninstalls one.
+- When a photo needs a version that is not installed, OPS names the plugin and the version and keeps the parameters. Install that version again, or remove the step, to keep editing.
+
+## Limits
+
+- A package holds at most 2 GB and 10,000 files, and no links.
+- Plugin steps run after cropping and before filters.
+- There is no plugin store, and plugins do not update themselves.
 
 ## Related Documentation
 

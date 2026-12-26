@@ -15,6 +15,7 @@ from ...core.image_resize import ResizeOptions, RESIZE_MODES
 from ...core.output_formats import OUTPUT_FORMATS, output_format
 from ..base_window import BaseDialog
 from ..image_viewer import ImageViewer
+from ..edit_descriptions import error_text
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_spin_box import AppleSpinBox
@@ -327,7 +328,7 @@ class PhotoExportDialog(BaseDialog):
                     state = self._tr("export_queue.status." + value["status"])
                     error = value.get("error")
                     if error:
-                        state += " · " + self._tr(error["message_key"])
+                        state += " · " + error_text(error, self._tr)
                     row = QTreeWidgetItem(tree, [value["name"], state, self._tr("export_queue." + value["delivery"]),
                         self._tr("export_queue.record." + value["record_state"]), value["target"]])
                     row.setData(0, Qt.ItemDataRole.UserRole, value["index"])

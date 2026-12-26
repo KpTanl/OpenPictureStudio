@@ -4,7 +4,7 @@ import copy
 import math
 
 from ..core.contracts import WorkflowGraph, WorkflowNode
-from ..core.contracts.image_plugins import plugin_digest
+from ..core.contracts.image_plugins import is_plugin_tool, plugin_digest
 from ..core.contracts.tools import ToolReference
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts.result import CoreResult
@@ -70,9 +70,10 @@ def _versioned_tool_params(session, tool_id, settings):
     workflow = getattr(session, "_mapped_workflow", None)
     original = next((ToolReference.from_dict(node.params) for node in (workflow.nodes if workflow is not None else ())
                      if node.node_type == "tool" and node.params.get("tool_id") == tool_id), None)
-    if original is not None and plugin_digest(original.resources) is not None:
-        # 照片上已有的插件步骤一直用原来的版本，装了新版也不换
-        return original.to_params(copy.deepcopy(settings))
+    if is_plugin_tool(tool_id):
+        original = original or session.plugin_references.get(tool_id)
+        if original is not None:
+            return original.to_params(copy.deepcopy(settings))
     result = session.core.tools.effect_reference(tool_id, settings, reference=original if tool_id == "beauty" else None)
     if not result.success:
         raise WorkflowParameterError(result)
@@ -203,17 +204,23 @@ def workflow_before(session, tool):
     return WorkflowGraph(nodes=tuple(nodes), schema_version=full.schema_version)
 
 
+def is_chain(workflow):
+    """各步骤一个接一个，没有分支；工具面板只能编辑这样的工作流。"""
+    previous = None
+    for node in workflow.nodes:
+        if set(node.inputs) | {a for a, b in workflow.edges if b == node.node_id} != ({previous} if previous else set()):
+            return False
+        previous = node.node_id
+    return True
+
+
 def restore_workflow(session, workflow):
+    if not is_chain(workflow):
+        raise ValueError("此工作流需要专业工作流编辑器")
     color, beauty, denoise, crop, extras = {}, {}, {}, {}, {}
     seen = set()
-    previous = None
-    edges = set(workflow.edges)
     expected = []
     for node in workflow.nodes:
-        parents = set(node.inputs) | {a for a, b in edges if b == node.node_id}
-        if parents != ({previous} if previous else set()):
-            raise ValueError("此工作流需要专业工作流编辑器")
-        previous = node.node_id
         kind = node.node_type
         if kind in ("source", "export"):
             continue

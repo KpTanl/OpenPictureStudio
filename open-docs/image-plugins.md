@@ -1,107 +1,177 @@
-# 图像插件接口
+# 图像插件
 
 [简体中文](image-plugins.md) | [English](image-plugins.en.md) | [Français](image-plugins.fr.md)
 
 [返回首页](../README.md) · [文档目录](README.md)
 
-OpenPictureStudio 通过版本化的 `image/1` 子进程协议接入受信 Python 图像插件，让第三方算法共享宿主的工作流调度、线性色彩空间、缓存复用与 `.opsproj` 项目依赖管理。
+这一页写给想给 OPS 写插件的人。一个插件是一个文件夹，里面有一份声明和一段处理照片的代码。装好后，它出现在编辑工作区工具栏的「插件」里，和自带工具一样可以撤销、保存和导出。
 
-## 注册与版本
+> **安全**：插件以你的身份运行，能读写你的文件，也能联网。单独的进程只能防止它崩溃时连累 OPS，不能防止它做坏事。只安装你信任的插件。
 
-受信 Python 插件经审核包内容与 SHA-256 摘要后，通过 `ToolRuntime.register_image_plugin(directory, trusted_hash=...)` 注册。运行时保存插件包的独立快照，并以标准 `ToolReference` 接入工作流：
+## 先试一个
+
+仓库里有一个[示例插件](../resources/image_plugins/org.openpicturestudio.examples)。把它打成插件包：
+
+```powershell
+Compress-Archive resources/image_plugins/org.openpicturestudio.examples/* example.zip
+Rename-Item example.zip example.opsplugin
+```
+
+然后打开 OPS 的「设置」→「工具」，点「安装插件…」，选 `example.opsplugin`。
+
+`.opsplugin` 就是 ZIP。直接打包文件夹里的内容，或者打包整个文件夹，两种都可以。
+
+## 最小的插件
+
+`plugin.json` 说明插件是什么、有哪些参数：
+
+```json
+{
+  "manifest_version": "2.0",
+  "runtime": "subprocess_python",
+  "plugin_id": "my_name.brighten",
+  "version": "1.0",
+  "name": "提亮",
+  "entrypoint": "plugin.py",
+  "declared_nodes": [
+    {
+      "node_id": "brighten",
+      "label": "提亮",
+      "contract_version": "image/2",
+      "supports_proxy": true,
+      "parameters": [
+        {"name": "stops", "label": "档数", "type": "number", "default": 0.5, "minimum": -3, "maximum": 3, "step": 0.1}
+      ]
+    }
+  ]
+}
+```
+
+`plugin.py` 里写一个 `process` 函数：
 
 ```python
-from pathlib import Path
-from src.application.plugin_service import PluginService
-from src.application.tool_runtime import ToolRuntime
-from src.core.contracts import WorkflowGraph, WorkflowNode
+import numpy as np
 
-directory = Path("resources/image_plugins/org.openpicturestudio.examples")
-manifest, entrypoint, digest = PluginService.inspect(directory)
-# 审核文件及 digest 后，传入已认可的摘要。
-runtime = ToolRuntime()
-references = runtime.register_image_plugin(directory, trusted_hash=digest)
-reference = next(item for item in references if item.tool_id.endswith(".exposure"))
-workflow = WorkflowGraph(nodes=(WorkflowNode("exposure", "tool", reference.to_params({"stops": 0.5})),))
+
+def process(pixels, params, info):
+    return pixels * np.float32(2 ** params["stops"])
 ```
 
-- **版本固定与项目兼容**：参数、实现版本及包摘要随工作流写入项目文件（`.opsproj` schema 4 同时登记插件依赖清单）。卸载或移除插件后，项目参数与已有导出记录仍可读取，重新计算时准确提示缺失实现；恢复同版本包即可按原语义继续计算。
-- **动态卸载**：调用 `unregister_image_plugin(digest)` 移除注册状态并自动取消旧代在途请求。
+面板由 OPS 按声明生成，不用写界面。
 
-## 协议交互时序
+## 声明
 
-```mermaid
-sequenceDiagram
-    participant Host as 宿主与 ToolRuntime
-    participant Aux as AuxiliaryResolver
-    participant Proc as image/1 子进程
-    Host->>Host: 校验可信摘要，分配托管工作目录与 NPY 输入
-    opt 声明辅助产物（mask-f32 / faces-2d）
-        Host->>Aux: borrow(source, params, cancelled)
-        Aux-->>Host: 返回只读 float32 辅助数据租约
-    end
-    Host->>Proc: 启动子进程，经 stdin 发送 UTF-8 JSON 请求
-    Proc->>Proc: 读取 allow_pickle=False NPY，计算并写出输出 NPY
-    Proc-->>Host: stdout 输出 JSON 状态（protocol / status / alpha）
-    Host->>Host: 校验尺寸、有限数值、Alpha 范围与契约一致性
-    Host->>Aux: 释放辅助产物租约与临时工作目录
-```
-
-## 包清单与图像契约
-
-### 清单声明（`plugin.json`）
-
-清单须声明 `manifest_version: "2.0"`、`runtime: "subprocess_python"` 与带发布者命名空间的 `plugin_id`。每个 `declared_nodes` 条目支持以下字段：
+**插件**
 
 | 字段 | 说明 |
 | --- | --- |
-| `node_id`、`contract_version` | 节点标识及协议版本（固定 `"image/1"`） |
-| `params_version`、`parameters` | 参数版本号及字段定义（支持 `integer`、`number`、`boolean`、`string`、`array`） |
-| `image` | 规定 `linear_srgb`、`float32`、Alpha 保留或变换规则、几何保留或目标尺寸 |
-| `supports_proxy` | 节点算法与坐标语义是否支持代理尺寸预览 |
-| `is_deterministic`、`cache` | 确定性标记及复用策略（`deterministic`、`seeded` 或 `never`） |
-| `seed_parameter` | 配合 `seeded` 策略使用的整数种子参数名 |
-| `external_state` | 参与缓存键计算的外部依赖状态版本 |
-| `auxiliary` | 所需的具名辅助数据（名称、能力、类型与版本） |
-| `timeout_sec` | 单次执行超时限制（1–300 秒） |
-| `resources` | 包内权重或数据文件的相对路径与 SHA-256 列表 |
+| `manifest_version` | 固定写 `"2.0"` |
+| `runtime` | `"subprocess_python"`，入口是 `.py`；或者 `"subprocess_executable"`，入口是 `.exe` |
+| `plugin_id` | 发布者加插件名，例如 `my_name.brighten`。只用小写字母、数字、下划线和点 |
+| `version` | 版本。内容改了就换一个版本号：版本号相同、内容不同的包装不上 |
+| `name` | 给人看的名称，可以不写 |
+| `entrypoint` | 入口文件 |
+| `declared_nodes` | 插件里的工具，至少一个 |
 
-> **注意**：声明了网络权限的插件包将被当前宿主拒绝注册。宿主通过统一预算调度 CPU 线程与内存，子进程运行期间继承当前用户操作系统权限。
+**工具**
 
-### 运行时输入输出规范
+| 字段 | 说明 |
+| --- | --- |
+| `node_id` | 工具的标识 |
+| `label` | 工具的名称。不写时显示标识 |
+| `contract_version` | `"image/2"` 是写函数，`"image/1"` 是自己读写文件 |
+| `parameters` | 参数，可以没有 |
+| `supports_proxy` | 能不能处理缩小的照片，默认 `false`。写 `true`，预览会快很多 |
+| `cache` | `"deterministic"`（默认）：同样的输入得到同样的结果。`"seeded"`：有随机，但由参数里的种子决定。`"never"`：每次都不同，不保留结果 |
+| `timeout_sec` | 最多算多少秒，1–300，默认 30 |
 
-第一版协议采用单主图像输入与输出。标准输入为 UTF-8 JSON，包含 `protocol: "image/1"`、`api_version: 1`、`node_id`、`params`、`input`、`output` 及 `auxiliary`：
+**参数**
 
-- **像素数据格式**：主图像为 `H×W×3` 的 `float32` NPY，Alpha 通道为独立 `H×W` `float32` NPY；`input` 同步携带实际尺寸、完整参考尺寸、代理标记、D65 白点、线性 `sRGB` 色域及直通 Alpha 说明（读取 NPY 时强制启用 `allow_pickle=False`）。
-- **状态回传与契约校验**：结果写入指定的 `output.pixels` 与可选 `output.alpha` 后，向标准输出打印：
+| 字段 | 说明 |
+| --- | --- |
+| `name`、`label` | 标识和名称 |
+| `type` | `number`、`integer` 是滑块，`boolean` 是开关，`string` 是输入框 |
+| `default` | 默认值 |
+| `minimum`、`maximum` | 滑块的两端，必须写 |
+| `step` | 滑块每格是多少，可以不写。两端和默认值都要是它的整数倍 |
+| `choices` | 可选的几个值。写了就变成下拉菜单 |
+
+名称可以写成一句话，也可以按语言写：
 
 ```json
-{"protocol":"image/1","status":"ok","alpha":true}
+"label": {"zh-CN": "档数", "en": "Stops", "fr": "Diaphragmes"}
 ```
 
-宿主在接收结果前严格校验输出尺寸、数据类型、非 NaN／有限数值、Alpha 边界及声明的几何与透明度契约；执行全程响应宿主取消与超时指令并在结束后回收进程资源。
+## 处理照片
 
-## 辅助产物、缓存与区域扩展
+`process(pixels, params, info)` 的三个参数：
 
-### 只读辅助产物
+- `pixels`：高 × 宽 × 3 的 `float32` 数组，线性 sRGB。数值可以大于 1。
+- `params`：参数的值。
+- `info`：`node_id` 是哪个工具；`size` 是这次的宽高；`reference_size` 是照片原来的宽高；`proxy` 表示这次是不是缩小的预览；`alpha` 是透明度，没有时是 `None`。
 
-宿主通过注册参数 `auxiliaries` 提供 `AuxiliaryResolver`，按能力名称向插件借出只读 `float32` 数组（包含类型、能力、版本、稳定身份与参考尺寸）：
+返回同样大小的数组。
 
-| 辅助数据类型 | 数组形态与语义 |
-| --- | --- |
-| `mask-f32` | 与当前输入同尺寸的 `H×W` 权重图，值域 `0–1` |
-| `faces-2d` | `人脸数 × 关键点数 × 2` 的归一化人脸坐标 |
+写的时候注意：
 
-辅助解析器负责产物租约及内存预算，并将模型或资源版本纳入上游执行依赖。若辅助数据依赖持续变化的外部状态，节点应配置 `cache: "never"`。
+- **半径按比例缩放。** 写了 `supports_proxy: true`，预览时收到的是小图。模糊半径这类以像素计的数值，要乘上 `info["size"][0] / info["reference_size"][0]`，预览和导出才一致。
+- **模型放在模块开头载入。** 进程会留着重复用，只载入一次。30 秒没有用到时结束。
+- **不要往插件自己的文件夹里写东西。** 文件一变，OPS 就认为插件被改过，会停用它，要重新安装。临时文件写到系统的临时目录。
+- **出错就抛异常。** 用户会看到插件的名称和异常的最后一行。`print` 的内容用户看不到。
+- **第三方库放进 `lib/`。** 能直接用的只有 Python 3.13 标准库（不含 tkinter）和 NumPy。插件文件夹和其中的 `lib/` 都可以导入。
 
-### 缓存策略与区域扩展
+## 拖动滑块时
 
-- **三种复用策略**：`deterministic` 与 `seeded` 在输入、参数、包摘要、资源及外部状态全部一致时跨请求复用；`never` 禁用该节点及下游跨请求复用并强制使用完整输入（自动画布保留当前已显示结果用于平移缩放）。
-- **区域扩展与演练工具**：`ToolDefinition` 通过 `output_size`、`region_input`、`execute_region` 与可选 `region_memory` 支持画布放大时的按需可见区域求值（如 `src.core.tools.filter` 的 `region_input` 与 `execute_region`）；非局部算子维持完整参考域计算后再按区域交付结果。
+用户拖别的滑块时，画面不等插件。OPS 记着插件上一次把每个像素改了多少倍，先乘到新画面上，插件在后台接着算。松手后换成真正的结果。
 
-> **兼容说明**：旧版 `manifest_version: "1.0"`、`contract_version: "3.4.0"` 文件插件仍通过既有适配器运行，在宿主持有的 sRGB8 PNG 转换边界上保持原有审计、校验与进程回收机制。
+拖插件自己的滑块时，如果插件较慢又写了 `supports_proxy: true`，OPS 会用更小的图来算，松手后再按正常大小算。
 
-完整样例插件见 [resources/image_plugins/org.openpicturestudio.examples](../resources/image_plugins/org.openpicturestudio.examples)，涵盖确定性曝光、固定种子颗粒与每次随机生成颗粒三种典型模式。
+## 改变透明度或尺寸
+
+默认要求透明度和尺寸都不变。要改时，在工具里声明 `image`：
+
+- `"image": {"alpha": "transform"}`：返回 `(pixels, alpha)`，`alpha` 是高 × 宽的数组，值在 0–1。
+- `"image": {"geometry": "resize"}`，再写 `"output_size": [宽, 高]`：返回这个尺寸的照片。
+
+## 自带程序
+
+需要别的语言或大型依赖时，把程序放进插件，声明 `"runtime": "subprocess_executable"` 和 `"contract_version": "image/1"`。每处理一次照片，OPS 启动它一次。
+
+程序从标准输入读一段 JSON：
+
+```json
+{
+  "protocol": "image/1",
+  "node_id": "brighten",
+  "params": {"stops": 0.5},
+  "input": {"pixels": "…/input.npy", "alpha": null, "size": [1600, 1067], "reference_size": [6048, 4032], "proxy": true},
+  "output": {"pixels": "…/output.npy", "alpha": "…/output-alpha.npy", "size": [1600, 1067]}
+}
+```
+
+照片是 `float32` 的 NPY 文件。把结果写到 `output.pixels`，再往标准输出写：
+
+```json
+{"protocol": "image/1", "status": "ok", "alpha": false}
+```
+
+写了透明度文件时，`alpha` 写 `true`。出错时用非 0 的退出码结束，并把原因写到标准错误，用户会看到最后一行。
+
+取消或超时时，OPS 会结束这个程序，连同它自己启动的其他程序。
+
+Python 脚本也可以用 `image/1`，但每次都要重新启动，比写函数慢。
+
+## 版本
+
+- 照片记着自己用的是哪个版本。装了新版，旧照片仍用旧版，画面不变。在这张照片上复位这一步，再用时才换成新版。
+- 新旧版本可以同时装着。「更多」菜单里可以换回旧版，或者卸载。
+- 照片用到的版本没有装时，OPS 写明缺哪个插件、哪个版本，参数不会丢。装回同一个版本，或者去掉这一步，就能继续编辑。
+
+## 限制
+
+- 一个插件包最多 2 GB、10000 个文件，不能有链接。
+- 插件步骤排在裁剪之后、滤镜之前。
+- 没有插件市场，也不会自动更新插件。
 
 ## 相关文档
 

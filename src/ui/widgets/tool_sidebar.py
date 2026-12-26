@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from resources.styles.theme_variables import SPACING_MD, SPACING_SM, px
 from ..themed_mixin import ThemedI18nMixin
 from .apple_button import AppleIconButton
+from .apple_menu import AppleDropDown
 from .edit_stack import EditStackView, StackRow
 from .notice_bar import NoticeBar
 from .action_button import plain_action_text
@@ -128,6 +129,9 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
         variants_layout = QVBoxLayout(self._variants_row)
         variants_layout.setContentsMargins(px(SPACING_MD), 0, px(SPACING_MD), px(SPACING_SM))
         variants_layout.addWidget(self._variants)
+        self._variant_menu = AppleDropDown(self)
+        self._variant_menu.currentIndexChanged.connect(self._on_variant_changed)
+        variants_layout.addWidget(self._variant_menu)
         self._variants_row.setVisible(False)
         root_layout.addWidget(self._variants_row)
 
@@ -279,12 +283,26 @@ class ToolSidebar(QWidget, ThemedI18nMixin):
         return self._variant_ids
 
     def current_variant(self) -> str:
-        index = self._variants.currentIndex()
+        control = self._variants if self._variant_menu.isHidden() else self._variant_menu
+        index = control.currentIndex()
         return self._variant_ids[index] if 0 <= index < len(self._variant_ids) else ""
 
-    def set_variants(self, variants: Sequence[tuple[str, str]], current: str) -> None:
-        """设置同一入口下可切换的工具，每项为 (tool_id, 文字)；不足两项时不显示分段开关。"""
+    def set_variants(self, variants: Sequence[tuple[str, str]], current: str, *, menu: bool = False) -> None:
+        """设置同一入口下可切换的工具，每项为 (tool_id, 文字)；不足两项时不显示分段开关。
+        数目不定、名称可能很长的（插件）用 menu，改成下拉。"""
         tool_ids = tuple(tool_id for tool_id, _ in variants)
+        self._variants.setVisible(not menu)
+        self._variant_menu.setVisible(menu)
+        if menu:
+            self._variant_menu.blockSignals(True)
+            self._variant_menu.clear()
+            for tool_id, text in variants:
+                self._variant_menu.addItem(text, tool_id)
+            self._variant_menu.setCurrentIndex(tool_ids.index(current) if current in tool_ids else -1)
+            self._variant_menu.blockSignals(False)
+            self._variant_ids = tool_ids
+            self._variants_row.setVisible(len(tool_ids) > 1)
+            return
         self._variants.blockSignals(True)
         try:
             if tool_ids != self._variant_ids:

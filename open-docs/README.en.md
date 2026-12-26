@@ -35,7 +35,7 @@ flowchart LR
 | Document | Audience & Use Case | Key Topics |
 | --- | --- | --- |
 | [Development and Building](building.en.md) | Running from source, compiling Rust, and packaging | Layered dependencies, native extension builds, Inno Setup packaging, and CI/release workflows |
-| [Image Plugins](image-plugins.en.md) | Integrating custom algorithms via trusted plugins | `image/1` protocol, float32 NPY transport, read-only auxiliaries, regional evaluation, and examples |
+| [Image Plugins](image-plugins.en.md) | Writing, packaging and installing a plugin | The smallest plugin, manifest fields, processing a photo, bringing your own program, versions and limits |
 
 ## Roadmap & Compliance
 

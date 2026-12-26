@@ -13,7 +13,7 @@ flowchart TD
     UI["Interface PySide6 (src/ui)"] --> APP["Services applicatifs (src/application)"]
     APP --> CORE["Noyau et modèle de projet (src/core)"]
     APP --> GPU["GPU wgpu / D3D12 (image entière et bandes)"]
-    APP --> AI["Inférence DirectML facultative · Plug-ins image/1 de confiance"]
+    APP --> AI["Inférence DirectML facultative · Plug-ins d’image"]
     CORE --> CPU["CPU natif Rust / Rayon / AVX2 (native/ops_accel)"]
     CORE --> PY["Chemin compatible Python / NumPy"]
 ```
@@ -63,7 +63,7 @@ L’accélération GPU repose sur deux voies coordonnées : le **calcul d’imag
 | Retouche de portrait (correctifs groupés par zone d’influence) | Pris en charge | Pris en charge | GPU ; les groupes disjoints s’appliquent indépendamment |
 | Réduction du bruit classique (version de traitement 3) | Pris en charge | Pris en charge | GPU si l’autotest correspond au CPU ; sinon journalise, avertit une fois et bascule sur CPU |
 | Débruitage IA, amélioration IA, détourage et photo d’identité | Pris en charge (environnement DirectML requis) | Non pris en charge | Comparaison avec le CPU à la première utilisation, puis GPU ; CPU si l’environnement manque, si les résultats diffèrent ou si des bandes sont nécessaires |
-| Plug-ins d’image de confiance `image/1` | — | — | Sous-processus CPU selon le contrat |
+| Plug-ins d’image | — | — | Exécutés par le CPU dans un processus séparé ; pendant le déplacement d’un curseur, le GPU applique le dernier effet du plug-in à la nouvelle image |
 
 > **Remarque :** Au démarrage, seuls les shaders essentiels (source, couleur, affichage) sont compilés immédiatement ; les autres sont compilés en arrière-plan ou à la demande. Les résultats de qualification sont enregistrés par carte, pilote, compilateur de shaders, version de l’application et révision native. Le CPU assure l’affichage initial jusqu’à ce que le GPU soit prêt, puis met automatiquement à jour la vue au repos.
 
@@ -97,7 +97,7 @@ Les builds publiés ciblent le jeu d’instructions x86_64 générique afin de f
 | **Workflow Engine** | Ordonnancement non destructif du graphe, points de contrôle, priorités, annulation et calcul par zones |
 | **Project Model** | État des retouches, historique annuler/rétablir, versions figées et persistance `.opsproj` |
 
-Les outils intégrés et les plug-ins de confiance partagent le même moteur d’exécution. En zoom, l’aperçu automatique ne demande que la zone visible du canevas : les outils locaux calculent la zone seule, tandis que les opérateurs globaux conservent leur domaine de référence avant découpe.
+Les outils intégrés et les plug-ins installés partagent le même moteur d’exécution. En zoom, l’aperçu automatique ne demande que la zone visible du canevas : les outils locaux calculent la zone seule, tandis que les opérateurs globaux conservent leur domaine de référence avant découpe.
 
 Contrats clés : [Outils](../src/core/contracts/tools.py) · [Flux](../src/core/contracts/workflow.py) · [Exécuteur](../src/core/workflow/executor.py) · [Modèle de projet](../src/core/project) · [Modules intégrés](../src/application/tool_modules.py)
 

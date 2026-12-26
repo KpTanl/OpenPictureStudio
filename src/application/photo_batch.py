@@ -242,14 +242,18 @@ class PhotoBatchService:
     def _open_session(self, item):
         session = self.sessions.get(item.path)
         if session is not None and session.read_only:
-            raise ValueError("studio.project_read_only")
+            raise CoreOperationError(session.read_only_result().error)
         return session
 
     def _draft_workflow(self, batch, item):
         """还没打开的照片：按草稿还原的工作流，和它的基线。"""
         initial = self.sessions.initial_workflow(item.path, drafts=item.drafts,
             raw_display_mode=batch.raw_display_mode, non_raw_display_mode=batch.non_raw_display_mode)
-        return self.sessions.workflow_from_drafts(initial, item.drafts), initial
+        workflow = self.sessions.workflow_from_drafts(initial, item.drafts)
+        checked = self.core.tools.validate(workflow, allow_model_gaps=True)
+        if not checked.success:
+            raise CoreOperationError(checked.error)
+        return workflow, initial
 
     def _target_identity(self, batch, item):
         """目标照片的 (调色观感, 处理版本, 滤镜参数或 None, 是不是 RAW)。"""
@@ -309,7 +313,7 @@ class PhotoBatchService:
         except ValueError as error:
             self._fail(item, "failed", str(error), getattr(error, "details", {}))
         except CoreOperationError as error:
-            self._fail(item, "failed", error.error.message_key)
+            item.status, item.error = "failed", error.error.to_dict()
 
     def _preflight_style(self, batch, item, version):
         session = self._open_session(item)
@@ -386,7 +390,7 @@ class PhotoBatchService:
             return self._fail(item, "conflict", "batch.conflict")
         session.refresh()
         if session.read_only:
-            return self._fail(item, "failed", "studio.project_read_only")
+            return self._result_error(item, session.read_only_result())
         try:
             if item.candidate is None:
                 key = photo_object_key(document_id=current.data.document_id, path=item.path, project_path=session.project_path,

@@ -21,7 +21,7 @@ OPS fournit une application de bureau Windows complète (le détail par version 
 - **Visualisation et retouche non destructive :** formats courants et décodage RAW, notation et tri, comparaison synchronisée, colorimétrie et masques locaux non destructifs, retouche de portrait, historique, synchronisation par lots et export multi-format.
 - **Accélération GPU et native :** calcul d’image généraliste wgpu/D3D12 avec découpage en bandes hors VRAM (couleur, masques locaux, recadrage/rotation, retouche portrait et réduction du bruit classique qualifiée), accélération CPU Rust/Rayon/AVX2 et inférence DirectML facultative.
 - **Collaboration IA :** assistant IA multimode avec analyse d’image de référence, comparaison de variantes A/B, mémoire de styles nommés et écriture annulable dans l’historique.
-- **Extensibilité :** descripteurs d’outils unifiés, moteur de flux, schéma de projet `.opsproj` v4 et plug-ins d’image `image/1` en sous-processus de confiance.
+- **Extensibilité :** descripteurs d’outils unifiés, moteur de flux, schéma de projet `.opsproj` v4 et plug-ins d’image installables.
 
 ## Évolution du produit en quatre étapes
 

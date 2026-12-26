@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStatusBar, QWidget  # noqa: E402
 
+from src.core.contracts.result import CoreError, ErrorCode  # noqa: E402
 from src.i18n import TranslationService, get_translation_service, set_translation_service  # noqa: E402
 from src.ui.theme import ThemeManager, get_theme_tokens  # noqa: E402
 from src.ui.widgets.toast import Toast  # noqa: E402
@@ -208,7 +209,7 @@ def test_studio_reports_through_the_window_toast_and_its_own_notices(window, lan
     # 加载失败：右侧栏顶部的提示条带“重试”，重试重新装载这张图片
     requests = []
     studio._source_load_request = requests.append
-    studio.show_image_load_error(SimpleNamespace(message_key="error.source.not_found"))
+    studio.show_image_load_error(CoreError(ErrorCode.SOURCE_NOT_FOUND, "error.source.not_found"))
     bar = studio._notice_load
     assert not studio._notices.isHidden() and not bar.isHidden()
     assert bar.text() == language.translate("error.source.not_found")

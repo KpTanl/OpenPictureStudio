@@ -4,104 +4,174 @@
 
 [Retour à l’accueil](../README.fr.md) · [Documentation](README.fr.md)
 
-OpenPictureStudio intègre des plug-ins d’image Python de confiance via le protocole versionné en sous-processus `image/1`, permettant à des algorithmes tiers de profiter de l’ordonnancement du flux, de la colorimétrie linéaire, du cache et du suivi des dépendances `.opsproj`.
+Cette page s’adresse à ceux qui veulent écrire un plug-in pour OPS. Un plug-in est un dossier qui contient un manifeste et un peu de code pour traiter une photo. Une fois installé, il apparaît sous « Plug-ins » dans la barre d’outils d’édition. Annulation, enregistrement et export fonctionnent comme pour les outils intégrés.
 
-## Enregistrement et versions
+> **Sécurité :** un plug-in s’exécute avec vos droits. Il peut lire et modifier vos fichiers et accéder au réseau. Le processus séparé évite seulement qu’un plantage touche OPS ; il n’arrête pas un plug-in malveillant. N’installez que des plug-ins de confiance.
 
-Après audit du paquet et de son empreinte SHA-256, enregistrez-le avec `ToolRuntime.register_image_plugin(directory, trusted_hash=...)`. Le moteur conserve un instantané isolé du paquet et expose des références standard `ToolReference` :
+## Commencer par un essai
+
+Le dépôt contient un [plug-in d’exemple](../resources/image_plugins/org.openpicturestudio.examples). Faites-en un paquet :
+
+```powershell
+Compress-Archive resources/image_plugins/org.openpicturestudio.examples/* example.zip
+Rename-Item example.zip example.opsplugin
+```
+
+Ouvrez ensuite « Paramètres » → « Outils » dans OPS, cliquez sur « Installer un plug-in… » et choisissez `example.opsplugin`.
+
+Un fichier `.opsplugin` est une archive ZIP. Vous pouvez compresser le contenu du dossier ou le dossier lui-même.
+
+## Le plug-in minimal
+
+`plugin.json` décrit le plug-in et ses paramètres :
+
+```json
+{
+  "manifest_version": "2.0",
+  "runtime": "subprocess_python",
+  "plugin_id": "my_name.brighten",
+  "version": "1.0",
+  "name": "Éclaircir",
+  "entrypoint": "plugin.py",
+  "declared_nodes": [
+    {
+      "node_id": "brighten",
+      "label": "Éclaircir",
+      "contract_version": "image/2",
+      "supports_proxy": true,
+      "parameters": [
+        {"name": "stops", "label": "Diaphragmes", "type": "number", "default": 0.5, "minimum": -3, "maximum": 3, "step": 0.1}
+      ]
+    }
+  ]
+}
+```
+
+`plugin.py` contient une fonction `process` :
 
 ```python
-from pathlib import Path
-from src.application.plugin_service import PluginService
-from src.application.tool_runtime import ToolRuntime
-from src.core.contracts import WorkflowGraph, WorkflowNode
+import numpy as np
 
-directory = Path("resources/image_plugins/org.openpicturestudio.examples")
-manifest, entrypoint, digest = PluginService.inspect(directory)
-# Vérifiez les fichiers et le digest, puis passez l'empreinte approuvée :
-runtime = ToolRuntime()
-references = runtime.register_image_plugin(directory, trusted_hash=digest)
-reference = next(item for item in references if item.tool_id.endswith(".exposure"))
-workflow = WorkflowGraph(nodes=(WorkflowNode("exposure", "tool", reference.to_params({"stops": 0.5})),))
+
+def process(pixels, params, info):
+    return pixels * np.float32(2 ** params["stops"])
 ```
 
-- **Figement des versions et projets :** paramètres, versions d’implémentation et empreintes de paquets sont enregistrés dans le schéma 4 de `.opsproj`. Si le plug-in est retiré ensuite, les paramètres et rendus déjà stockés restent lisibles tandis qu’un recalcul signale l’absence ; réinstaller la même version rétablit l’exécution exacte.
-- **Désenregistrement :** appelez `unregister_image_plugin(digest)` pour retirer le plug-in actif et annuler les requêtes en vol des générations précédentes.
+OPS construit le panneau à partir du manifeste. Vous n’écrivez aucune interface.
 
-## Séquence du protocole
+## Manifeste
 
-```mermaid
-sequenceDiagram
-    participant Host as Hôte et ToolRuntime
-    participant Aux as AuxiliaryResolver
-    participant Proc as Sous-processus image/1
-    Host->>Host: Vérifier le digest de confiance, préparer l’espace et les NPY d’entrée
-    opt Données auxiliaires déclarées (mask-f32 / faces-2d)
-        Host->>Aux: borrow(source, params, cancelled)
-        Aux-->>Host: Bail en lecture seule sur les données float32
-    end
-    Host->>Proc: Lancer le sous-processus et envoyer la requête JSON UTF-8 sur stdin
-    Proc->>Proc: Lire NPY avec allow_pickle=False et écrire les NPY de sortie
-    Proc-->>Host: Renvoyer le statut JSON sur stdout (protocol / status / alpha)
-    Host->>Host: Valider dimensions, float32 finis, alpha et contrat géométrique
-    Host->>Aux: Libérer les baux auxiliaires et nettoyer l’espace de travail
-```
-
-## Manifeste et contrat d’image
-
-### Déclaration du paquet (`plugin.json`)
-
-Le manifeste déclare `manifest_version: "2.0"`, `runtime: "subprocess_python"` et un `plugin_id` préfixé par l’éditeur. Chaque entrée de `declared_nodes` précise :
+**Plug-in**
 
 | Champ | Description |
 | --- | --- |
-| `node_id`, `contract_version` | Identifiant du nœud et contrat (`"image/1"`) |
-| `params_version`, `parameters` | Version et schéma typé des paramètres (`integer`, `number`, `boolean`, `string`, `array`) |
-| `image` | Contrat couleur/pixels (`linear_srgb`, `float32`), préservation ou transformation alpha et géométrie |
-| `supports_proxy` | Indique si l’algorithme et ses coordonnées gèrent l’aperçu proxy |
-| `is_deterministic`, `cache` | Déterminisme et stratégie de cache (`deterministic`, `seeded` ou `never`) |
-| `seed_parameter` | Nom du paramètre entier utilisé avec la stratégie `seeded` |
-| `external_state` | Version d’état externe stable incluse dans l’identité de cache |
-| `auxiliary` | Données auxiliaires nommées requises (`name`, `capability`, `type`, `version`) |
-| `timeout_sec` | Délai d’exécution maximal autorisé (`1–300` secondes) |
-| `resources` | Chemins relatifs et empreintes SHA-256 des poids ou ressources embarqués |
+| `manifest_version` | Toujours `"2.0"` |
+| `runtime` | `"subprocess_python"` avec un fichier `.py`, ou `"subprocess_executable"` avec un `.exe` |
+| `plugin_id` | Éditeur et nom du plug-in, par exemple `my_name.brighten`. Minuscules, chiffres, tirets bas et points seulement |
+| `version` | Version. Changez-la dès que le contenu change : un paquet de même version au contenu différent est refusé |
+| `name` | Nom affiché. Facultatif |
+| `entrypoint` | Fichier d’entrée |
+| `declared_nodes` | Les outils du plug-in, au moins un |
 
-> **Attention :** L’hôte actuel refuse d’enregistrer tout paquet déclarant une permission réseau. Les threads de calcul et la mémoire de travail sont régis par le budget de l’hôte, et le sous-processus hérite des permissions utilisateur du système.
+**Outil**
 
-### Entrées et sorties d’exécution
+| Champ | Description |
+| --- | --- |
+| `node_id` | Identifiant de l’outil |
+| `label` | Nom de l’outil. S’il manque, l’identifiant est affiché |
+| `contract_version` | `"image/2"` pour une fonction, `"image/1"` pour lire et écrire les fichiers vous-même |
+| `parameters` | Paramètres. Facultatif |
+| `supports_proxy` | L’outil accepte-t-il une photo réduite ? `false` par défaut. `true` accélère beaucoup les aperçus |
+| `cache` | `"deterministic"` (par défaut) : même entrée, même résultat. `"seeded"` : aléatoire, mais fixé par une graine en paramètre. `"never"` : différent à chaque fois, les résultats ne sont pas gardés |
+| `timeout_sec` | Durée maximale en secondes, de 1 à 300, 30 par défaut |
 
-La version 1 transmet une image principale en entrée et en sortie. L’entrée standard reçoit un JSON UTF-8 contenant `protocol: "image/1"`, `api_version: 1`, `node_id`, `params`, `input`, `output` et `auxiliary` :
+**Paramètre**
 
-- **Transport des pixels :** l’image RVB principale utilise un fichier NPY `float32` `H×W×3`, avec canal alpha droit séparé en NPY `float32` `H×W`. `input` fournit dimensions réelles et de référence, état proxy, point blanc D65, primaires `sRGB` linéaires et mode alpha. Chargez toujours les tableaux avec `allow_pickle=False`.
-- **Statut de retour et validation :** après avoir écrit `output.pixels` et l’éventuel `output.alpha`, imprimez sur la sortie standard :
+| Champ | Description |
+| --- | --- |
+| `name`, `label` | Identifiant et nom |
+| `type` | `number` et `integer` sont des curseurs, `boolean` un interrupteur, `string` un champ de texte |
+| `default` | Valeur par défaut |
+| `minimum`, `maximum` | Les deux extrémités du curseur. Obligatoires |
+| `step` | Taille d’un cran du curseur. Facultatif. Les extrémités et la valeur par défaut doivent en être des multiples |
+| `choices` | Les valeurs possibles. Le réglage devient un menu déroulant |
+
+Un nom peut être un texte, ou un texte par langue :
 
 ```json
-{"protocol":"image/1","status":"ok","alpha":true}
+"label": {"zh-CN": "档数", "en": "Stops", "fr": "Diaphragmes"}
 ```
 
-L’hôte contrôle dimensions, type `float32`, valeurs finies, bornes alpha ainsi que le comportement alpha/géométrique déclaré avant d’accepter le résultat. Annulation et délai dépassé arrêtent le sous-processus et nettoient les fichiers temporaires.
+## Traiter une photo
 
-## Données auxiliaires, cache et évaluation par zones
+Les trois arguments de `process(pixels, params, info)` :
 
-### Données auxiliaires en lecture seule
+- `pixels` : tableau `float32` hauteur × largeur × 3, en sRGB linéaire. Les valeurs peuvent dépasser 1.
+- `params` : les valeurs des paramètres.
+- `info` : `node_id` est l’outil ; `size` la largeur et la hauteur de ce calcul ; `reference_size` la largeur et la hauteur d’origine de la photo ; `proxy` indique un aperçu réduit ; `alpha` est la transparence, ou `None`.
 
-L’hôte fournit des résolveurs `AuxiliaryResolver` via le paramètre `auxiliaries` à l’enregistrement, délivrant des tableaux `float32` en lecture seule dotés de type, capacité, version sémantique, identité stable et dimensions de référence :
+Renvoyez un tableau de la même taille.
 
-| Type auxiliaire | Forme et sémantique |
-| --- | --- |
-| `mask-f32` | Poids `H×W` dans `0–1` aux dimensions de l’entrée |
-| `faces-2d` | Coordonnées normalisées `visages × points × 2` |
+À retenir :
 
-Les résolveurs gèrent les baux et la comptabilité mémoire, et inscrivent les identités de modèles ou ressources dans les dépendances d’exécution. Utilisez `cache: "never"` lorsque les données auxiliaires dépendent d’un état externe mouvant.
+- **Adaptez les rayons.** Avec `supports_proxy: true`, l’aperçu reçoit une photo réduite. Multipliez les valeurs en pixels, comme un rayon de flou, par `info["size"][0] / info["reference_size"][0]` pour que l’aperçu corresponde à l’export.
+- **Chargez les modèles en tête de module.** Le processus est gardé et réutilisé : ils ne sont chargés qu’une fois. Il se termine après 30 secondes sans usage.
+- **N’écrivez pas dans le dossier du plug-in.** Si un fichier change, OPS considère le plug-in comme modifié et le désactive jusqu’à sa réinstallation. Utilisez le dossier temporaire du système.
+- **Levez une exception en cas d’erreur.** L’utilisateur voit le nom du plug-in et la dernière ligne de l’exception. Il ne voit pas ce que vous affichez avec `print`.
+- **Placez les bibliothèques tierces dans `lib/`.** Seuls la bibliothèque standard de Python 3.13 (sans tkinter) et NumPy sont fournis. Le dossier du plug-in et son `lib/` sont tous deux importables.
 
-### Stratégies de cache et outils régionaux
+## Pendant le déplacement d’un curseur
 
-- **Stratégies de réutilisation :** `deterministic` et `seeded` réutilisent les résultats entre requêtes tant que l’entrée, les paramètres, les empreintes, les ressources, les données auxiliaires et l’état externe coïncident ; `never` désactive la réutilisation inter-requêtes pour le nœud et ses descendants en imposant l’entrée complète (le canevas auto conserve l’image affichée lors du zoom et du déplacement).
-- **Évaluation par zones :** `ToolDefinition` expose `output_size`, `region_input`, `execute_region` et l’optionnel `region_memory` pour ne calculer que la zone visible du canevas au zoom (illustré par `region_input` et `execute_region` de `src.core.tools.filter`). Les opérateurs non locaux continuent d’évaluer le domaine complet avant découpe.
+Quand on déplace un autre curseur, l’image n’attend pas le plug-in. OPS retient par combien le plug-in a multiplié chaque pixel la dernière fois, l’applique à la nouvelle image et laisse le plug-in rattraper son retard en arrière-plan. Le vrai résultat le remplace au relâchement.
 
-> **Compatibilité :** Les anciens plug-ins de manifeste `1.0` et contrat `3.4.0` restent pris en charge via l’adaptateur PNG sRGB8 existant avec audit, validation des sorties et nettoyage des processus.
+Quand on déplace un curseur du plug-in lui-même, si celui-ci est lent et déclare `supports_proxy: true`, OPS le fait travailler sur une photo encore plus petite, puis à la taille normale au relâchement.
 
-Des exemples complets figurent dans [resources/image_plugins/org.openpicturestudio.examples](../resources/image_plugins/org.openpicturestudio.examples) (exposition déterministe, grain à graine fixe et grain aléatoire non mis en cache).
+## Changer la transparence ou la taille
+
+Par défaut, la transparence et la taille ne doivent pas changer. Pour les modifier, déclarez `image` dans l’outil :
+
+- `"image": {"alpha": "transform"}` : renvoyez `(pixels, alpha)`, où `alpha` est un tableau hauteur × largeur aux valeurs entre 0 et 1.
+- `"image": {"geometry": "resize"}` avec `"output_size": [largeur, hauteur]` : renvoyez une photo de cette taille.
+
+## Fournir son propre programme
+
+Pour un autre langage ou de grosses dépendances, placez un programme dans le plug-in et déclarez `"runtime": "subprocess_executable"` et `"contract_version": "image/1"`. OPS le lance une fois par calcul.
+
+Le programme lit du JSON sur l’entrée standard :
+
+```json
+{
+  "protocol": "image/1",
+  "node_id": "brighten",
+  "params": {"stops": 0.5},
+  "input": {"pixels": "…/input.npy", "alpha": null, "size": [1600, 1067], "reference_size": [6048, 4032], "proxy": true},
+  "output": {"pixels": "…/output.npy", "alpha": "…/output-alpha.npy", "size": [1600, 1067]}
+}
+```
+
+La photo est un fichier NPY `float32`. Écrivez le résultat dans `output.pixels`, puis ceci sur la sortie standard :
+
+```json
+{"protocol": "image/1", "status": "ok", "alpha": false}
+```
+
+Mettez `alpha` à `true` si vous avez écrit le fichier de transparence. En cas d’erreur, terminez avec un code différent de 0 et écrivez la raison sur la sortie d’erreur ; l’utilisateur en voit la dernière ligne.
+
+En cas d’annulation ou de dépassement du temps, OPS arrête le programme et tous ceux qu’il a lancés.
+
+Un script Python peut aussi utiliser `image/1`, mais il redémarre à chaque calcul et reste plus lent qu’une fonction.
+
+## Versions
+
+- Une photo retient la version qu’elle utilise. Après une mise à jour, les anciennes photos gardent l’ancienne version et le même rendu. Réinitialisez l’étape sur une photo pour passer à la nouvelle version.
+- L’ancienne et la nouvelle version peuvent être installées ensemble. Le menu « Plus » permet de revenir à une ancienne version ou d’en désinstaller une.
+- Si une photo demande une version absente, OPS indique le plug-in et la version, et garde les paramètres. Réinstallez cette version ou retirez l’étape pour continuer.
+
+## Limites
+
+- Un paquet contient au plus 2 Go et 10 000 fichiers, sans liens.
+- Les étapes de plug-in passent après le recadrage et avant les filtres.
+- Il n’y a pas de boutique de plug-ins, et ils ne se mettent pas à jour tout seuls.
 
 ## Documentation associée
 

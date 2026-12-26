@@ -3,28 +3,36 @@
   "runtime": "subprocess_python",
   "plugin_id": "org.openpicturestudio.examples",
   "version": "2.0.0",
+  "name": {"zh-CN": "OPS 示例插件", "en": "OPS Example Plugins", "fr": "Exemples de plug-ins OPS"},
   "entrypoint": "plugin.py",
   "declared_nodes": [
     {
       "node_id": "exposure",
+      "label": {"zh-CN": "示例：曝光", "en": "Example: Exposure", "fr": "Exemple : exposition"},
       "contract_version": "image/2",
-      "params_version": 1,
       "supports_proxy": true,
-      "parameters": [{"name": "stops", "type": "number", "default": 0.0, "minimum": -4, "maximum": 4}]
+      "parameters": [
+        {"name": "stops", "label": {"zh-CN": "曝光量", "en": "Exposure", "fr": "Exposition"}, "type": "number", "default": 0.0, "minimum": -4, "maximum": 4, "step": 0.05}
+      ]
     },
     {
       "node_id": "grain",
+      "label": {"zh-CN": "示例：颗粒", "en": "Example: Grain", "fr": "Exemple : grain"},
       "contract_version": "image/2",
-      "params_version": 1,
       "cache": "seeded",
-      "parameters": [{"name": "amount", "type": "number", "default": 0.01, "minimum": 0, "maximum": 0.1}, {"name": "seed", "type": "integer", "default": 1, "minimum": 0, "maximum": 4294967295}]
+      "parameters": [
+        {"name": "amount", "label": {"zh-CN": "强度", "en": "Amount", "fr": "Quantité"}, "type": "number", "default": 0.01, "minimum": 0, "maximum": 0.1},
+        {"name": "seed", "label": {"zh-CN": "随机种子", "en": "Seed", "fr": "Graine"}, "type": "integer", "default": 1, "minimum": 0, "maximum": 9999}
+      ]
     },
     {
       "node_id": "random_grain",
+      "label": {"zh-CN": "示例：每次不同的颗粒", "en": "Example: Random Grain", "fr": "Exemple : grain aléatoire"},
       "contract_version": "image/2",
-      "params_version": 1,
       "cache": "never",
-      "parameters": [{"name": "amount", "type": "number", "default": 0.01, "minimum": 0, "maximum": 0.1}]
+      "parameters": [
+        {"name": "amount", "label": {"zh-CN": "强度", "en": "Amount", "fr": "Quantité"}, "type": "number", "default": 0.01, "minimum": 0, "maximum": 0.1}
+      ]
     }
   ]
 }

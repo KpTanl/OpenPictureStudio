@@ -13,7 +13,7 @@ flowchart TD
     UI["PySide6 Desktop UI (src/ui)"] --> APP["Application Services (src/application)"]
     APP --> CORE["Core Engine and Project Model (src/core)"]
     APP --> GPU["wgpu / D3D12 General GPU (full-frame & strips)"]
-    APP --> AI["Optional DirectML Inference · Trusted image/1 Plugins"]
+    APP --> AI["Optional DirectML Inference · Image Plugins"]
     CORE --> CPU["Rust / Rayon / AVX2 Native CPU (native/ops_accel)"]
     CORE --> PY["Python / NumPy Fallback Path"]
 ```
@@ -63,7 +63,7 @@ GPU acceleration spans two coordinated paths: **built-in wgpu / D3D12 image comp
 | Portrait beauty (grouped patches by influence bounds) | Supported | Supported | GPU; disjoint face groups compose independently |
 | Classic denoise (process version 3) | Supported | Supported | GPU if startup self-check matches CPU; otherwise logs, notifies once, and falls back to CPU |
 | AI denoise, AI enhancement, cutout & ID photo | Supported (requires the DirectML runtime) | Not supported | Checked against CPU results on first use, then GPU; CPU when the runtime is missing, results differ, or strips are needed |
-| Trusted `image/1` image plugins | — | — | Executed in CPU subprocesses per contract |
+| Image plugins | — | — | Run on the CPU in a separate process; while a slider is dragged, the GPU applies the plugin’s last effect to the new picture |
 
 > **Note:** At startup, only core source, color, and display shaders compile eagerly; remaining shaders compile sequentially on a background thread or on demand. Qualification results are cached by adapter, driver, shader compiler, app version, and native revision to speed up subsequent launches. CPU renders initial frames until the GPU is ready, then upgrades idle views automatically.
 
@@ -97,7 +97,7 @@ Release builds target portable x86_64 so processors without AVX2 remain fully su
 | **Workflow Engine** | Non-destructive graph scheduling, checkpoints, priority queues, cancellation, and region evaluation |
 | **Project Model** | Edit state, undo/redo history, pinned tool/resource versions, and `.opsproj` persistence |
 
-Built-in tools and trusted plugins share one runtime contract. Zoomed-in auto previews request only visible viewport regions, letting region-aware tools compute locally while nonlocal operators evaluate full reference domains before slicing the requested region.
+Built-in tools and installed plugins share one runtime contract. Zoomed-in auto previews request only visible viewport regions, letting region-aware tools compute locally while nonlocal operators evaluate full reference domains before slicing the requested region.
 
 Key contracts: [Tools](../src/core/contracts/tools.py) · [Workflow](../src/core/contracts/workflow.py) · [Executor](../src/core/workflow/executor.py) · [Project Model](../src/core/project) · [Built-in Tool Modules](../src/application/tool_modules.py)
 

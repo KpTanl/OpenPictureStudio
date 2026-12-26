@@ -11,6 +11,7 @@ from ...utils.app_info import APP_NAME
 from ...application.photo_batch import BATCH_SYNC_FIELDS
 from ...core.tools.color import COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS
 from ..base_window import BaseDialog
+from ..edit_descriptions import error_text
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_spin_box import AppleSpinBox
@@ -394,7 +395,7 @@ class PhotoBatchDialog(BaseDialog):
         for index, item in enumerate(result["items"]):
             error = item["error"]
             if error:
-                reason = self._tr(error["message_key"], **error.get("details", {}))
+                reason = error_text(error, self._tr)
             else:
                 notes = [self._tr(key) for key in item.get("warnings", ())] + skipped_rows(item.get("limits", ()), self._tr)
                 if item.get("blocked"):

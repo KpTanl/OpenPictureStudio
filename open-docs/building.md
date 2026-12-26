@@ -70,5 +70,5 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ## 相关文档
 
 - [架构与原生加速](architecture.md)
-- [图像插件接口](image-plugins.md)
+- [图像插件](image-plugins.md)
 - [许可证与第三方组件](licensing.md)

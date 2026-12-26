@@ -340,7 +340,7 @@ Depuis 0.17.0, l’interface a migré vers PySide6 et l’installateur n’est p
 | [Services IA et confidentialité](open-docs/ai-services.fr.md) | Connexions, modèles, modes de l’assistant, envoi photo et stockage local |
 | [Développement et compilation](open-docs/building.fr.md) | Sources, module natif, installateur Windows et CI |
 | [Architecture et accélération native](open-docs/architecture.fr.md) | Couches, routage GPU, traitement par bandes et compatibilité CPU |
-| [Plug-ins d’image](open-docs/image-plugins.fr.md) | Enregistrement de confiance, protocole `image/1`, données auxiliaires et exemples |
+| [Plug-ins d’image](open-docs/image-plugins.fr.md) | Écrire, empaqueter et installer un plug-in |
 | [Configuration requise et performances](open-docs/performance.fr.md) | Matériel recommandé, limites VRAM/RAM, mesures et réglages de cache |
 | [Feuille de route](open-docs/roadmap.fr.md) | Vision produit, étapes d’évolution et chantiers techniques |
 | [Licences et composants tiers](open-docs/licensing.fr.md) | MIT, PySide6/Qt LGPLv3, modèles et sources correspondantes |

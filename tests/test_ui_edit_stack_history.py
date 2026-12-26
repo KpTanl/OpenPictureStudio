@@ -256,7 +256,7 @@ def test_tool_sidebar_hosts_the_edit_stack_below_the_panels(theme, language):
 def test_descriptions_take_names_and_formats_from_the_tool_panels(language):
     tr = language.translate
     assert stage_title("color_adjust", tr) == "调色实验室" and stage_title("crop", tr) == "裁切"
-    assert stage_title("plugin.unknown", tr) == "plugin.unknown"
+    assert stage_title("unknown", tr) == "unknown" and stage_title("someone.plugin.tool", tr) == "someone.plugin"
     assert parameter_name("color_adjust", "shadows", tr) == "阴影"
     assert parameter_name("color_adjust", "color_mixer", tr) == "色彩混合"
     assert parameter_name("beauty", "skin_smooth", tr) == language.translate("beauty.skin.smooth")

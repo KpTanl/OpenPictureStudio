@@ -49,6 +49,7 @@ from ..core.contracts.result import memory_error_key
 from ..application.studio_preview_queue import StudioPreviewContext, StudioPreviewQueue, StudioPreviewRequest
 from ..application.studio_detail import needs_detail
 from ..application.color_initialization import can_migrate_legacy_look, migrate_legacy_look
+from ..core.contracts.image_plugins import is_plugin_tool
 from ..core.contracts.preview import PreviewTarget
 from ..core.contracts import WorkflowGraph
 from ..application.edit_sessions import EditSessionService, EditSession, STAGE_SPECS as _STAGE_SPECS
@@ -57,7 +58,7 @@ from ..application.plugin_preview import has_plugins
 from ..application.workflow_mapping import workflow_before
 from ..core.contracts.image_display import (DEFAULT_NON_RAW_DISPLAY_MODE, DEFAULT_RAW_DISPLAY_MODE, PreviewDisplaySpec,
                                             NonRawDisplayMode, RawDisplayMode)
-from .edit_descriptions import changes_summary, stage_title, step_text
+from .edit_descriptions import changes_summary, error_text, stage_title, step_text
 from .panels.ai_assistant_panel import AIAssistantPanel
 from .widgets.action_button import plain_action_text
 from .widgets.edit_stack import StackRow
@@ -68,7 +69,9 @@ from .widgets.side_dock import SideDock
 from .window_layout import WindowLayout, set_splitter_width, sidebar_width, window_layout
 from .image_viewer import DisplaySnapshot, ImageViewer
 from .panels import BaseToolPanel
-from .panels.registry import create_tool_panel, PANEL_TYPES, TOOL_ENTRIES, resolve_tool_id, tool_entry_for
+from .panels.registry import (PLUGIN_ENTRY, create_tool_panel, PANEL_TYPES, resolve_tool_id,
+                              tool_entries, tool_entry_for)
+from .panels.plugin_panel import plugin_panels
 from .services import ApplyService
 from .services.filter_controller import FILTER_APPLY
 from .services.studio_mask_controller import StudioMaskController
@@ -308,7 +311,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._action_state = StudioActionState()
         self._init_ui()
         self.tool_rail.set_entries(tuple((entry.entry_id, entry.icon, self._tr(entry.title_key, entry.title_default))
-                                         for entry in TOOL_ENTRIES))
+                                         for entry in tool_entries()))
         self._refresh_tool_navigation()
         self._retranslate_history()
 
@@ -406,7 +409,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._notice_load.action_triggered.connect(self._retry_image_load)
         self._notice_source = NoticeBar("info", parent=self._notices)
         self._notice_read_only = NoticeBar("warning", parent=self._notices)
-        self._notice_read_only.action_triggered.connect(self.projects.recheck_tools)
+        self._notice_read_only.action_triggered.connect(self._on_read_only_action)
         self._notice_resources = NoticeBar("warning", parent=self._notices)
         self._notice_resources.action_triggered.connect(
             lambda: self.resource_management_requested.emit(self._active_tool_id))
@@ -856,7 +859,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return ""
         error = self._load_error
         if getattr(error, "message_key", None):
-            return self._tr(error.message_key, self._tr(
+            return error_text(error, self._tr, self._tr(
                 "studio.project_failed", "Project operation failed. Check the source and destination."
             ))
         return self._tr("studio.load_failed", "OPS initialization failed")
@@ -1108,7 +1111,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self.tool_sidebar.set_variants(
             tuple((tool_id, self._tr(key, default)) for tool_id, key, default in entry.tools
                   if tool_id in available),
-            self._active_tool_id)
+            self._active_tool_id, menu=entry.entry_id == PLUGIN_ENTRY)
 
     def _activate_tool_panel(self, tool_id: str, force_reload: bool = False) -> None:
         # 进入工具时总是从调整开始
@@ -1117,6 +1120,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return
         if not self._current_path:
             return
+        self._refresh_plugin_panels()
         spec = self.core.source_preview(self.session.core_id)
         self._awaiting_full_source = spec.half_size and not self.core.tools.supports_tool_proxy(tool_id)
         if self._awaiting_full_source:
@@ -1173,9 +1177,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                 not created and (force_reload or self._panel_sessions.get(tool_id) is not self.session)
             ))
             self._panel_sessions[tool_id] = self.session
-            panel.restore_params(self._params_for_tool(tool_id))
-            if tool_id == "beauty":
-                self._configure_beauty_panel(panel)
+            self._restore_panel(panel)
             if tool_id == "color_adjust":
                 self.masks.restore_ui(panel)
         finally:
@@ -1486,11 +1488,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             self._show_core_error(result)
             return
         self.session.refresh()
-        panel = self._tool_panels.pop(tool_id, None)
-        if panel is not None:
-            panel.cleanup()
-            self.tool_sidebar.remove_panel(tool_id)
-            panel.deleteLater()
+        self._discard_panel(tool_id)
         self._active_tool_id = "ai_enhance"
         self._sync_panels_from_session()
         self._activate_tool_panel("ai_enhance")
@@ -1607,10 +1605,25 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                     workflow.workflow_hash(), self._active_tool_id, settings_identity)
         return identity, ResourceContext(workflow, requests)
 
+    def _refresh_plugin_panels(self):
+        """插件工具的名称和面板按照片上那一步的版本，照片没用过时按现在的版本；版本变了的面板丢掉，用到时重建。"""
+        PANEL_TYPES.set_plugins(plugin_panels(self.core.plugins, self.session.plugin_references if self.session else {}))
+        for tool_id, panel in tuple(self._tool_panels.items()):
+            if is_plugin_tool(tool_id) and PANEL_TYPES.get(tool_id) is not type(panel):
+                self._discard_panel(tool_id)
+
+    def _discard_panel(self, tool_id):
+        panel = self._tool_panels.pop(tool_id, None)
+        if panel is not None:
+            panel.cleanup()
+            self.tool_sidebar.remove_panel(tool_id)
+            panel.deleteLater()
+
     def _refresh_tool_navigation(self):
+        self._refresh_plugin_panels()
         enabled = {entry["tool_id"] for entry in self.core.list_tools() if entry["enabled"]}
         self._entry_tools = {entry.entry_id: tuple(tool_id for tool_id in entry.tool_ids if tool_id in enabled)
-                             for entry in TOOL_ENTRIES}
+                             for entry in tool_entries()}
         self.tool_rail.set_available(entry_id for entry_id, tools in self._entry_tools.items() if tools)
         if self._active_tool_id not in enabled:
             self._active_tool_id = "color_adjust"
@@ -1690,13 +1703,17 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         if self.session is not None:
             self.session.refresh_availability()
             self._sync_panels_from_session()
-            if not self.session.read_only and self.core.tools.check_enabled(self._active_tool_id).success:
-                self._activate_tool_panel(self._active_tool_id)
-            else:
-                self.viewer.set_overlay(None)
-                self.tool_sidebar.hide()
-                self._schedule_pipeline_render()
+            self._show_active_tool()
         self._update_actions_state()
+
+    def _show_active_tool(self):
+        """当前工具能用时打开它的面板，照片只能看或工具停用了就收起来。"""
+        if not self.session.read_only and self.core.tools.check_enabled(self._active_tool_id).success:
+            self._activate_tool_panel(self._active_tool_id)
+        else:
+            self.viewer.set_overlay(None)
+            self.tool_sidebar.hide()
+            self._schedule_pipeline_render()
 
     def _parameters_ready(self):
         return not any(panel.parameters_pending and panel.image_path == self._current_path
@@ -1999,7 +2016,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             if error is not None:
                 self._canvas_failed_generation = request.generation
                 self._publish_canvas_state(replace(self._canvas_preview_state, kind="failed"))
-                self._toast(self._error_text(error, self._tr(
+                self._toast(error_text(error, self._tr, self._tr(
                     "studio.render_failed", "Unable to render changes. Check tool settings and try again.")), 5000)
                 if request.sampling_request is not None:
                     self._end_sampling()
@@ -2595,10 +2612,14 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             return
         self.stop_preview()
         self.assistant_panel.invalidate()
+        read_only = self.session is not None and self.session.read_only
         if self.session and move(self.session):
             self._sync_panels_from_session()
             self._persist_draft()
-            self._schedule_pipeline_render()
+            if self.session.read_only != read_only:  # 去掉过缺的插件，撤销和重做会在能编辑和只能看之间来回
+                self._show_active_tool()
+            else:
+                self._schedule_pipeline_render()
         self._update_actions_state()
 
     def reset_current_tool(self) -> None:
@@ -2643,6 +2664,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         """Push the session's stage params back into the panel UIs after undo/redo."""
         if not self.session or self.session.read_only:
             return
+        self._refresh_plugin_panels()
+        if is_plugin_tool(self._active_tool_id) and self._active_tool_id not in self._tool_panels and self.adjusting:
+            self._activate_tool_panel(self._active_tool_id)
         for tool_id, panel in tuple(self._tool_panels.items()):
             if panel.image_path != self._current_path:
                 continue
@@ -2650,14 +2674,21 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             try:
                 if tool_id == "color_adjust":
                     self._configure_color_panel(panel)
-                panel.restore_params(self._params_for_tool(tool_id))
-                if tool_id == "beauty":
-                    self._configure_beauty_panel(panel)
+                self._restore_panel(panel)
             finally:
                 self._restoring = False
             if hasattr(panel, "mask_ui_state"):
                 self.masks.save_ui(panel)
         self._refresh_modified_tools()
+
+    def _restore_panel(self, panel) -> None:
+        """把会话里这一步的参数回填到面板。"""
+        tool_id = panel.TOOL_ID
+        panel.restore_params(self._params_for_tool(tool_id))
+        if tool_id == "beauty":
+            self._configure_beauty_panel(panel)
+        elif is_plugin_tool(tool_id):
+            panel.set_used(self.session.stage_params(tool_id) is not None)
 
     def _tool_defaults(self, tool_id: str) -> dict:
         """工具还没有进入本次编辑时面板上的参数。"""
@@ -2702,9 +2733,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _persist_draft(self, *, edit_group=None, commit_stamp=None, label=None) -> CoreResult[tuple[str, int, int]]:
         synchronized_state, self._waiting_edit = None, None
-        if self.session and self.session.read_only:
-            return CoreResult.ok()
-        if self.session:
+        if self.session and not self.session.read_only:
             tool_generation = self.core.tools.generation
             stamp = commit_stamp if commit_stamp is not None else self.masks.commit_stamp
             synced = self.session.sync(label or self._active_tool_id, edit_group=edit_group,
@@ -2737,7 +2766,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
 
     def _refresh_modified_tools(self) -> None:
         modified = self.modified_tools()
-        self.tool_rail.set_modified(entry.entry_id for entry in TOOL_ENTRIES if modified & set(entry.tool_ids))
+        self.tool_rail.set_modified(entry.entry_id for entry in tool_entries() if modified & set(entry.tool_ids))
 
     # ------------------------------------------------------------------
     # 编辑栈与历史：都是会话状态的投影
@@ -2882,6 +2911,18 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
             compare_hint="" if compare_tip == "studio.compare_tip" else self._tr(compare_tip),
         ))
 
+    def _on_read_only_action(self) -> None:
+        if not self.session.missing_plugins():
+            self.projects.recheck_tools()
+            return
+        self.stop_preview()
+        removed = self.session.remove_missing_plugins()
+        if not removed.success:
+            self._show_core_error(removed)
+            return
+        self._persist_draft()
+        self.refresh_tool_availability()
+
     def _own_resource_gap(self, issue) -> bool:
         """这条问题是不是当前正在编辑的工具自己缺资源：这种情况由它的面板说明，不占顶部的提示条。"""
         return (self.adjusting and self._active_tool_id in self._tool_panels
@@ -2898,17 +2939,21 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
                          self._tr("studio.full_source_loading") if self._awaiting_full_source else "")
         def described(items):
             return "\n".join(
-                self._tr(issue["message_key"], self._tr("studio.unsupported_workflow"))
+                error_text(issue, self._tr, self._tr("studio.unsupported_workflow"))
                 + (" (" + str(issue.get("details", {}).get("tool_id")) + ")"
                    if issue.get("details", {}).get("tool_id") else "")
                 for issue in items)
 
         issues = described(session.issues) if session is not None else ""
-        read_only_text = ""
-        if read_only:
+        read_only_text, missing = "", session.missing_plugins() if read_only else ()
+        if missing:
+            read_only_text = self._tr("plugins.missing", names=self._tr("history.joiner").join(
+                f"{stage_title(tool_id, self._tr)} {version}" for tool_id, version in missing))
+        elif read_only:
             status_key = "studio.project_read_only" if session.has_history_image else "studio.history_empty"
             read_only_text = "\n".join(text for text in (self._tr(status_key), issues) if text)
-        self._set_notice(self._notice_read_only, read_only_text, "studio.tools_recheck")
+        self._set_notice(self._notice_read_only, read_only_text,
+                         "plugins.remove_step" if missing else "studio.tools_recheck")
         resources_text = ""
         if session is not None and not read_only:
             resources_text = described(issue for issue in session.issues if not self._own_resource_gap(issue))
@@ -3197,15 +3242,9 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         self._show_canvas_image(frame)
         self._update_actions_state()
 
-    def _error_text(self, error, default):
-        """错误的文案；插件出错时写明是哪个工具、插件报的是什么。"""
-        details = error.details or {}
-        name = stage_title(details["tool_id"], self._tr) if details.get("tool_id") else ""
-        return self._tr(error.message_key, default, name=name, message=details.get("message", ""))
-
     def _show_core_error(self, result):
         if not result.success:
-            show_error(self, self._tr("studio.error_title", "Editing failed"), self._error_text(result.error, self._tr(
+            show_error(self, self._tr("studio.error_title", "Editing failed"), error_text(result.error, self._tr, self._tr(
                 "studio.project_failed", "Project operation failed. Check the source and destination.")))
 
     def retranslate_ui(self) -> None:
@@ -3213,7 +3252,7 @@ class StudioWorkspace(QWidget, ThemedI18nMixin):
         for panel in self._tool_panels.values():
             if hasattr(panel, "enhancement_upgrade_button"):
                 panel.enhancement_upgrade_button.setText(self._tr("enhance.upgrade"))
-        for entry in TOOL_ENTRIES:
+        for entry in tool_entries():
             self.tool_rail.set_entry_text(entry.entry_id, self._tr(entry.title_key, entry.title_default))
         self.info_sidebar.retranslate_ui()
         self.tool_sidebar.retranslate_ui()

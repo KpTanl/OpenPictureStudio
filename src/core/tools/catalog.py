@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Callable
 
+from ..contracts.image_plugins import is_plugin_tool
 from ..contracts.result import CoreResult, ErrorCode
 from ..contracts.tools import ToolDescriptor, ToolReference
 from ..contracts.tool_resources import RequiredResource, ResourceFeature
@@ -168,6 +169,9 @@ class ToolCatalog:
         definition = self._definitions.get(reference)
         if definition is not None:
             return CoreResult.ok(definition)
+        if is_plugin_tool(reference.tool_id):
+            return CoreResult.fail(ErrorCode.TOOL_MISSING, "error.plugin.not_installed", details={
+                "tool_id": reference.tool_id, "version": reference.implementation_version})
         code = (ErrorCode.TOOL_INCOMPATIBLE if any(item.tool_id == reference.tool_id
                 for item in self._definitions) else ErrorCode.TOOL_MISSING)
         return CoreResult.fail(code, "error.tool.incompatible" if code == ErrorCode.TOOL_INCOMPATIBLE

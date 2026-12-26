@@ -935,7 +935,9 @@ class CoreAPI:
     # ------------------------------------------------------------------
     @synchronized
     def edit_workflow(self, session_id, workflow, *, label="adjust", edit_group: str | None = None,
-                      expected_version=None, expected_tools=None, expected_source=None, cancellation=None):
+                      expected_version=None, expected_tools=None, expected_source=None, cancellation=None,
+                      restoring=False):
+        """restoring：恢复上次的草稿。用到的工具没有装或停用了也照样记下，照片只能看，等工具回来。"""
         if session_id in self._relocation_owners:
             return CoreResult.fail(ErrorCode.CANCELLED, "library.busy")
         if session_id in self._sessions and not self.source_access_guard(self._sessions[session_id].active_source.path):
@@ -943,7 +945,7 @@ class CoreAPI:
         if edit_group is not None and (not isinstance(edit_group, str) or not edit_group):
             return CoreResult.fail(ErrorCode.PARAMETER_INVALID, "error.workflow.params")
         checked = self.tools.validate(workflow, allow_model_gaps=True)
-        if not checked.success:
+        if not checked.success and not (restoring and checked.error.code in (ErrorCode.TOOL_MISSING, ErrorCode.TOOL_DISABLED)):
             return checked
         session = self._sessions.get(session_id)
         if session is None:
@@ -952,7 +954,8 @@ class CoreAPI:
         if not current.success:
             from ..core.tools.enhancement import model_gaps_editable
             inspected = self.project_capabilities(session_id, verify_resources=False)
-            if not inspected.success or not model_gaps_editable(session.draft_workflow, inspected.data["issues"]):
+            if not inspected.success or not (model_gaps_editable(session.draft_workflow, inspected.data["issues"])
+                    or all(issue["message_key"] == "error.plugin.not_installed" for issue in inspected.data["issues"])):
                 return current
         with cancellation.publication() if cancellation is not None else nullcontext(True) as active:
             if (not active or expected_version is not None and session.state_version != expected_version

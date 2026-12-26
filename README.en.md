@@ -340,7 +340,7 @@ Starting with 0.17.0, the UI migrated from PyQt6 to PySide6, and installers are 
 | [AI Services and Privacy](open-docs/ai-services.en.md) | Connection and model setup, assistant modes, photo sending rules, and local storage |
 | [Development and Building](open-docs/building.en.md) | Running from source, native module, Windows installer, and CI |
 | [Architecture and Native Acceleration](open-docs/architecture.en.md) | Layers, GPU routing & capability matrix, strip rendering, and CPU compatibility |
-| [Image Plugins](open-docs/image-plugins.en.md) | Trusted plugin registration, `image/1` protocol, auxiliary data, and examples |
+| [Image Plugins](open-docs/image-plugins.en.md) | Writing, packaging and installing a plugin |
 | [System Requirements and Performance](open-docs/performance.en.md) | Hardware specs, VRAM/RAM scaling limits, measured benchmarks, and cache settings |
 | [Roadmap](open-docs/roadmap.en.md) | Product vision, development stages, and engineering tracks |
 | [Licensing and Third-Party Components](open-docs/licensing.en.md) | MIT, PySide6/Qt LGPLv3, models, and corresponding sources |

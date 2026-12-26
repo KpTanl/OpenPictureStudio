@@ -6,6 +6,11 @@ IMAGE_PLUGIN_RESOURCE = "image-plugin-api-1"
 EFFECT_TOOL = "plugin_effect"  # 拖动时代替插件步骤的那一步（application/plugin_effects.py）
 
 
+def is_plugin_tool(tool_id):
+    """插件里的工具叫“发布者.插件.工具”，自带的工具名里没有点。"""
+    return "." in tool_id
+
+
 def plugin_digest(resources):
     """工具引用的资源里那个插件包的指纹；不是插件工具时为 None。"""
     return dict(resources).get(IMAGE_PLUGIN_RESOURCE)

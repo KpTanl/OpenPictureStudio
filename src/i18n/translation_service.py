@@ -59,6 +59,7 @@ class TranslationService:
         self._translations: Dict[str, Dict[str, str]] = {}
         self._observers: Set[Callable[[str], None]] = set()
         self._missing_keys_reported: Set[str] = set()
+        self._plugin_texts: Dict[str, object] = {}
 
         self._available_languages = self._discover_languages()
         self._fallback_language = self._resolve_language_code(fallback_language) or "en"
@@ -106,6 +107,10 @@ class TranslationService:
             self._translations[language_code] = {}
             return False
 
+    def add_plugin_texts(self, texts: Dict[str, object]) -> None:
+        """插件声明里的名称：{键: 一个字符串，或按语言写的 {"zh-CN": …}}。之后和自带文案一样用 translate 取。"""
+        self._plugin_texts.update(texts)
+
     def get_language(self) -> str:
         return self._current_language
 
@@ -135,6 +140,8 @@ class TranslationService:
         template = current_map.get(key)
         if template is None:
             template = fallback_map.get(key)
+        if template is None and key in self._plugin_texts:
+            return localized(self._plugin_texts[key])
 
         if template is None:
             if key not in self._missing_keys_reported:

@@ -13,7 +13,7 @@ flowchart TD
     UI["PySide6 桌面界面（src/ui）"] --> APP["Application 应用服务（src/application）"]
     APP --> CORE["Core 核心引擎与项目模型（src/core）"]
     APP --> GPU["wgpu / D3D12 通用 GPU（整幅与分条带）"]
-    APP --> AI["可选 DirectML 推理 · 受信 image/1 插件"]
+    APP --> AI["可选 DirectML 推理 · 图像插件"]
     CORE --> CPU["Rust / Rayon / AVX2 原生 CPU（native/ops_accel）"]
     CORE --> PY["Python / NumPy 兼容路径"]
 ```
@@ -63,7 +63,7 @@ flowchart LR
 | 人像美颜（按有效影响范围分组补丁） | 支持 | 支持 | GPU 执行；各组补丁互不干扰，避免无谓整图合成 |
 | 传统降噪（处理版本 3） | 支持 | 支持 | 启动自检与 CPU 一致时走 GPU；不一致则记录、提示一次并长期转用 CPU |
 | AI 降噪、AI 增强、抠图与证件照 | 支持（需 DirectML 运行环境） | 暂不支持 | 第一次使用时与 CPU 结果核对，一致后走 GPU；没有运行环境、核对不一致或需要分条时走 CPU |
-| 受信 `image/1` 图像插件 | — | — | 按协议由 CPU 子进程执行 |
+| 图像插件 | — | — | 在单独的进程里由 CPU 执行；拖动滑块时，插件上一次的效果由 GPU 乘到新画面上 |
 
 > **说明**：启动阶段仅预编译源输入、调色与显示等核心着色器，其余着色器在后台线程依次编译或按需即时编译；自检结果按显卡、驱动、编译后端、应用版本与原生修订存盘复用，显著缩短冷启动后显卡就绪时间。显卡就绪前先用 CPU 呈现画面，就绪且画布空闲时自动切换为 GPU 结果。
 
@@ -97,12 +97,12 @@ flowchart LR
 | **Workflow Engine** | 非破坏式节点图编排、依赖检查点、任务优先级、取消与区域求值 |
 | **Project Model** | 非破坏式编辑状态、历史撤销栈、资源版本固定与 `.opsproj` 持久化 |
 
-内置工具与受信第三方插件均接入同一工具描述与执行运行时。自动画布在放大查看时按物理像素请求可见区域，具备局部能力声明的工具按区域按需计算，需要完整域的算子则保持完整参考尺寸计算后再交付目标裁片。
+内置工具与安装的插件均接入同一工具描述与执行运行时。自动画布在放大查看时按物理像素请求可见区域，具备局部能力声明的工具按区域按需计算，需要完整域的算子则保持完整参考尺寸计算后再交付目标裁片。
 
 关键契约源码：[工具契约](../src/core/contracts/tools.py) · [工作流契约](../src/core/contracts/workflow.py) · [执行器](../src/core/workflow/executor.py) · [项目模型](../src/core/project) · [内置工具模块](../src/application/tool_modules.py)
 
 ## 相关文档
 
 - [系统要求与性能](performance.md)
-- [图像插件接口](image-plugins.md)
+- [图像插件](image-plugins.md)
 - [开发与构建](building.md)

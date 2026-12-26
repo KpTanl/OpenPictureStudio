@@ -1395,7 +1395,7 @@ def photo_batch_section(text) -> list[QWidget]:
         def __init__(self):
             self.values = {}
 
-        def value(self, key, default=None):
+        def value(self, key, default=None, type=None):
             return self.values.get(key, default)
 
         def setValue(self, key, value):

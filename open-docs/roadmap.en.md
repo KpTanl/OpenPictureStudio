@@ -20,7 +20,7 @@ OPS delivers a complete Windows desktop application (see individual [Release Not
 
 - **Viewing and non-destructive editing:** Standard formats and camera RAW decoding, rating/culling, linked comparison, non-destructive color grading and local masks, portrait retouching, edit history, group sync, and batch export.
 - **GPU & native acceleration:** General-purpose wgpu/D3D12 image compute with out-of-VRAM GPU strip rendering (color grading, local masks, crop/rotation, portrait beauty, and qualified classic denoise), Rust/Rayon/AVX2 CPU acceleration, and optional DirectML model inference.
-- **AI collaboration:** Multi-mode AI assistant with reference-image analysis, A/B candidate comparison, named style memory, and undoable history integration.
+- **AI collaboration:** Multi-mode AI assistant with reference-image analysis, A/B candidate comparison, named styles that can be applied to a group of photos, and undoable history integration.
 - **Extensibility:** Unified tool descriptors, workflow engine, `.opsproj` schema 4 project model, and installable image plugins.
 
 ## Four-Stage Product Evolution

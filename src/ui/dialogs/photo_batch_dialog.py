@@ -11,7 +11,7 @@ from ...utils.app_info import APP_NAME
 from ...application.photo_batch import BATCH_SYNC_FIELDS
 from ...core.tools.color import COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS
 from ..base_window import BaseDialog
-from ..edit_descriptions import error_text
+from ..edit_descriptions import error_text, parameter_name, value_text
 from ..widgets.apple_button import AppleButton, ApplePrimaryButton
 from ..widgets.apple_menu import AppleDropDown
 from ..widgets.apple_spin_box import AppleSpinBox
@@ -19,6 +19,7 @@ from ..widgets.assistant_transcript import lock_names, skipped_rows
 from ..widgets.color_sliders import WB_SLIDER_DEFS, TONE_SLIDER_DEFS, PRESENCE_SLIDER_DEFS
 from ..widgets.segmented_control import AppleSegmentedControl
 from ..widgets.setting_row import SettingRow
+from ..widgets.toggle_switch import ToggleSwitch
 
 _FIELD_LABELS = {spec.key: spec.label_key for spec in WB_SLIDER_DEFS + TONE_SLIDER_DEFS + PRESENCE_SLIDER_DEFS}
 
@@ -97,6 +98,9 @@ class PhotoBatchDialog(BaseDialog):
         self._strength.setValue(100)
         self._style_rows = {key: self._input_row("style", control) for key, control in (
             ("style", self._style), ("sample", self._sample), ("strength", self._strength))}
+        self._calibrate = ToggleSwitch(self)
+        self._calibrate.setChecked(self._settings.value("calibrate", False, type=bool))
+        self._style_rows["calibrate"] = self._input_row("style", self._calibrate)
         self._style.activated.connect(self._select_style)
         for operation, page in self._pages.items():
             layout.addWidget(page, 2 if operation == "sync" else 0)
@@ -147,6 +151,7 @@ class PhotoBatchDialog(BaseDialog):
         self._ev.textEdited.connect(self._input_changed)
         self._sample.activated.connect(self._input_changed)
         self._strength.valueChanged.connect(self._input_changed)
+        self._calibrate.toggled.connect(self._input_changed)
         self._operation.currentIndexChanged.connect(self._show_operation)
         self._select_style()
         self.refresh_styles()
@@ -253,7 +258,8 @@ class PhotoBatchDialog(BaseDialog):
     def _signature(self):
         operation = self._operation.currentData()
         inputs = {"sync": self._selected_fields, "exposure": self._ev.text,
-                  "style": lambda: (self._style.currentData(), self._sample.currentData(), self._strength.value())}[operation]()
+                  "style": lambda: (self._style.currentData(), self._sample.currentData(), self._strength.value(),
+                                    self._calibrate.isChecked())}[operation]()
         return operation, self._range.currentData(), inputs
 
     def _input_changed(self, *_):
@@ -299,12 +305,15 @@ class PhotoBatchDialog(BaseDialog):
         try:
             options = ({"fields": self._selected_fields(), "sample_snapshot": self._context["sample_snapshot"]}
                        if operation == "sync" else {"delta_ev": float(self._ev.text())} if operation == "exposure" else
-                       {"style": self._chosen_style(), "sample_id": self._sample.currentData(), "strength": self._strength.value()})
+                       {"style": self._chosen_style(), "sample_id": self._sample.currentData(), "strength": self._strength.value(),
+                        "calibrate": self._calibrate.isChecked()})
             self._batch = self._runner.service.create(self._context["scope"], operation,
                                                       range_kind=self._range.currentData(), **options)
             self._prepared_signature = self._signature()
             if operation == "sync":
                 self._settings.setValue("fields", list(self._selected_fields()))
+            elif operation == "style":
+                self._settings.setValue("calibrate", self._calibrate.isChecked())
             self._runner.start(self._batch, action="check")
             self._refresh()
         except ValueError as error:
@@ -397,13 +406,20 @@ class PhotoBatchDialog(BaseDialog):
             if error:
                 reason = error_text(error, self._tr)
             else:
-                notes = [self._tr(key) for key in item.get("warnings", ())] + skipped_rows(item.get("limits", ()), self._tr)
+                notes = [parameter_name("color_adjust", name, self._tr) + " " + value_text("color_adjust", name, value)
+                         for name, value in item.get("calibration", {}).items()]
+                unmatched = item.get("unmatched", {})
+                for problem in dict.fromkeys(unmatched.values()):
+                    names = [name for name, key in unmatched.items() if key == problem]
+                    notes.append(self._tr("batch.unmatched", items=lock_names(names, self._tr), reason=self._tr(problem)))
+                notes += [self._tr(key) for key in item.get("warnings", ())] + skipped_rows(item.get("limits", ()), self._tr)
                 if item.get("blocked"):
                     notes.append(self._tr("assistant.lock.blocked", items=lock_names(item["blocked"], self._tr)))
                 reason = " · ".join(notes)
             row = QTreeWidgetItem(self._results, [f"{index + 1}. {item['name']}",
                 self._tr("batch.status." + item["status"]), self._tr("batch.history." + item["history"]), reason])
             row.setToolTip(0, paths[index])
+            row.setToolTip(3, reason)
         if self._results.topLevelItemCount():
             self._results.setCurrentItem(self._results.topLevelItem(min(selected_row, len(paths) - 1)))
         for column in (0, 1, 2):
@@ -440,6 +456,7 @@ class PhotoBatchDialog(BaseDialog):
         for key, text in (("style", "batch.style"), ("sample", "assistant.style.field.scene"),
                           ("strength", "assistant.style.strength")):
             self._style_rows[key].set_text(self._tr(text))
+        self._style_rows["calibrate"].set_text(self._tr("batch.calibrate"), self._tr("batch.calibrate_note"))
         for index, sample in enumerate((self._chosen_style() or {"samples": ()})["samples"]):
             self._sample.setItemText(index, sample["scene"] or self._tr("assistant.style.unnamed_scene"))
         for key, button in self._buttons.items():

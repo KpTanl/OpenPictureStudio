@@ -13,7 +13,8 @@ from ..core.tools.color import (COLOR_SYNC_FIELDS, COLOR_STYLE_FIELDS, color_ide
                                 COLOR_SYNC_COMPATIBILITY, canonical_look, is_legacy_look, ui_to_engine)
 from ..core.tools.filter import is_empty as is_empty_filter
 from .assistant_models import photo_object_key
-from .assistant_tools import BATCH_SYNC_FIELDS, FILTER, LOCKS, lock_of, lock_paths
+from .assistant_tools import BATCH_SYNC_FIELDS, FILTER, LOCKS, lock_of, lock_paths, with_adjustments
+from .photo_matching import MATCH_ITEMS, match_sample, read_photo
 from .style_workflow import PhotoEdit, before_style, filter_problem, parameter_writes, restyle, reusable_delta
 from .workflow_mapping import restore_workflow, to_workflow, workflow_stages
 from .color_initialization import baseline_color_settings
@@ -59,6 +60,7 @@ class BatchItem:
     limits: tuple[dict, ...] = ()
     before_hash: str = ""
     calibration: dict = field(default_factory=dict)  # 按样板算出的曝光、色温和色调
+    unmatched: dict = field(default_factory=dict)    # 没能按样板算的项目和原因
     render_contract: str = ""
     captured_source_hash: str = ""
 
@@ -92,6 +94,9 @@ class PhotoBatch:
     sample_raw: bool = False
     locks: dict = field(default_factory=dict)
     style: dict | None = None  # 套用风格：id、name、sample（样例）、strength、notes（整批都适用的说明）
+    calibrate: bool = False    # 套风格之前，先按样板统一曝光和白平衡
+    sample_path: str = ""
+    readings: dict = field(default_factory=dict)  # 路径: 从文件头读到的拍摄参数
     checked: bool = False
     progress: int = 0          # 已经检查了几张
 
@@ -150,7 +155,7 @@ class PhotoBatchService:
         return state.success and state.data.state_version == context["sample_state"]
 
     def create(self, scope, operation, *, fields=(), delta_ev=0, range_kind="selected",
-               sample_snapshot=None, origin="manual", locks=None, style=None, sample_id="", strength=100):
+               sample_snapshot=None, origin="manual", locks=None, style=None, sample_id="", strength=100, calibrate=False):
         context = self._contexts.get(scope)
         if context is None:
             raise ValueError("batch.scope_expired")
@@ -166,6 +171,8 @@ class PhotoBatchService:
             if "filter" in fields and sample_filter and sample_filter["lut"] and not self.core.tools.lut_assets.has(sample_filter["lut"]):
                 raise ValueError("batch.filter_lut_missing")
             paths = tuple(path for path in paths if self.sessions.key(path) != self.sessions.key(selection.active))
+        if calibrate and not context["sample_snapshot"]:
+            raise ValueError("batch.sample_expired")
         chosen = self._chosen_style(style, sample_id, strength) if operation == "style" else None
         delta = exposure_centiev(delta_ev) if operation == "exposure" else 0
         if not paths:
@@ -185,7 +192,8 @@ class PhotoBatchService:
                            context["sample_version"], context["sample_name"], tuple(fields), delta, origin,
                            tool_generation=self.core.tools.generation, raw_display_mode=context["raw"],
                            non_raw_display_mode=context["non_raw"], sample_filter=copy.deepcopy(context["sample_filter"]),
-                           sample_raw=context["sample_raw"], locks=self._lock_snapshot(locks), style=chosen)
+                           sample_raw=context["sample_raw"], locks=self._lock_snapshot(locks), style=chosen,
+                           calibrate=calibrate, sample_path=selection.active or "")
         if chosen is not None:
             batch.sample_version = color_identity(chosen["sample"]["full_color"], ui=True)[1]
         if operation == "exposure":
@@ -290,6 +298,18 @@ class PhotoBatchService:
         batch.checked = True
         return self.summary(batch_id)
 
+    def unread(self, batch_id, index):
+        """检查这张照片之前，还要从哪些文件读拍摄参数。"""
+        batch = self.get(batch_id)
+        return tuple(path for path in dict.fromkeys((batch.sample_path, batch.items[index].path))
+                     if batch.calibrate and path not in batch.readings)
+
+    def read_photos(self, batch_id, paths, cancelled):
+        """在后台线程里调用。"""
+        readings = self.get(batch_id).readings
+        for path in paths:
+            readings[path] = read_photo(self.core.image_sources, path, cancelled)
+
     def preflight_item(self, batch_id, index):
         """只看不改：这张照片会不会被跳过，要提醒什么。"""
         batch, item = self.get(batch_id), self.get(batch_id).items[index]
@@ -319,7 +339,21 @@ class PhotoBatchService:
         except CoreOperationError as error:
             item.status, item.error = "failed", error.error.to_dict()
 
+    def _match_sample(self, batch, item, version):
+        if self.sessions.key(item.path) == self.sessions.key(batch.sample_path):
+            return
+        sample, photo = batch.readings.get(batch.sample_path), batch.readings.get(item.path)
+        try:
+            if sample is None or photo is None:
+                raise ValueError("browser.source_failed")
+            item.calibration, notes = match_sample(sample, photo, batch.sample_ui, version, MATCH_ITEMS)
+            item.unmatched = {name: note["reason"] for name, note in notes.items() if note["reason"]}
+        except ValueError as error:
+            item.unmatched = dict.fromkeys(MATCH_ITEMS, str(error))
+
     def _preflight_style(self, batch, item, version):
+        if batch.calibrate:
+            self._match_sample(batch, item, version)
         session = self._open_session(item)
         workflow = (self._draft_workflow(batch, item)[0] if session is None
                     else self.core.get_session(session.core_id).unwrap().draft_workflow)
@@ -331,9 +365,10 @@ class PhotoBatchService:
         """这张照片套好风格之后的样子；说明写到 item 上。没打开过的照片没有历史，从它现在的样子算起。"""
         photo = PhotoEdit.of(workflow)
         start = before_style(self.core, session_id, workflow) if session_id is not None else photo
+        photo = with_adjustments(photo, {"color": self._unlocked(item, item.calibration, locks)})
         _changes, skipped, target = restyle(photo, start, batch.style["sample"], strength=batch.style["strength"],
                                             preserve=lock_paths(locks), beauty=False)
-        hit = {lock_of(entry["field"], locks) for entry in skipped if entry["code"] == "locked"}
+        hit = {*item.blocked, *(lock_of(entry["field"], locks) for entry in skipped if entry["code"] == "locked")}
         item.blocked = tuple(lock for lock in LOCKS if lock in hit)
         item.limits = tuple(entry for entry in skipped if entry["code"] in ("at_upper_limit", "at_lower_limit"))
         wanted = _normalized_filter(target.filter)
@@ -561,7 +596,9 @@ class PhotoBatchService:
             items.append({"name": os.path.basename(item.path), "status": item.status, "error": item.error,
                           "before_revision": item.before_revision, "after_revision": item.after_revision,
                           "history": history, "warnings": list(item.warnings), "blocked": list(item.blocked),
-                          "limits": [dict(entry) for entry in item.limits],
+                          "limits": [dict(entry) for entry in item.limits], "unmatched": dict(item.unmatched),
+                          "calibration": {name: value for name, value in item.calibration.items()
+                                          if lock_of(name, item.blocked) is None},
                           "photo": batch.id + ":" + str(offset + len(items))})
         return {"batch": batch.id, "operation": batch.operation, "total": len(batch.items), "counts": counts,
                 "expired": batch.expired, "checked": batch.checked, "progress": batch.progress,

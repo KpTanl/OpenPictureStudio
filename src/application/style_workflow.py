@@ -265,7 +265,8 @@ def _without_groups(sample, groups):
 def restyle(photo, start, sample, *, strength=100, preserve=(), beauty=True):
     """换掉照片上一次套用的风格。start 是上一次套用之前的样子（before_style），preserve 列出的参数跟着 photo。
 
-    返回（建议的改动，跳过的项目，套好之后的照片）。只算参数，不渲染。"""
+    曝光和白平衡是每张照片自己的，总是跟着 photo。返回（建议的改动，跳过的项目，套好之后的照片）。只算参数，不渲染。"""
+    preserve = (*PER_PHOTO_KEYS, *preserve)
     start = pin_paths(start, photo, preserve)
     base, returned = _without_sample(start, sample, beauty=beauty)
     if not strength:

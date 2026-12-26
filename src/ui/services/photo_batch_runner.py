@@ -39,6 +39,7 @@ class PhotoBatchRunner(QObject):
     idle = Signal()
     display_ready = Signal(object, object)
     _prepared = Signal(object, object)
+    _photos_read = Signal(object)
     _display_prepared = Signal(object, object)
     _photo_prepared = Signal(object, object)
     _rendered = Signal(object, object)
@@ -54,6 +55,7 @@ class PhotoBatchRunner(QObject):
         self._display_generation = 0
         self._display_memory = None
         self._prepared.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
+        self._photos_read.connect(self._check_read, Qt.ConnectionType.QueuedConnection)
         self._display_prepared.connect(self._deliver_display, Qt.ConnectionType.QueuedConnection)
         self._photo_prepared.connect(self._deliver_photo, Qt.ConnectionType.QueuedConnection)
         self._rendered.connect(self._deliver_rendered, Qt.ConnectionType.QueuedConnection)
@@ -148,6 +150,27 @@ class PhotoBatchRunner(QObject):
             batch.checked = not job["cancelled"].is_set()
             self._release(job)
             return
+        paths = self.service.unread(batch.id, job["index"])
+        if paths:
+            self._pool.submit(self._read_photos, job, paths)
+        else:
+            self._check_read(job)
+
+    def _read_photos(self, job, paths):
+        try:
+            self.service.read_photos(job["batch"], paths, job["is_cancelled"])
+        except (CancelledError, InterruptedError):
+            pass
+        except Exception:
+            logger.exception("读取拍摄参数失败")
+        if not self._closed:
+            self._photos_read.emit(job)
+
+    @Slot(object)
+    def _check_read(self, job):
+        if self._closed or self._active is not job:
+            return
+        batch = self.service.get(job["batch"])
         self.service.preflight_item(batch.id, job["index"])
         job["index"] += 1
         batch.progress = job["index"]

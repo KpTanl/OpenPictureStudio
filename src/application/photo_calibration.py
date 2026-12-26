@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import math
 import os
 import uuid
 from collections import OrderedDict
@@ -9,18 +8,14 @@ from concurrent.futures import CancelledError
 from dataclasses import dataclass
 from threading import Event, RLock
 
-import numpy as np
-
 from ..core.contracts.result import CoreOperationError
-from ..core.photo_engine import white_balance_gain
-from ..core.raw_calibration import read_white_balance
 from ..core.tools.color import color_identity, engine_to_ui
-from .capture_metadata import CaptureMetadata, read_capture_metadata
 from .color_initialization import baseline_color_settings
 from .export_store import ExportPreset
 from .image_source_service import SourceIdentity
 from .output_writer import OperationCancellation
 from .photo_batch import BatchItem
+from .photo_matching import MATCH_ITEMS, match_sample, read_capture, read_photo
 
 
 CALIBRATION_TOOLS = ("get_photo_groups", "create_photo_group", "update_photo_group", "suggest_photo_groups",
@@ -59,86 +54,6 @@ class CalibrationGuard:
     tools: int
     display: tuple
     cancelled: Event
-
-
-@dataclass(frozen=True)
-class PhotoReading:
-    """一张照片的拍摄参数和拍摄白平衡。只读文件头，不解码。"""
-    raw: bool
-    capture: CaptureMetadata
-    white_balance: tuple | None = None  # (相机颜色矩阵, 解码时三个通道乘的增益)
-    problem: str = ""                   # 白平衡读不到的原因
-
-
-def read_capture(path):
-    try:
-        return read_capture_metadata(path)
-    except (OSError, ValueError, SyntaxError, TypeError, KeyError):
-        return CaptureMetadata()
-
-
-def read_photo(path, raw):
-    if not raw:
-        return PhotoReading(False, read_capture(path))
-    try:
-        return PhotoReading(True, read_capture(path), read_white_balance(path))
-    except ValueError as error:
-        return PhotoReading(True, read_capture(path), problem=str(error))
-
-
-def match_sample(sample, photo, sample_ui, photo_ui, operations):
-    """两张照片在同样的光线下拍时，photo 的曝光、色温和色调要设成多少才和样板一样。
-    返回 (数值, {项目: {"reason": 没对齐的原因, "chroma_ev": 彩色部分的误差}})。"""
-    cameras = [(value.capture.make.casefold(), value.capture.model.casefold()) for value in (sample, photo)]
-    if not (sample.raw and photo.raw and sample.capture.model and cameras[0] == cameras[1]):
-        raise ValueError("calibration.camera_mismatch")
-    version = color_identity(sample_ui, ui=True)[1]
-    if color_identity(photo_ui, ui=True)[1] != version:
-        raise ValueError("batch.incompatible_version")
-    values, notes, brighter = {}, {}, 0.0
-    if "white_balance" in operations:
-        notes["white_balance"] = note = {"reason": ""}
-        try:
-            matched, brighter, note["chroma_ev"] = _match_white_balance(sample, photo, sample_ui)
-            values.update(matched)
-        except ValueError as error:
-            note["reason"] = str(error)
-    if "exposure" in operations:
-        notes["exposure"] = note = {"reason": ""}
-        try:
-            if version == 1:
-                raise ValueError("batch.incompatible_version")
-            stops = sample.capture.exposure() - photo.capture.exposure() - brighter
-            amount = sample_ui["exposure_amt"] + round(stops * 100)
-            if not -300 <= amount <= 300:
-                raise ValueError("calibration.ev_range")
-            values["exposure_amt"] = amount
-        except ValueError as error:
-            note["reason"] = str(error)
-    return values, notes
-
-
-def _match_white_balance(sample, photo, sample_ui):
-    """让同一块中性灰在两张照片里颜色一样。返回 (色温色调, 灰色因此亮了多少档, 彩色部分的误差)。"""
-    if sample.problem or photo.problem:
-        raise ValueError(sample.problem or photo.problem)
-    (sample_matrix, sample_gains), (matrix, gains) = sample.white_balance, photo.white_balance
-    gray = sample_gains[1] / sample_gains  # 样板认为是灰色的东西，在相机里的原始值
-    colors = np.array([(1, 1, 1), (.5, 1, 1), (1, .5, 1), (1, 1, .5), (1, .5, .5), (.5, 1, .5), (.5, .5, 1)]) * gray
-    before = (colors * sample_gains) @ sample_matrix.T * white_balance_gain(sample_ui["temperature"], sample_ui["tint"])
-    after = (colors * gains) @ matrix.T
-    if before[0].min() <= 0 or after[0].min() <= 0:
-        raise ValueError("calibration.wb_range")
-    needed = np.log2(before[0] / after[0])
-    red, blue = needed[0] - needed[1], needed[2] - needed[1]
-    temperature, tint = round(100 * (red - blue) / 2.7), round(100 * (red + blue) / 1.6)  # white_balance_gain 的反算
-    if not (-100 <= temperature <= 100 and -100 <= tint <= 100):
-        raise ValueError("calibration.wb_range")
-    after = after * white_balance_gain(temperature, tint)
-    difference = np.log2(np.maximum(after, 1e-3) / np.maximum(before, 1e-3))
-    luminance = np.array([.2126, .7152, .0722])
-    return ({"temperature": temperature, "tint": tint}, math.log2(after[0] @ luminance / (before[0] @ luminance)),
-            float(np.ptp(difference, axis=1).max()))
 
 
 def _row_error(error, fallback):
@@ -231,7 +146,7 @@ class PhotoCalibrationService:
         if self.busy:
             raise ValueError("batch.busy")
         operations = tuple(dict.fromkeys(operations))
-        if not operations or set(operations) - {"exposure", "white_balance"}:
+        if not operations or set(operations) - set(MATCH_ITEMS):
             raise ValueError("batch.invalid_fields")
         group = self._group(identity)
         rows = []
@@ -287,15 +202,6 @@ class PhotoCalibrationService:
         for identity in waiting[:max(0, len(waiting) - limit)]:
             self._release_rows(self.plans.pop(identity))
 
-    def _read(self, read, cancelled):
-        """读文件头：占一个后台计算名额。"""
-        sources = self.core.image_sources
-        with sources.resources.working_memory(16 * 1024 ** 2, cancelled), sources.compute.borrow(cancelled, priority=2, threads=1):
-            return read()
-
-    def _read_photo(self, path, cancelled):
-        return self._read(lambda: read_photo(path, self.core.image_sources.supports_quick_preview(path)), cancelled)
-
     def suggest_groups(self, paths, references, *, minutes=30, confirm_local=False, is_cancelled=lambda: False):
         if type(minutes) is not int or not 1 <= minutes <= 1440 or type(confirm_local) is not bool:
             raise ValueError("batch.invalid_fields")
@@ -303,7 +209,7 @@ class PhotoCalibrationService:
         for path in paths:
             if is_cancelled():
                 raise CancelledError()
-            data = self._read(lambda: read_capture(path), is_cancelled)
+            data = read_capture(self.core.image_sources, path, is_cancelled)
             reference = references[path]
             if data.captured is None or not data.model or not data.lens:
                 skipped.append({"photo": reference, "reason": "calibration.group_metadata"})
@@ -338,7 +244,7 @@ class PhotoCalibrationService:
     def prepare_plan(self, identity, cancelled):
         plan = self.plans[identity]
         sample = self.core.prepare_export_snapshot(plan["sample"], is_cancelled=cancelled)
-        sample_photo = self._read_photo(sample.path, cancelled)
+        sample_photo = read_photo(self.core.image_sources, sample.path, cancelled)
         sample_ui = engine_to_ui(baseline_color_settings(sample.workflow))
         rows = []
         for source in plan["rows"]:
@@ -358,8 +264,9 @@ class PhotoCalibrationService:
                 row["item"].captured_source_hash = base.source_hash
                 ui = engine_to_ui(baseline_color_settings(base.workflow))
                 row["before"] = {key: ui[key] for key in ("exposure_amt", "temperature", "tint")}
-                row["updates"], row["details"] = match_sample(sample_photo, self._read_photo(base.path, cancelled),
-                                                              sample_ui, ui, plan["operations"])
+                row["updates"], row["details"] = match_sample(
+                    sample_photo, read_photo(self.core.image_sources, base.path, cancelled), sample_ui,
+                    color_identity(ui, ui=True)[1], plan["operations"])
                 if row["updates"]:
                     graph = self.batches.calibration_workflow(base.workflow, row["updates"])
                     preview = self.core.capture_export_workflow(base.path, graph, source_hash=base.source_hash,

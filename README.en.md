@@ -57,7 +57,7 @@ OpenPictureStudio (OPS) is an open-source AI image creation platform built on pr
 | RAW and color | Camera preview / Original Color / OPS Look, exposure and white balance, curves, 8-channel color mixer, filters |
 | Local editing | Gradient, brush, and eraser masks; subject and face-region masks; crop, rotation, shape crop, and lasso |
 | AI tools | Super resolution, denoise and deblur, cutout, portrait retouching, ID photos, and a history-integrated retouching assistant |
-| Group processing | Sync selected adjustments, shift exposure across selections, smart group suggestions, exposure matching, and RAW white balance alignment |
+| Group processing | Sync selected adjustments, shift exposure across selections, apply saved styles, smart group suggestions, exposure matching, and RAW white balance alignment |
 | Projects and export | Auto drafts, `.opsproj` projects, batch export queue, format/size conversion, transparent PNG / 16-bit TIFF, multi-image PDF |
 
 <details>
@@ -86,7 +86,7 @@ OpenPictureStudio (OPS) is an open-source AI image creation platform built on pr
 
 ### Photo Groups
 
-- **Group adjustments:** Sync chosen adjustments from a reference photo to selected or filtered photos, shift exposure uniformly, and undo, redo, or retry failed items per batch.
+- **Group adjustments:** Sync chosen adjustments from a reference photo to selected or filtered photos, shift exposure uniformly, or apply a saved style, optionally matching exposure and white balance to the reference first. Undo, redo, or retry failed items per batch.
 - **Photo groups and calibration:** Automatic group suggestions by capture time, camera, and lens, plus previewable exposure matching and RAW white balance alignment.
 
 ### AI Tools

@@ -57,7 +57,7 @@ OpenPictureStudio (OPS) est une plateforme libre de création d’images avec l�
 | RAW et couleur | Aperçu appareil / Couleurs d’origine / Rendu OPS, exposition et balance des blancs, courbes, mélangeur 8 canaux, filtres |
 | Retouche locale | Dégradés, pinceau, gomme, masques sujet et visage ; recadrage, rotation, forme et lasso |
 | Outils IA | Super-résolution, réduction du bruit et du flou, détourage, portrait, photos d’identité et assistant écrit dans l’historique |
-| Traitement groupé | Synchronisation ciblée, décalage d’exposition commun, suggestions de groupes, harmonisation d’exposition et de balance des blancs RAW |
+| Traitement groupé | Synchronisation ciblée, décalage d’exposition commun, application de styles enregistrés, suggestions de groupes, harmonisation d’exposition et de balance des blancs RAW |
 | Projets et export | Brouillons automatiques, projets `.opsproj`, file par lot, conversion formats/tailles, PNG transparent / TIFF 16 bits, PDF multi-images |
 
 <details>
@@ -86,7 +86,7 @@ OpenPictureStudio (OPS) est une plateforme libre de création d’images avec l�
 
 ### Traitement groupé
 
-- **Réglages par lot :** copie sélective vers les photos choisies ou filtrées, ajustement commun d’exposition, avec annulation/rétablissement et relance des échecs.
+- **Réglages par lot :** copie sélective vers les photos choisies ou filtrées, ajustement commun d’exposition ou application d’un style enregistré, avec alignement préalable facultatif de l’exposition et de la balance des blancs sur le modèle ; annulation, rétablissement et relance des échecs.
 - **Groupes et étalonnage :** regroupement suggéré selon heure, boîtier et objectif, avec prévisualisation de correspondance d’exposition et de balance des blancs RAW.
 
 ### Outils IA

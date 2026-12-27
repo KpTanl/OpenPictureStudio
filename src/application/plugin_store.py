@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from concurrent.futures import CancelledError
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 import json
 import logging
@@ -18,6 +19,7 @@ from threading import RLock
 import time
 import uuid
 import zipfile
+import zlib
 
 from ..core.contracts.result import CoreOperationError
 from .image_plugins import MANIFEST, Fingerprint, ImagePluginPackage, fingerprint, inside, read_manifest, refuse
@@ -138,16 +140,32 @@ class PluginStore:
             return replace(plugin, issue=key)
         return replace(plugin, manifest=read_manifest(plugin.root), issue="")
 
-    def _save(self, plugins):
-        """写清单，写成了才换掉内存里的。"""
-        text = json.dumps([{"plugin_id": plugin.plugin_id, "version": plugin.version, "folder": plugin.root.name,
-                            "stamps": plugin.files.stamps, "listing": plugin.files.listing.decode("utf-8")}
-                           for plugin in plugins], ensure_ascii=False, indent=1)
+    @contextmanager
+    def _changing(self):
+        """要改清单时用。文件锁一直拿着，别的 OPS 窗口不会同时改，也不会把刚放好的文件夹当成没用的删掉。"""
+        with self._lock, file_lock(self.directory / ".lock", blocking=True):
+            yield
+
+    def _save(self, plugin, *, keep=True):
+        """把 plugin 放到清单最后，keep 为假时去掉它；写成了才改内存里的。
+
+        清单每次从文件重读：别的 OPS 窗口装的插件这里看不到，但要留着。"""
+        listed = []
+        if self._index.exists():
+            try:
+                listed = [item for item in json.loads(self._index.read_text(encoding="utf-8"))
+                          if item["folder"] != plugin.root.name]
+            except (ValueError, KeyError, TypeError):
+                logger.exception("插件清单损坏，重新写一份")
+        others = tuple(item for item in self._installed if item.digest != plugin.digest)
+        if keep:
+            listed.append({"plugin_id": plugin.plugin_id, "version": plugin.version, "folder": plugin.root.name,
+                           "stamps": plugin.files.stamps, "listing": plugin.files.listing.decode("utf-8")})
+            others += (plugin,)
         temporary = self._index.with_suffix(".tmp")
-        with file_lock(self.directory / ".lock", blocking=True):
-            temporary.write_text(text, encoding="utf-8")
-            os.replace(temporary, self._index)
-        self._installed = tuple(plugins)
+        temporary.write_text(json.dumps(listed, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(temporary, self._index)
+        self._installed = others
 
     def inspect(self, path, *, is_cancelled=lambda: False):
         """解开插件包并核对一遍，还不安装。返回的插件放在临时文件夹里，之后 install 或 discard。"""
@@ -158,7 +176,7 @@ class PluginStore:
                 _unpack(path, folder, is_cancelled)
             except CoreOperationError:
                 raise
-            except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError) as error:
+            except (zipfile.BadZipFile, zlib.error, ValueError, RuntimeError, EOFError) as error:
                 _bad(str(error))
             files = fingerprint(folder)
             package = ImagePluginPackage(folder, files.digest, known=files)
@@ -177,12 +195,14 @@ class PluginStore:
 
     def install(self, staged):
         """装好 inspect 核对过的插件，新加的步骤从此用它。"""
-        with self._lock:
+        with self._changing():
             previous = next((plugin for plugin in self._installed if plugin.digest == staged.digest), None)
-            if previous is not None and not previous.issue:
-                self.discard(staged)
-                self.use(previous.digest)
-                return previous
+            if previous is not None:
+                if not previous.issue and self._intact(previous):
+                    self.discard(staged)
+                    self._use(previous)
+                    return previous
+                self._tools.unregister_image_plugin(previous.digest)
             folder = self.directory / staged.digest[:16]
             try:
                 if folder.exists():
@@ -195,23 +215,32 @@ class PluginStore:
             try:
                 if plugin.issue:
                     refuse(plugin.issue)
-                self._save([*(item for item in self._installed if item is not previous), plugin])
+                self._save(plugin)
             except BaseException:
                 self._tools.unregister_image_plugin(plugin.digest)
                 self.discard(plugin)
                 raise
             return plugin
 
+    @staticmethod
+    def _intact(plugin):
+        try:
+            return fingerprint(plugin.root, plugin.files).digest == plugin.digest
+        except (CoreOperationError, OSError):
+            return False
+
     def use(self, digest):
         """换用已经装着的一个版本。"""
-        with self._lock:
-            plugin = next(plugin for plugin in self._installed if plugin.digest == digest)
-            self._save([*(item for item in self._installed if item is not plugin), plugin])
-            self._tools.prefer_image_plugin(digest)
+        with self._changing():
+            self._use(next(plugin for plugin in self._installed if plugin.digest == digest))
+
+    def _use(self, plugin):
+        self._save(plugin)
+        self._tools.prefer_image_plugin(plugin.digest)
 
     def uninstall(self, digest):
-        with self._lock:
+        with self._changing():
             plugin = next(plugin for plugin in self._installed if plugin.digest == digest)
-            self._save([item for item in self._installed if item is not plugin])
+            self._save(plugin, keep=False)
             self._tools.unregister_image_plugin(digest)
             self.discard(plugin)  # 有文件还被占用时，下次启动再删

@@ -171,7 +171,13 @@ class PhotoBatchRunner(QObject):
         if self._closed or self._active is not job:
             return
         batch = self.service.get(job["batch"])
-        self.service.preflight_item(batch.id, job["index"])
+        try:
+            self.service.preflight_item(batch.id, job["index"])
+        except Exception as error:
+            logger.exception("批次检查失败")
+            item = batch.items[job["index"]]
+            item.status = "failed"
+            item.error = CoreResult.from_exception(error, message_key="batch.failed").error.to_dict()
         job["index"] += 1
         batch.progress = job["index"]
         self.changed.emit(batch.id)

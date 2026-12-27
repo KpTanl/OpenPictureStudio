@@ -132,7 +132,7 @@ def read_manifest(root):
         refuse("error.plugin.missing_manifest")
     except ValueError as error:
         _invalid(f"{MANIFEST}: {error}")
-    if not isinstance(manifest, dict) or manifest.get("manifest_version") != "2.0" or manifest.get("runtime") not in RUNTIMES:
+    if not isinstance(manifest, dict) or manifest.get("manifest_version") != "2.0" or str(manifest.get("runtime")) not in RUNTIMES:
         refuse("error.plugin.unsupported")
     if not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", str(manifest.get("plugin_id"))):
         _invalid("plugin_id must look like publisher.name")
@@ -149,9 +149,9 @@ def read_manifest(root):
     nodes = manifest.get("declared_nodes")
     if not isinstance(nodes, list) or not nodes or not all(isinstance(node, dict) for node in nodes):
         _invalid("declared_nodes is empty")
-    if len({node.get("node_id") for node in nodes}) != len(nodes):
+    if len({str(node.get("node_id")) for node in nodes}) != len(nodes):
         _invalid("declared_nodes has a repeated node_id")
-    contracts = {node.get("contract_version") for node in nodes}
+    contracts = {str(node.get("contract_version")) for node in nodes}
     if len(contracts) != 1 or not contracts <= set(RUNTIMES[manifest["runtime"]][1]):
         refuse("error.plugin.unsupported")
     return manifest

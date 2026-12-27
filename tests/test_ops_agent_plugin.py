@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ from src.application.core_api import CoreAPI
 from src.application.audit import AuditLog
 from src.application.agent_service import AgentService
 from src.application.image_plugins import fingerprint
+from src.application.plugin_store import PluginStore
 from src.application.tool_runtime import ToolRuntime
 from src.core.contracts import WorkflowGraph, WorkflowNode
 from src.core.contracts.result import CoreOperationError
@@ -92,6 +94,50 @@ def test_plugin_tampered_code_revokes_trust(tmp_path, plugins):
     reference = register(root)
     (root / "main.py").write_text("def process(pixels, params, info):\n    return pixels * 0\n", encoding="utf-8")
     assert run(reference).error.message_key == "error.plugin.changed"
+
+
+def test_plugin_store_refuses_bad_packages_and_keeps_every_window_working(tmp_path, plugins):
+    runtime, _, run, source = plugins
+
+    def pack(name, **node):
+        root = make_plugin(tmp_path / name, "def process(pixels, params, info):\n    return pixels * 2\n", **node)
+        path = tmp_path / (name + ".opsplugin")
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as package:
+            for file in ("main.py", "plugin.json"):
+                package.write(root / file, file)
+        return path
+
+    other_runtime = ToolRuntime()
+    try:
+        store, other = (PluginStore(tools, tmp_path / "plugins") for tools in (runtime, other_runtime))
+
+        # 坏包和写错的声明都要说明原因
+        damaged = tmp_path / "damaged.opsplugin"
+        data = bytearray(pack("whole").read_bytes())
+        data[30 + len("main.py")] = 0xFF  # 压缩数据的第一个字节
+        damaged.write_bytes(data)
+        for path, key in ((damaged, "error.plugin.package"), (pack("wrong", node_id=[]), "error.plugin.manifest")):
+            with pytest.raises(CoreOperationError) as refused:
+                store.inspect(path)
+            assert refused.value.error.message_key == key
+
+        # 两个 OPS 窗口各装一个，下次启动两个都在
+        first = pack("first")
+        installed = store.install(store.inspect(first))
+        other.install(other.inspect(pack("second")))
+        reopened = PluginStore(other_runtime, tmp_path / "plugins")
+        other_runtime.unregister_image_plugin(other.installed()[0].digest)
+        reopened.load()
+        assert {name: plugin.issue for name, plugin in reopened.current().items()} == {"test.first": "", "test.second": ""}
+
+        # 运行中文件被改过，重新安装后马上能用
+        reference = runtime.effect_reference("test.first.copy", {}).unwrap()
+        (installed.root / "main.py").write_text("def process(pixels, params, info):\n    return pixels * 0\n", encoding="utf-8")
+        assert run(reference).error.message_key == "error.plugin.changed"
+        store.install(store.inspect(first))
+        np.testing.assert_array_equal(run(reference).unwrap().pixels, source.pixels * 2)
+    finally:
+        other_runtime.close()
 
 
 def test_script_plugin_reads_and_writes_npy(tmp_path, plugins):

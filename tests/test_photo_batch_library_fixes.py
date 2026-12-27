@@ -25,6 +25,7 @@ from src.application.photo_exports import PhotoExportService
 from src.application.photo_library import PhotoLibraryService
 from src.application.photo_library_store import _SCHEMA, PhotoLibraryStore
 from src.application.photo_relocation import PhotoRelocationService
+from src.application.result_types import CoreResult
 from src.application.studio_source_service import StudioLoadRequest, StudioSourceService
 from src.core.contracts import WorkflowGraph
 from src.core.draft_store import DraftStore
@@ -492,6 +493,35 @@ def test_cancelled_batch_commit_is_reported_as_cancelled(tmp_path):
     batches.apply_item(identifier, 0, core.bind_source(path).unwrap(), LateCancel())
 
     assert batches.get(identifier).items[0].status == "cancelled"
+
+
+def test_unexpected_error_in_one_photo_does_not_stall_the_batch(tmp_path, monkeypatch):
+    from src.ui.services.photo_batch_runner import PhotoBatchRunner
+    core, _, sessions = _workspace(tmp_path)
+    paths = tuple(_photo(tmp_path / f"{name}.jpg") for name in ("a", "b", "c"))
+    batches = PhotoBatchService(sessions)
+    identifier = batches.create(batches.capture(PhotoSelection(paths, paths, paths[0], 1, 1))["scope"],
+                                "exposure", delta_ev=0.5)
+    initial = sessions.initial_workflow
+
+    def broken(path, **options):
+        if path == paths[1]:
+            raise RuntimeError("fixture")
+        return initial(path, **options)
+
+    monkeypatch.setattr(sessions, "initial_workflow", broken)
+    drafts = SimpleNamespace(loaded=True, wait_for_version=lambda version, callback: callback(CoreResult.ok()))
+    runner = PhotoBatchRunner(batches, drafts)
+    try:
+        for action, others in (("check", "pending"), ("apply", "success")):
+            finished = []
+            runner.start(identifier, action=action, callback=finished.append)
+            wait_until(lambda: finished, action)
+            assert finished[0]["checked"] and not runner.busy
+            assert [item["status"] for item in finished[0]["items"]] == [others, "failed", others]
+            assert finished[0]["items"][1]["error"]["message_key"] == "batch.failed"
+    finally:
+        runner.shutdown()
 
 
 # R8、R10 收尾 -----------------------------------------------------------------
